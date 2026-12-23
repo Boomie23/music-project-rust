@@ -345,3 +345,192 @@ fn midi_open_respects_unsaved_edits_and_never_uses_the_midi_file_as_a_save_path(
     assert!(app.dirty);
     std::fs::remove_file(path).unwrap();
 }
+
+fn capture(app: &mut Studio, audio: &mut engine::Engine, step: usize, messages: &[[u8; 3]]) {
+    let end = engine::boundary(step, engine::RATE, &app.project);
+    while audio.position() < end {
+        audio.frame(&app.project, app.transport.mode, true);
+    }
+    app.transport.track = app.track;
+    let mut buffer = app.live.input.lock().unwrap();
+    for message in messages {
+        buffer.receive(message);
+    }
+    buffer.process(audio, &app.project, app.transport);
+    drop(buffer);
+    app.read_input();
+}
+
+#[test]
+fn midi_overdub_survives_loop_stop_undo_reopen_and_render() {
+    let mut app = Studio::new(Project::empty(), false);
+    app.project.swing = 80;
+    app.select(6);
+    let initial = app.project.clone();
+    let mut audio = engine::Engine::new(engine::RATE, &initial);
+    app.begin_take(engine::RATE);
+    capture(
+        &mut app,
+        &mut audio,
+        15,
+        &[
+            [0x90, 60, 107],
+            [0x91, 60, 55],
+            [0x90, 108, 80],
+            [0xb0, 66, 100],
+        ],
+    );
+    capture(&mut app, &mut audio, 16, &[[0x81, 60, 30]]);
+    capture(&mut app, &mut audio, 18, &[[0x90, 60, 0], [0x90, 65, 91]]);
+    capture(&mut app, &mut audio, 21, &[]);
+    app.finish_take();
+    assert!(app.dirty && !app.live.recording() && !app.transport.running);
+    let notes = &app.project.patterns[0].notes;
+    assert_eq!(notes.len(), 4);
+    for &(i, step, len, key, velocity) in &[
+        (0, 15, 1, 60, 55),
+        (1, 15, 1, 60, 107),
+        (2, 0, 2, 60, 107),
+        (3, 2, 3, 65, 91),
+    ] {
+        assert_eq!(
+            notes[i],
+            Note {
+                velocity,
+                ..Note::new(6, step, key, len)
+            }
+        );
+    }
+    assert_eq!(app.undo.len(), 1);
+    let recorded = app.project.clone();
+    app.travel(false);
+    assert_eq!(app.project, initial);
+    app.travel(true);
+    assert_eq!(app.project, recorded);
+    let file = std::env::temp_dir().join(format!("music-take-{}.music", std::process::id()));
+    recorded.save(&file).unwrap();
+    let reopened = Project::load(&file).unwrap();
+    assert_eq!(reopened, recorded);
+    let wave = file.with_extension("wav");
+    engine::export(&reopened, Mode::Pattern(0), &wave).unwrap();
+    let mut reader = hound::WavReader::open(&wave).unwrap();
+    assert_eq!(
+        reader.duration() as u64,
+        engine::boundary(16, engine::RATE, &reopened)
+    );
+    assert!(reader
+        .samples::<i16>()
+        .any(|s| s.unwrap().unsigned_abs() > 100));
+    drop(reader);
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(wave).unwrap();
+}
+
+#[test]
+fn keyboard_take_snap_and_edit_lock_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut app = Studio::new(Project::empty(), false);
+        app.live.dialog = true;
+        frame(&mut app, &c, vec![], size);
+        app.live.dialog = false;
+        app.roll.snap = 4;
+        let mut audio = engine::Engine::new(engine::RATE, &app.project);
+        let key = |key, pressed, repeat| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat,
+            modifiers: Modifiers::NONE,
+        };
+        // egui computes repeats from held keys. Seed the initial R press without
+        // opening a hardware stream, then run the same take against our test clock.
+        let _ = c.run(
+            RawInput {
+                events: vec![key(egui::Key::R, true, false)],
+                ..Default::default()
+            },
+            |_| {},
+        );
+        app.begin_take(engine::RATE);
+        frame(&mut app, &c, vec![key(egui::Key::Z, true, false)], size);
+        capture(&mut app, &mut audio, 3, &[]);
+        frame(
+            &mut app,
+            &c,
+            vec![
+                key(egui::Key::R, true, true),
+                key(egui::Key::F5, true, false),
+            ],
+            size,
+        );
+        assert!(app.live.recording() && app.view == View::Piano);
+        frame(&mut app, &c, vec![key(egui::Key::Z, false, false)], size);
+        capture(&mut app, &mut audio, 4, &[]);
+        let pos = pos2(size[0] - 55., size[1] - 15.);
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                &c,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                size,
+            );
+        }
+        assert!(!app.live.recording());
+        assert_eq!(app.project.patterns[0].notes, [Note::new(0, 4, 36, 4)]);
+        app.begin_take(engine::RATE);
+        app.finish_take();
+        assert_eq!(app.undo.len(), 1);
+    }
+}
+
+#[test]
+fn wrapped_note_requires_two_free_slots_and_overflow_stops_capture() {
+    let mut app = Studio::new(Project::empty(), false);
+    app.project.patterns[0].notes = vec![Note::new(0, 4, 36, 1); MAX_NOTES - 1];
+    let mut audio = engine::Engine::new(engine::RATE, &app.project);
+    app.begin_take(engine::RATE);
+    capture(&mut app, &mut audio, 15, &[[0x90, 61, 110]]);
+    capture(&mut app, &mut audio, 17, &[[0x80, 61, 0]]);
+    assert!(!app.live.recording());
+    assert_eq!(app.project.patterns[0].notes.len(), MAX_NOTES - 1);
+    assert!(app.undo.is_empty());
+    assert!(app.status.contains("full"));
+    app.begin_take(engine::RATE);
+    capture(&mut app, &mut audio, 17, &[[0x80, 61, 0]; 513]);
+    assert!(!app.live.recording() && app.status.contains("overloaded"));
+    assert!(app.undo.is_empty());
+}
+
+#[test]
+fn midi_overflow_drops_old_attacks_and_stop_flushes_a_final_tap() {
+    let mut app = Studio::new(Project::empty(), false);
+    let mut audio = engine::Engine::new(engine::RATE, &app.project);
+    {
+        let mut input = app.live.input.lock().unwrap();
+        for _ in 0..513 {
+            input.receive(&[0x90, 60, 127]);
+        }
+    }
+    app.read_input();
+    assert!(app.status.contains("overloaded"));
+    capture(&mut app, &mut audio, 0, &[]);
+    for _ in 0..512 {
+        assert_eq!(
+            audio.frame(&app.project, app.transport.mode, false),
+            [0.; 2]
+        );
+    }
+    app.begin_take(engine::RATE);
+    app.live.input.lock().unwrap().receive(&[0x90, 60, 100]);
+    app.finish_take();
+    assert_eq!(app.project.patterns[0].notes, [Note::new(0, 0, 60, 1)]);
+}

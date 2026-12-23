@@ -2,6 +2,7 @@
 
 mod device;
 mod edit;
+mod live;
 mod recovery;
 mod ui;
 use device::{Audition, Device, Transport};
@@ -11,6 +12,11 @@ use music_project::{
     model::*,
 };
 use std::{path::PathBuf, sync::mpsc, time::Duration};
+
+const TYPING_KEYS: [egui::Key; 13] = {
+    use egui::Key::*;
+    [Z, S, X, D, C, V, G, B, H, N, J, M, Comma]
+};
 
 #[derive(PartialEq, Clone, Copy)]
 enum View {
@@ -74,6 +80,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    live: live::Live,
     project: Project,
     path: Option<PathBuf>,
     device: Option<Device>,
@@ -111,23 +118,25 @@ struct Studio {
 }
 impl Studio {
     fn new(project: Project, with_audio: bool) -> Self {
+        let live = live::Live::default();
+        let welcome = "Space to play   /   R to record   /   F8 for MIDI   /   F1 for shortcuts";
         let (device, status) = if with_audio {
-            match Device::open(&project){
-    Ok(d)=>(Some(d),"Space to play   /   Double-click a channel for Piano Roll   /   F1 for shortcuts".into()),
-    Err(e)=>(None,format!("Audio unavailable • {e} • You can still export WAV"))
-   }
+            match Device::open(&project, &live.input) {
+                Ok(d) => (Some(d), welcome.into()),
+                Err(e) => (
+                    None,
+                    format!("Audio unavailable • {e} • You can still export WAV"),
+                ),
+            }
         } else {
-            (
-                None,
-                "Space to play   /   Double-click a channel for Piano Roll   /   F1 for shortcuts"
-                    .into(),
-            )
+            (None, welcome.into())
         };
         let waveforms = BANK
             .iter()
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            live,
             project,
             path: None,
             device,
@@ -331,14 +340,8 @@ impl Studio {
         self.seek(0)
     }
     fn play(&mut self) {
-        if self.device.is_none() {
-            match Device::open(&self.project) {
-                Ok(d) => self.device = Some(d),
-                Err(e) => {
-                    self.status = e;
-                    return;
-                }
-            }
+        if !self.ensure_audio() {
+            return;
         }
         if self.transport.mode.bars(&self.project) == 0 {
             self.status = "Playlist empty. Click a lane to add the current pattern.".into();
@@ -437,7 +440,7 @@ impl Studio {
                                 self.reset(p, None);
                                 self.touch();
                                 self.goto(View::Playlist);
-                                self.status="MIDI notes imported on a 1/16 grid. Keys and drums are placeholders. Save as .music.".into();
+                                self.status="Imported MIDI on a 1/16 grid. Check instrument assignments and save as .music.".into();
                             }
                             Err(e) => self.status = format!("MIDI import failed • {e}"),
                         }
@@ -532,6 +535,16 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.live.dialog {
+            if key(Escape) || key(F8) {
+                self.live.dialog = false;
+            }
+            return;
+        }
+        if self.live.recording() {
+            self.record_keys(ctx);
+            return;
+        }
         if !self.help && self.view == View::Piano && self.roll_keys(ctx) {
             return;
         }
@@ -582,6 +595,27 @@ impl Studio {
             }
             return;
         }
+        if key(F8) {
+            self.live.scan();
+            return;
+        }
+        if ctx.input(|i| {
+            i.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key {
+                        key: R,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            })
+        }) && self.drag.is_none()
+        {
+            self.record();
+            return;
+        }
         if key(Space) {
             self.play()
         }
@@ -598,10 +632,7 @@ impl Studio {
                 self.goto(v)
             }
         }
-        for (delta, k) in [Z, S, X, D, C, V, G, B, H, N, J, M, Comma]
-            .into_iter()
-            .enumerate()
-        {
+        for (delta, k) in TYPING_KEYS.into_iter().enumerate() {
             if key(k) {
                 let pitch = self.project.tracks[self.track].sound.root() + delta as u8;
                 self.preview(pitch)
@@ -609,6 +640,7 @@ impl Studio {
         }
     }
     fn tick(&mut self, ctx: &egui::Context) {
+        self.read_input();
         if let Some(rx) = &self.exporting {
             match rx.try_recv() {
                 Ok(msg) => {
@@ -626,6 +658,10 @@ impl Studio {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.finish_take();
+            self.live.dialog = false;
+        }
         if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.status = "Finishing export. Wait for it before closing.".into();
@@ -635,6 +671,8 @@ impl Studio {
         }
         let mut sample = None;
         if self.confirm.is_none()
+            && !self.live.dialog
+            && !self.live.recording()
             && self.rename.is_none()
             && !self.help
             && self.recoverable.is_empty()
@@ -660,7 +698,7 @@ impl Studio {
         self.keys(ctx);
         let last_target = self.drop_target.take();
         self.paint(ctx);
-        if let Some(path) = sample {
+        if let Some(path) = sample.filter(|_| !self.live.recording()) {
             let target = if ctx.pointer_hover_pos().is_some() {
                 self.drop_target
             } else {
@@ -680,6 +718,7 @@ impl Studio {
             }
         }
         if let Some(device) = &self.device {
+            self.transport.track = self.track;
             let (position, levels, error) = device.update(
                 self.revision.then_some(&self.project),
                 self.transport,
@@ -693,6 +732,8 @@ impl Studio {
                 *level = meter.max(*level * 0.86)
             }
             if let Some(msg) = error {
+                self.finish_take();
+                self.live.connected = None;
                 self.status = msg;
                 self.device = None;
                 self.stop();

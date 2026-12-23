@@ -323,3 +323,54 @@ fn choke_groups_release_active_voices_without_muted_tracks_cutting_in() {
     p.tracks[3].choke = 9;
     assert!(p.validate().is_err());
 }
+
+#[test]
+fn recording_grid_follows_swing_and_keeps_absolute_loop_position() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    p.swing = 100;
+    for rate in [44100, 48000, 96000] {
+        for snap in [1, 2, 4] {
+            for step in (0..256).step_by(snap) {
+                let left = boundary(step, rate, &p);
+                let right = boundary(step + snap, rate, &p);
+                let midpoint = (left + right).div_ceil(2);
+                assert_eq!(nearest_step(midpoint - 1, rate, &p, snap as u8), step);
+                assert_eq!(nearest_step(midpoint, rate, &p, snap as u8), step + snap);
+            }
+        }
+    }
+}
+
+#[test]
+fn releasing_a_monitored_chord_leaves_the_sequence_playing() {
+    let mut p = Project::empty();
+    p.tracks[6].echo = 0;
+    p.tracks[6].sound = Sound::Saw;
+    let mut live = Engine::new(RATE, &p);
+    let mut reference = Engine::new(RATE, &p);
+    let note = Note::new(6, 0, 60, 16);
+    for engine in [&mut live, &mut reference] {
+        engine.trigger(&p, note);
+    }
+    live.monitor(&p, 6, 0, 60, 90);
+    live.monitor(&p, 6, 0, 64, 100);
+    let mode = Mode::Pattern(0);
+    let mut delta = 0.;
+    for _ in 0..1000 {
+        delta += (live.frame(&p, mode, false)[0] - reference.frame(&p, mode, false)[0]).abs();
+    }
+    assert!(delta > 1.);
+    live.monitor(&p, 6, 0, 60, 0);
+    live.monitor(&p, 6, 0, 64, 0);
+    let mut signal = 0.;
+    for i in 0..RATE {
+        let a = live.frame(&p, mode, false);
+        let b = reference.frame(&p, mode, false);
+        if i > RATE / 2 {
+            assert_eq!(a, b);
+            signal += a[0].abs();
+        }
+    }
+    assert!(signal > 1.);
+}

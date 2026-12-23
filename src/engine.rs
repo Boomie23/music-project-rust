@@ -27,8 +27,20 @@ pub fn boundary(step: usize, rate: u32, p: &Project) -> u64 {
     };
     ((step as f64 + swing) * 15.0 * rate as f64 / p.tempo as f64).round() as u64
 }
+/// Nearest grid line on the unwrapped playback clock, including swung offbeats.
+pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
+    let grid = usize::from(snap.max(1));
+    let left = (frame as f64 * p.tempo as f64 / (15. * rate as f64 * grid as f64)) as usize * grid;
+    let right = left + grid;
+    if frame.abs_diff(boundary(left, rate, p)) < frame.abs_diff(boundary(right, rate, p)) {
+        left
+    } else {
+        right
+    }
+}
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    live: Option<(u8, u8)>,
     track: usize,
     age: u32,
     length: u32,
@@ -60,6 +72,7 @@ impl Voice {
             * seconds
             * decay.min(if t.sound == Sound::Sample { 1. } else { 2. })) as u32;
         Self {
+            live: None,
             track: note.track,
             age: 0,
             cut: u32::MAX,
@@ -266,6 +279,43 @@ impl Engine {
         self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
     }
     pub fn trigger(&mut self, p: &Project, n: Note) {
+        let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
+            - boundary(n.step as usize, self.rate, p)) as u32;
+        self.start_voice(p, n, gate, None);
+    }
+    /// Sample position keeps advancing across PAT loops.
+    pub fn position(&self) -> u64 {
+        self.frame
+    }
+    /// Key releases only affect monitored voices, never sequenced notes.
+    pub fn monitor(&mut self, p: &Project, track: usize, channel: u8, key: u8, velocity: u8) {
+        let id = Some((channel, key));
+        for voice in &mut self.voices {
+            if voice.live == id {
+                voice.live = None;
+                if voice.age >= voice.length.min(voice.cut) {
+                    continue;
+                }
+                let tail = voice.length - voice.gate;
+                voice.gate = voice.age;
+                voice.length = voice.age + tail;
+            }
+        }
+        if velocity == 0 || track >= p.tracks.len() {
+            return;
+        }
+        let note = Note {
+            velocity,
+            ..Note::new(track, 0, key, 1)
+        };
+        // One-shots play to completion. Bound a lost melodic note-off to one minute.
+        if p.tracks[track].sound.melodic() {
+            self.start_voice(p, note, self.rate * 60, id);
+        } else {
+            self.trigger(p, note);
+        }
+    }
+    fn start_voice(&mut self, p: &Project, n: Note, gate: u32, live: Option<(u8, u8)>) {
         let track = &p.tracks[n.track];
         // Fade competing voices over 3 ms without changing their synthesis envelopes.
         if track.choke != 0 && p.audible(n.track) {
@@ -281,8 +331,6 @@ impl Engine {
                 }
             }
         }
-        let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
-            - boundary(n.step as usize, self.rate, p)) as u32;
         let idx = self
             .voices
             .iter()
@@ -296,6 +344,7 @@ impl Engine {
                     .0
             });
         self.voices[idx] = Voice::trigger(n, track, self.rate, gate);
+        self.voices[idx].live = live;
     }
     fn sequence(&mut self, p: &Project, mode: Mode) {
         let len = match mode {

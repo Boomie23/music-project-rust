@@ -1,3 +1,4 @@
+use crate::live::Input;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use music_project::{
     engine::{Engine, Mode},
@@ -12,6 +13,7 @@ pub enum Audition {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub struct Transport {
+    pub track: usize,
     pub running: bool,
     pub mode: Mode,
     pub start: usize,
@@ -22,6 +24,7 @@ pub struct Transport {
 impl Default for Transport {
     fn default() -> Self {
         Self {
+            track: 0,
             running: false,
             mode: Mode::Pattern(0),
             start: 0,
@@ -47,7 +50,7 @@ pub struct Device {
     pub rate: u32,
 }
 impl Device {
-    pub fn open(project: &Project) -> Result<Self, String> {
+    pub fn open(project: &Project, input: &Input) -> Result<Self, String> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -57,10 +60,10 @@ impl Device {
         let config = default.config();
         let bus = Arc::new(Mutex::new(Mailbox::default()));
         let stream = match default.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &bus, project),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &bus, project),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &bus, project),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &bus, project),
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &bus, project, input),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &bus, project, input),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &bus, project, input),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &bus, project, input),
             _ => Err("Unsupported device sample format".into()),
         }?;
         stream.play().map_err(err)?;
@@ -95,11 +98,13 @@ fn build<T>(
     config: &cpal::StreamConfig,
     bus: &Arc<Mutex<Mailbox>>,
     initial: &Project,
+    input: &Input,
 ) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
     let events = bus.clone();
+    let input = input.clone();
     let errors = bus.clone();
     let rate = config.sample_rate.0;
     let channels = config.channels as usize;
@@ -152,6 +157,9 @@ where
                         *a = a.max(*b);
                         *b = 0.;
                     }
+                }
+                if let Ok(mut input) = input.try_lock() {
+                    input.process(&mut engine, &p, transport);
                 }
                 for out in output.chunks_exact_mut(channels) {
                     let mut frame = engine.frame(&p, transport.mode, transport.running);

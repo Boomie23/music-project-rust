@@ -231,13 +231,17 @@ impl Studio {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG))
             .show(ctx, |ui| {
-                let s = Surface::new(
+                let mut s = Surface::new(
                     ui,
                     self.confirm.is_some()
                         || self.help
+                        || self.live.dialog
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
                 );
+                let modal = s.blocked;
+                let recording = self.live.recording();
+                s.blocked |= recording;
                 let w = s.w;
                 let bottom = s.h - 30.;
                 self.header(&s);
@@ -262,19 +266,45 @@ impl Studio {
                 };
                 s.light(20., bottom + 15., self.device.is_some(), false);
                 s.text(36., bottom + 15., &info, 12., DIM);
+                s.blocked = modal;
+                let status = if recording {
+                    format!(
+                        "REC    Pattern {}   /   {}   /   Snap 1/{}   /   Space to keep",
+                        self.pattern + 1,
+                        short(&self.project.tracks[self.track].name, 20),
+                        16 / self.roll.snap
+                    )
+                } else {
+                    short(&self.status, ((w - LEFT - 200.) / 7.6) as usize)
+                };
                 s.text(
                     LEFT,
                     bottom + 15.,
-                    &short(&self.status, ((w - LEFT - 145.) / 7.6) as usize),
+                    &status,
                     13.,
-                    DIM,
+                    if recording { ORANGE } else { DIM },
                 );
-                s.mono(
-                    rect(w - 134., bottom, 120., 30.),
-                    concat!("v", env!("CARGO_PKG_VERSION"), "   RUST"),
-                    12.,
-                    DIM,
-                );
+                if !recording
+                    && s.small(
+                        rect(w - 186., bottom + 3., 80., 24.),
+                        if self.live.connected.is_some() {
+                            "MIDI on"
+                        } else {
+                            "MIDI  F8"
+                        },
+                        self.live.connected.is_some(),
+                    )
+                {
+                    self.live.scan();
+                }
+                if s.button(
+                    rect(w - 100., bottom + 3., 90., 24.),
+                    if recording { "Stop" } else { "Record  R" },
+                    if recording { COLORS[2] } else { RAISED },
+                    if recording { DARK } else { COLORS[2] },
+                ) {
+                    self.record();
+                }
                 if let Some(Drag::Sound(i)) = self.drag {
                     if s.down && s.mouse.x > SIDEBAR {
                         s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -391,11 +421,48 @@ impl Studio {
                     self.rename = None
                 }
             });
+        } else if self.live.dialog {
+            pop("MIDI input").show(ctx, |ui| {
+                ui.set_width(390.);
+                if let Some((name, _)) = &self.live.connected {
+                    ui.colored_label(GREEN, format!("Connected to {name}"));
+                    if ui.button("Disconnect").clicked() {
+                        self.live.connected = None;
+                        self.live.input.lock().unwrap().clear_pending();
+                        self.stop();
+                    }
+                }
+                ui.label(&self.live.message);
+                egui::ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                    for index in 0..self.live.ports.len() {
+                        if ui.button(&self.live.ports[index].0).clicked() {
+                            if !self.ensure_audio() {
+                                self.live.message.clone_from(&self.status);
+                            } else if let Err(e) = self.live.connect(index) {
+                                self.live.message = format!("Cannot open input • {e}");
+                            } else {
+                                self.stop();
+                                self.status = "MIDI connected. Select a channel and press R to record.".into();
+                            }
+                        }
+                    }
+                });
+                ui.add_space(8.);
+                ui.label("R starts a pattern take. Play a controller or the Z–M keys. Space stops and keeps the take.");
+                ui.horizontal(|ui| {
+                    if ui.button("Refresh").clicked() { self.live.scan(); }
+                    if ui.button("Close").clicked() { self.live.dialog = false; }
+                });
+            });
         } else if self.help {
             pop("Music Project     /     Quick guide").show(ctx, |ui| {
                 ui.set_width(455.);
                 for (key, help) in [
                     ("Space / Home", "Play or pause / Stop and rewind"),
+                    (
+                        "F8 / R",
+                        "Choose MIDI input / Record a pattern. Space keeps the take.",
+                    ),
                     ("F5 / F6 / F7 / F9", "Playlist / Rack / Piano Roll / Mixer"),
                     ("Ctrl S / Ctrl Shift S", "Save / Save As"),
                     ("Ctrl O / N / E", "Open / New / Export PAT or SONG"),

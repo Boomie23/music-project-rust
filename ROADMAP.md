@@ -2,6 +2,14 @@
 
 The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. LYNX SHARE is a workflow reference. The code here is an independent Rust implementation.
 
+## Progress checkpoint · December 23, 2026
+
+13 of 25 implementation items across 0.1–0.5 are complete (52%). Recording and interchange is at 3 of 7 (43%). These counts weight each bullet equally. Hardware validation and the release gate remain open. Plug-in hosting, recording audio and mixing still represent substantial work.
+
+Windows GNU verification covers 32 automated tests, including recording through a loop, stopping with held notes, undo, reopening and rendering. The keyboard and MIDI panel tests run at 1050 × 690 and 1280 × 820. Test physical MIDI input, latency and reconnect behavior next. The next development item is the audio device panel.
+
+The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
+
 ## 0.1 · Playable first build
 
 - [x] Generate drums, bass, keys and leads in Rust.
@@ -24,7 +32,7 @@ Automated acceptance test passes. A four-bar melody and separate drum pattern sp
 ## 0.3 · Recording and interchange
 
 - [x] Ship initial MIDI file exchange in 0.2.1. Open formats 0/1 into a fresh quantized project and export PAT or SONG as format 1. Tests cover swung ticks, running status, note lengths, empty bars and invalid input.
-- [ ] Add live MIDI device input and quantized recording, including note-off handling across loop boundaries.
+- [x] Add live MIDI and keyboard input with quantized pattern overdubs. Split held notes at the loop boundary and undo each take in one step.
 - [x] Round-trip the six built-in pitched voices through MIDI program changes. Keep held notes on their original voice.
 - [ ] Extend interchange beyond the initial fixed 4/4, single-tempo grid. Preserve controllers, additional sound assignments and sustained notes across pattern boundaries.
 - Add an audio device panel with buffer options, an underrun counter and input monitoring.

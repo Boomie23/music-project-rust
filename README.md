@@ -1,6 +1,6 @@
 # Music Project
 
-A native Windows beat studio built in Rust. Version 0.2.1 adds MIDI file exchange alongside multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+A native Windows beat studio built in Rust. This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
 ## First beat
 
@@ -30,7 +30,18 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
+| F8 | Choose, refresh or disconnect a MIDI input |
+| R | Start or finish a pattern take |
 | F1 | Help and reload demo |
+
+## Record a pattern
+
+1. Select the destination channel and pattern. Set **Snap** in the Piano Roll to 1/16, 1/8 or 1/4. Enable **Click** before recording if you want the metronome.
+2. Press **F8** to choose a MIDI controller. You can also use **Z S X D C V G B H N J M ,** without a controller. Both inputs require a working audio output.
+3. Press **R** or click **Record** at the bottom right. Playback starts immediately from the beginning of the selected pattern. Existing notes keep playing. The editor stays locked to this channel while recording.
+4. Press **Space**, **R**, **Home**, **Esc** or **Stop** to keep the take and release held notes. **Ctrl+Z** undoes the entire take. Edit the notes, save the project or export the result as usual.
+
+All MIDI channels play the selected instrument. The recorder accepts notes C0–B7 and preserves velocity. It timestamps events on audio block boundaries and rounds starts and releases to the closest grid line, including sixteenth-note swing. Notes last at least one grid unit and at most one pattern. Notes crossing the loop are split and retrigger at the beginning. Replaying a held key on the same input channel ends its previous note. Pedals, pitch bends and other controllers are ignored. Physical controller timing and hot-plug behavior still need hardware testing.
 
 ## MIDI files
 
@@ -58,19 +69,21 @@ Use the − and + beside the bar count to change the pattern length. The Rack ar
 
 In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear. The loop applies to playback only. SONG export always includes the full arrangement.
 
-## Scope of 0.2
+## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live MIDI and audio recording, plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Audio recording, plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics and the default audio device. If a device fails, save first and restart with a working output selected. The WAV renderer works without an audio device.
 
 ## Development
 
-On x64 Windows with PowerShell 7 and WinGet, run `. .\scripts\restore-tools.ps1` from the repository root to restore the GNU development environment. The leading dot keeps the selected toolchain and WinLibs path in this shell. The script installs missing dependencies, checks rustfmt and Clippy, installs Flamegraph 0.6.15 and registers Context7 if the Codex CLI is available and the entry is missing. Restart Codex to pick up a new MCP registration. GitHub uses the existing connector.
+On x64 Windows with PowerShell 7 and WinGet, run `. .\scripts\restore-tools.ps1` from the repository root to restore the GNU development environment. The leading dot keeps the selected toolchain and WinLibs path in this shell. The script installs missing dependencies, checks the MinGW compiler and binutils, restores rustfmt, Clippy, cargo-nextest, cargo-audit and Flamegraph 0.6.15 and registers Context7 if the Codex CLI is available and the entry is missing. Restart Codex to pick up a new MCP registration. GitHub uses the existing connector.
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. The native Windows sampler requires administrator rights. After `cargo build --locked`, smoke-test profiling from an elevated shell with `flamegraph -o target/demo.svg -- target/debug/music-project.exe --render-demo target/demo.wav`. Debug profiles are useful for checking the tool, not for estimating release performance.
 
-Use stable Rust with the Windows MSVC build tools. From the repository root run
+Run `cargo nextest run --locked` for per-test results and `cargo audit` to check Cargo.lock against RustSec. If Rust reports a missing `dlltool.exe` even though PowerShell finds it, check for stray quotes in PATH entries before WinLibs and reopen your terminal after correcting them. The restore script puts WinLibs first in the current shell.
+
+The Windows workflow uses MSVC. Local Windows builds also work with the GNU setup above. From the repository root run
 
 ```sh
 cargo test --locked

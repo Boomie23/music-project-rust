@@ -11,6 +11,7 @@ cpal = "0.15.3"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 hound = "3.5"
+midir = "0.10.3"
 
 [target.'cfg(windows)'.dependencies]
 rfd = {version = "0.15", default-features = false}
