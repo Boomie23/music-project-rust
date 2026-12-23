@@ -32,6 +32,7 @@ struct Voice {
     track: usize,
     age: u32,
     length: u32,
+    cut: u32,
     pitch: f32,
     gain: f32,
     gate: u32,
@@ -61,6 +62,7 @@ impl Voice {
         Self {
             track: note.track,
             age: 0,
+            cut: u32::MAX,
             length: life + if t.sound.melodic() { gate } else { 0 },
             gate,
             pitch: if t.sound.melodic() {
@@ -74,7 +76,7 @@ impl Voice {
         }
     }
     fn tick(&mut self, track: &Track, rate: f32) -> f32 {
-        if self.age >= self.length {
+        if self.age >= self.length.min(self.cut) {
             return 0.;
         }
         let s = track.sound;
@@ -177,7 +179,7 @@ impl Voice {
         };
         result
             * self.gain
-            * ((self.length - self.age) as f32 / (rate * 0.003)).min(1.)
+            * ((self.length.min(self.cut) - self.age) as f32 / (rate * 0.003)).min(1.)
             * (time * 3600.).min(1.)
     }
 }
@@ -265,17 +267,31 @@ impl Engine {
     }
     pub fn trigger(&mut self, p: &Project, n: Note) {
         let track = &p.tracks[n.track];
+        // Fade competing voices over 3 ms without changing their synthesis envelopes.
+        if track.choke != 0 && p.audible(n.track) {
+            for v in &mut self.voices {
+                if v.age < v.length.min(v.cut)
+                    && p.tracks
+                        .get(v.track)
+                        .is_some_and(|t| t.choke == track.choke)
+                {
+                    v.cut = v
+                        .cut
+                        .min(v.age.saturating_add((self.rate * 3 / 1000).max(1)));
+                }
+            }
+        }
         let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
             - boundary(n.step as usize, self.rate, p)) as u32;
         let idx = self
             .voices
             .iter()
-            .position(|v| v.age >= v.length)
+            .position(|v| v.age >= v.length.min(v.cut))
             .unwrap_or_else(|| {
                 self.voices
                     .iter()
                     .enumerate()
-                    .min_by_key(|(_, v)| v.length - v.age)
+                    .min_by_key(|(_, v)| v.length.min(v.cut) - v.age)
                     .unwrap()
                     .0
             });
@@ -335,7 +351,7 @@ impl Engine {
         let mut samples = [0.; MAX_TRACKS];
         let rate = self.rate as f32;
         for v in &mut self.voices {
-            if v.age < v.length {
+            if v.age < v.length.min(v.cut) {
                 if let Some(t) = p.tracks.get(v.track) {
                     samples[v.track] += v.tick(t, rate)
                 } else {

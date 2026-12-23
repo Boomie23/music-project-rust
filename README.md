@@ -16,7 +16,9 @@ A native Windows beat studio built in Rust. This is the first playable developme
 
 The Browser has twelve built-in sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
 
-Drag a WAV into the app or use **Import WAV**. Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports are mixed to mono for this version. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. Click the project name at the upper left to rename it.
+Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV elsewhere or use **Import WAV** to add it. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
+
+Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports are mixed to mono for this version. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. Click the project name at the upper left to rename it.
 
 | Shortcut | Action |
 | --- | --- |

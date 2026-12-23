@@ -238,7 +238,11 @@ impl Studio {
             let y = top + row as f32 * h;
             let label = rect(LEFT, y, 95., h - 2.);
             s.fill(label, RAISED, 3.);
-            s.center(label, &format!("Track {}", row + 1), 14., FG);
+            s.center(label, &short(&self.project.lane_names[row], 11), 14., FG);
+            if s.hover(label) && (s.double || s.right) {
+                self.title = self.project.lane_names[row].clone();
+                self.rename = Some(Name::Lane(row));
+            }
             for b in first..end {
                 let r = rect(px(b), y, cw - 1., h - 2.);
                 s.fill(r, if b % 2 == 0 { PANEL } else { hex(0x202631) }, 2.);

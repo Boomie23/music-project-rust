@@ -87,6 +87,8 @@ pub struct Sample {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub name: String,
+    #[serde(default)]
+    pub custom_name: bool,
     pub sound: Sound,
     pub sample: Option<Arc<Sample>>,
     pub level: u8,
@@ -95,6 +97,8 @@ pub struct Track {
     pub decay: u8,
     pub cutoff: u8,
     pub echo: u8,
+    #[serde(default)]
+    pub choke: u8,
     pub mute: bool,
     pub solo: bool,
 }
@@ -102,6 +106,7 @@ impl Track {
     pub fn new(sound: Sound) -> Self {
         Self {
             name: sound.name().into(),
+            custom_name: false,
             sound,
             sample: None,
             level: match sound {
@@ -119,6 +124,7 @@ impl Track {
             } else {
                 0
             },
+            choke: 0,
             mute: false,
             solo: false,
         }
@@ -191,7 +197,12 @@ pub struct Project {
     pub master: u8,
     pub tracks: Vec<Track>,
     pub patterns: Vec<Pattern>,
+    #[serde(default = "default_lanes")]
+    pub lane_names: Vec<String>,
     pub arrangement: Vec<Vec<Option<usize>>>,
+}
+fn default_lanes() -> Vec<String> {
+    (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
 impl Project {
     pub fn empty() -> Self {
@@ -216,6 +227,7 @@ impl Project {
             master: 84,
             tracks,
             patterns: vec![Pattern::default()],
+            lane_names: default_lanes(),
             arrangement: vec![vec![None; BARS]; LANES],
         }
     }
@@ -370,13 +382,12 @@ impl Project {
                 }
             }
         }
-        self.tracks[i] = Track {
-            level: old.level,
-            pan: old.pan,
-            mute: old.mute,
-            solo: old.solo,
-            ..t
+        let old = &mut self.tracks[i];
+        if !old.custom_name {
+            old.name = t.name;
         }
+        old.sample = t.sample;
+        old.sound = t.sound;
     }
     pub fn remove_track(&mut self, index: usize) {
         if self.tracks.len() == 1 || index >= self.tracks.len() {
@@ -400,6 +411,8 @@ impl Project {
             || self.title.len() > 512
             || !(1..=MAX_TRACKS).contains(&self.tracks.len())
             || !(1..=MAX_PATTERNS).contains(&self.patterns.len())
+            || self.lane_names.len() != LANES
+            || self.lane_names.iter().any(|name| name.len() > 512)
             || self.arrangement.len() != LANES
         {
             return Err("Invalid project settings".into());
@@ -407,6 +420,7 @@ impl Project {
         for t in &self.tracks {
             if t.name.len() > 512
                 || t.level > 100
+                || t.choke > 8
                 || t.echo > 100
                 || t.decay > 100
                 || t.cutoff > 100

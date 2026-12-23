@@ -265,3 +265,59 @@ fn grouped_drag_is_one_edit_and_preserves_intervals_at_limits() {
     assert_eq!(a.project, initial);
     assert!(a.track < a.project.tracks.len());
 }
+
+#[test]
+fn drag_sound_and_drop_wav_preserve_custom_channel_and_mix() {
+    let c = Context::default();
+    let mut a = Studio::new(Project::demo(), false);
+    a.project.tracks[0].custom_name = true;
+    a.project.tracks[0].name = "Low end".into();
+    a.project.tracks[0].choke = 2;
+    a.project.tracks[0].cutoff = 47;
+    let old = a.project.clone();
+    frame(&mut a, &c, vec![], [1280., 820.]);
+    drag(
+        &mut a,
+        &c,
+        pos2(90., 220.),
+        pos2(350., 192.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.project.tracks[0].sound, Sound::Snare);
+    assert_eq!(a.project.tracks[0].name, "Low end");
+    assert_eq!(a.project.tracks[0].choke, 2);
+    assert_eq!(a.project.tracks[0].cutoff, 47);
+    a.travel(false);
+    assert_eq!(a.project, old);
+    let path = std::env::temp_dir().join(format!("music-drop-{}.wav", std::process::id()));
+    let mut writer = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 44100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    writer.write_sample(24000_i16).unwrap();
+    writer.finalize().unwrap();
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 820.))),
+        events: vec![Event::PointerMoved(pos2(350., 192.))],
+        dropped_files: vec![egui::DroppedFile {
+            path: Some(path.clone()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let _ = c.run(input, |ctx| a.tick(ctx));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(a.project.tracks.len(), 8);
+    assert_eq!(a.project.tracks[0].sound, Sound::Sample);
+    assert_eq!(a.project.tracks[0].name, "Low end");
+    assert_eq!(a.project.tracks[0].sample.as_ref().unwrap().pcm, [24000]);
+    a.project.validate().unwrap();
+    a.travel(false);
+    assert_eq!(a.project, old);
+}

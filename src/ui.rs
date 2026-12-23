@@ -228,7 +228,10 @@ impl Studio {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG))
             .show(ctx, |ui| {
-                let s = Surface::new(ui, self.confirm.is_some() || self.help || self.edit_title);
+                let s = Surface::new(
+                    ui,
+                    self.confirm.is_some() || self.help || self.rename.is_some(),
+                );
                 let w = s.w;
                 let bottom = s.h - 30.;
                 self.header(&s);
@@ -261,6 +264,19 @@ impl Studio {
                     DIM,
                 );
                 s.mono(rect(w - 134., bottom, 120., 30.), "v0.1.0   RUST", 12., DIM);
+                if let Some(Drag::Sound(i)) = self.drag {
+                    if s.down && s.mouse.x > SIDEBAR {
+                        s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                        let card =
+                            rect((s.mouse.x + 12.).min(w - 125.), s.mouse.y + 10., 120., 26.);
+                        s.fill(card, ORANGE, 4.);
+                        s.center(card, BANK[i].name(), 13., DARK);
+                    } else if !s.down && !s.blocked {
+                        if let Some(target) = self.drop_target {
+                            self.replace_track(target, Track::new(BANK[i]));
+                        }
+                    }
+                }
                 if !s.down && !s.erase {
                     self.drag = None
                 }
@@ -298,21 +314,48 @@ impl Studio {
                     }
                 });
             });
-        } else if self.edit_title {
-            pop("Project name").show(ctx, |ui| {
+        } else if let Some(target) = self.rename {
+            let name = match target {
+                Name::Project => "Project name",
+                Name::Track(_) => "Channel name",
+                Name::Lane(_) => "Playlist track name",
+            };
+            pop(name).show(ctx, |ui| {
                 let response = ui.add(egui::TextEdit::singleline(&mut self.title).char_limit(48));
                 response.request_focus();
                 if ui.button("Apply").clicked() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
                     self.before();
-                    self.project.title = self.title.trim().to_owned();
-                    if self.project.title.is_empty() {
-                        self.project.title = "Untitled".into()
+                    let value = self.title.trim().to_owned();
+                    match target {
+                        Name::Project => {
+                            self.project.title = if value.is_empty() {
+                                "Untitled".into()
+                            } else {
+                                value
+                            }
+                        }
+                        Name::Track(i) => {
+                            let track = &mut self.project.tracks[i];
+                            track.custom_name = !value.is_empty();
+                            track.name = if track.custom_name {
+                                value
+                            } else {
+                                track.sound.name().into()
+                            };
+                        }
+                        Name::Lane(i) => {
+                            self.project.lane_names[i] = if value.is_empty() {
+                                format!("Track {}", i + 1)
+                            } else {
+                                value
+                            }
+                        }
                     }
-                    self.edit_title = false;
+                    self.rename = None;
                 }
                 if ui.button("Cancel").clicked() || ctx.input(|i| i.key_pressed(egui::Key::Escape))
                 {
-                    self.edit_title = false
+                    self.rename = None
                 }
             });
         } else if self.help {
@@ -332,14 +375,17 @@ impl Studio {
                     ("Rack", "Paint steps. Right-click to erase or solo a light."),
                     (
                         "Piano Roll",
-                        "Drag to draw. Move notes or drag their right edge.",
+                        "Ctrl+drag selects. Ctrl+B duplicates. Arrows move or transpose.",
                     ),
                     (
                         "Playlist",
-                        "Click or drag to paint bars. Right-click to erase.",
+                        "Drag clips to move. Drag the ruler to loop. Ctrl+wheel zooms.",
                     ),
                     ("Knobs", "Drag up or down. Double-click to reset."),
-                    ("WAV", "Drop a sample up to 30 seconds to add a track."),
+                    (
+                        "WAV",
+                        "Drop on a channel name to replace, elsewhere to add.",
+                    ),
                 ] {
                     ui.add_space(6.);
                     ui.colored_label(ORANGE, key);
@@ -383,7 +429,7 @@ impl Studio {
         );
         if s.hover(rect(10., 10., 182., 50.)) && s.clicked {
             self.title = self.project.title.clone();
-            self.edit_title = true
+            self.rename = Some(Name::Project)
         }
         s.line(SIDEBAR, 16., SIDEBAR, 56., EDGE, 1.);
         for (i, (a, name)) in [
@@ -550,6 +596,9 @@ impl Studio {
                 c,
             );
             s.text(60., y + dy * 0.5, sound.name(), 14., FG);
+            if s.over(row) && s.pressed && s.mouse.x < 163. {
+                self.drag = Some(Drag::Sound(i));
+            }
             if s.button(
                 rect(163., y + 2., 27., dy - 4.),
                 "+",
@@ -558,12 +607,7 @@ impl Studio {
             ) {
                 self.add_track(Track::new(sound))
             } else if s.over(row) && s.right {
-                self.before();
-                self.project.set_sound(self.track, Track::new(sound));
-                self.select(self.track);
-                self.seek(self.step);
-                self.preview(sound.root());
-                self.status = format!("Changed sound to {}   /   Ctrl Z to undo", sound.name());
+                self.replace_track(self.track, Track::new(sound));
             } else if s.over(row) && s.clicked {
                 self.preview = Some(Audition::Bank(i));
                 self.status = format!(
@@ -664,6 +708,23 @@ impl Studio {
         self.scroll = self
             .scroll
             .min(self.project.tracks.len().saturating_sub(visible))
+    }
+    fn sample_target(&mut self, s: &Surface, r: Rect, index: usize) {
+        if !s.over(r) {
+            return;
+        }
+        let dragging = matches!(self.drag, Some(Drag::Sound(_)))
+            || s.p
+                .ctx()
+                .input(|i| !i.raw.hovered_files.is_empty() || !i.raw.dropped_files.is_empty());
+        if dragging {
+            self.drop_target = Some(index);
+            s.edge(r, GREEN);
+        }
+    }
+    fn rename_channel(&mut self, index: usize) {
+        self.title = self.project.tracks[index].name.clone();
+        self.rename = Some(Name::Track(index));
     }
     fn rack(&mut self, s: &Surface, bottom: f32) {
         let x = LEFT + 220.;
@@ -777,6 +838,10 @@ impl Studio {
                 }
             }
             s.fill(rect(button.min.x, button.min.y + 2., 3.5, hh - 4.), c, 2.);
+            self.sample_target(s, button, i);
+            if s.over(button) && s.right {
+                self.rename_channel(i);
+            }
             // Once the part contains pitched or sustained notes, show its score instead
             // of mapping an entire chord to a single destructive toggle.
             let notes = &self.project.patterns[self.pattern].notes;
@@ -978,6 +1043,9 @@ impl Studio {
         s.fill(rect(LEFT, y + 17., 4., 17.), c, 2.);
         s.text(LEFT + 14., y + 25., &name, 16., FG);
         let sw = w * 0.34;
+        if s.hover(rect(LEFT, y + 5., sw - 87., 36.)) && s.clicked {
+            self.rename_channel(index);
+        }
         let sample = rect(LEFT, y + 49., sw, 96.);
         s.fill(sample, DARK, 5.);
         s.edge(sample, EDGE);
@@ -1013,7 +1081,24 @@ impl Studio {
             3 => (0, 100, 50),
             _ => (0, 100, 0),
         };
-        s.text(x + 6., y + 25., "CHANNEL CONTROLS", 12., DIM);
+        self.sample_target(s, sample, index);
+        let group = self.project.tracks[index].choke;
+        let label = if group == 0 {
+            "Choke   Off".into()
+        } else {
+            format!("Choke   {group}")
+        };
+        let group_button = rect(x + 5., y + 11., 110., 28.);
+        if s.small(group_button, &label, group != 0) || s.over(group_button) && s.right {
+            self.before();
+            self.project.tracks[index].choke = (group + if s.right { 8 } else { 1 }) % 9;
+            self.status =
+                "Channels in the same choke group cut each other off. Right-click to step back."
+                    .into();
+        }
+        if s.button(rect(x + 121., y + 11., 75., 28.), "Rename", PANEL, DIM) {
+            self.rename_channel(index);
+        }
         if self.project.tracks.len() > 1
             && s.button(
                 rect(s.w - 307., y + 11., 132., 28.),
@@ -1133,6 +1218,12 @@ impl Studio {
             s.center(nr, &name, 14., c);
             if s.hover(nr) && s.clicked && !master {
                 self.select(i)
+            }
+            if !master {
+                self.sample_target(s, nr, i);
+                if s.over(nr) && s.right {
+                    self.rename_channel(i);
+                }
             }
             let bar = rect(x + cw * 0.42, y + 66., 6., (r.height() - 144.).max(28.));
             let fader = rect(x + 6., bar.top() - 6., cw - 12., bar.height() + 12.);

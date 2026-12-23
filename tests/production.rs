@@ -170,6 +170,12 @@ fn old_files_migrate_and_bad_layouts_are_rejected() {
     let path = temp("v1.music");
     let mut legacy = serde_json::to_value(Project::demo()).unwrap();
     legacy["version"] = 1.into();
+    legacy.as_object_mut().unwrap().remove("lane_names");
+    for track in legacy["tracks"].as_array_mut().unwrap() {
+        for field in ["choke", "custom_name"] {
+            track.as_object_mut().unwrap().remove(field);
+        }
+    }
     for pattern in legacy["patterns"].as_array_mut().unwrap() {
         pattern.as_object_mut().unwrap().remove("bars");
     }
@@ -284,4 +290,36 @@ fn loop_wraps_at_the_selected_bar_and_preserves_pattern_offset() {
     engine.reset(&p, 0);
     engine.frame(&p, Mode::Pattern(0), true);
     assert_eq!(engine.step, 0);
+}
+
+#[test]
+fn choke_groups_release_active_voices_without_muted_tracks_cutting_in() {
+    let mut p = Project::empty();
+    p.tracks[4].pan = -100;
+    p.tracks[3].pan = 100;
+    p.tracks[4].choke = 3;
+    let tail = |p: &Project| {
+        let mut engine = Engine::new(RATE, p);
+        let mode = Mode::Pattern(0);
+        engine.trigger(p, Note::new(4, 0, 46, 1));
+        for _ in 0..1000 {
+            engine.frame(p, mode, false);
+        }
+        engine.trigger(p, Note::new(3, 0, 42, 1));
+        let mut tail = 0f32;
+        for i in 0..800 {
+            let frame = engine.frame(p, mode, false);
+            if i >= 200 {
+                tail = tail.max(frame[0].abs());
+            }
+        }
+        tail
+    };
+    assert!(tail(&p) > 0.01);
+    p.tracks[3].choke = 3;
+    assert!(tail(&p) < 0.0001);
+    p.tracks[3].mute = true;
+    assert!(tail(&p) > 0.01);
+    p.tracks[3].choke = 9;
+    assert!(p.validate().is_err());
 }

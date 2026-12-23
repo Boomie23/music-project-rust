@@ -20,6 +20,7 @@ enum View {
 }
 #[derive(Clone, Copy)]
 enum Drag {
+    Sound(usize),
     Steps(bool),
     Note {
         index: usize,
@@ -63,6 +64,12 @@ enum Action {
     Import,
     Exit,
 }
+#[derive(Clone, Copy)]
+enum Name {
+    Project,
+    Track(usize),
+    Lane(usize),
+}
 struct Studio {
     project: Project,
     path: Option<PathBuf>,
@@ -93,7 +100,8 @@ struct Studio {
     custom: Vec<f32>,
     help: bool,
     closing: bool,
-    edit_title: bool,
+    rename: Option<Name>,
+    drop_target: Option<usize>,
     title: String,
 }
 impl Studio {
@@ -144,7 +152,8 @@ impl Studio {
             custom: vec![],
             help: false,
             closing: false,
-            edit_title: false,
+            rename: None,
+            drop_target: None,
             title: String::new(),
         };
         a.select(0);
@@ -294,6 +303,8 @@ impl Studio {
     }
     fn reset(&mut self, p: Project, path: Option<PathBuf>) {
         self.project = p;
+        self.rename = None;
+        self.drop_target = None;
         self.path = path;
         self.stop();
         self.track = 0;
@@ -395,6 +406,18 @@ impl Studio {
             }
         }
     }
+    fn replace_track(&mut self, i: usize, t: Track) {
+        let root = t.sound.root();
+        self.before();
+        self.project.set_sound(i, t);
+        self.select(i);
+        self.seek(self.step);
+        self.preview(root);
+        self.status = format!(
+            "Replaced sound on {}   /   Ctrl Z to undo",
+            self.project.tracks[i].name
+        );
+    }
     fn add_track(&mut self, t: Track) {
         if self.project.tracks.len() >= MAX_TRACKS {
             self.status = "All 16 channel slots are in use.".into();
@@ -410,7 +433,7 @@ impl Studio {
     }
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
-        if self.confirm.is_some() || self.edit_title {
+        if self.confirm.is_some() || self.rename.is_some() {
             return;
         }
         let cmd = ctx.input(|i| i.modifiers.command);
@@ -502,7 +525,8 @@ impl Studio {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.act(Action::Exit)
         }
-        if self.confirm.is_none() {
+        let mut sample = None;
+        if self.confirm.is_none() && self.rename.is_none() && !self.help {
             if let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
             {
@@ -511,20 +535,33 @@ impl Studio {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_lowercase();
-                if ext == "music" || ext == "wav" {
-                    self.pending_drop = Some(path);
-                    self.act(if ext == "music" {
-                        Action::Load
-                    } else {
-                        Action::Import
-                    })
-                } else {
-                    self.status = "Drop a WAV sample or a .music project".into()
+                match ext.as_str() {
+                    "music" => {
+                        self.pending_drop = Some(path);
+                        self.act(Action::Load);
+                    }
+                    "wav" => sample = Some(path),
+                    _ => self.status = "Drop a WAV sample or a .music project".into(),
                 }
             }
         }
         self.keys(ctx);
+        let last_target = self.drop_target.take();
         self.paint(ctx);
+        if let Some(path) = sample {
+            let target = if ctx.pointer_hover_pos().is_some() {
+                self.drop_target
+            } else {
+                last_target
+            };
+            match load_wav(&path) {
+                Ok(t) => match target {
+                    Some(i) if i < self.project.tracks.len() => self.replace_track(i, t),
+                    _ => self.add_track(t),
+                },
+                Err(e) => self.status = format!("WAV import failed • {e}"),
+            }
+        }
         if let Some(device) = &self.device {
             let (position, levels, error) = device.update(
                 self.revision.then_some(&self.project),
