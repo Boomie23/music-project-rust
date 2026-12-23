@@ -14,7 +14,7 @@ pub enum Mode {
 impl Mode {
     pub fn bars(self, p: &Project) -> usize {
         match self {
-            Self::Pattern(_) => 1,
+            Self::Pattern(i) => p.patterns.get(i).map_or(0, |part| part.bars as usize),
             Self::Song => p.bars(),
         }
     }
@@ -199,7 +199,10 @@ pub struct Engine {
     frame: u64,
     next: u64,
     clock: usize,
+    song_steps: usize,
     pub step: usize,
+    /// Live rehearsal range in bars, with an exclusive end. Offline renders use the whole song.
+    pub song_loop: Option<(usize, usize)>,
     pub click: bool,
     click_samples: u32,
     accent: bool,
@@ -218,8 +221,10 @@ impl Engine {
             frame: 0,
             next: 0,
             clock: 0,
+            song_steps: 0,
             step: 0,
             click: false,
+            song_loop: None,
             click_samples: 0,
             accent: false,
             meters: [0.; MAX_TRACKS + 1],
@@ -240,6 +245,7 @@ impl Engine {
         self.sync(p)
     }
     pub fn sync(&mut self, p: &Project) {
+        self.song_steps = p.bars().max(1) * STEPS as usize;
         for (i, t) in p.tracks.iter().enumerate() {
             let v = if p.audible(i) {
                 t.level as f32 * 0.01
@@ -277,31 +283,41 @@ impl Engine {
     }
     fn sequence(&mut self, p: &Project, mode: Mode) {
         let len = match mode {
-            Mode::Song => p.bars().max(1) * 16,
-            _ => 16,
+            Mode::Song => self.song_steps,
+            Mode::Pattern(_) => mode.bars(p).max(1) * STEPS as usize,
         };
-        self.step = self.clock % len;
-        let step = (self.step % 16) as u8;
-        let bar = self.step / 16;
-        if self.click && step % 4 == 0 {
+        self.step = match (mode, self.song_loop) {
+            (Mode::Song, Some((a, b))) if a < b && b <= len / STEPS as usize => {
+                let start = a * STEPS as usize;
+                if self.clock < start {
+                    self.clock = start;
+                    self.frame = boundary(start, self.rate, p);
+                }
+                start + (self.clock - start) % ((b - a) * STEPS as usize)
+            }
+            _ => self.clock % len,
+        };
+        let pos = self.step;
+        let bar = pos / STEPS as usize;
+        if self.click && pos % 4 == 0 {
             self.click_samples = self.rate / 25;
-            self.accent = step == 0;
+            self.accent = pos % STEPS as usize == 0;
         }
-        let mut pattern = |i: usize| {
+        let mut pattern = |i: usize, step: usize| {
             if let Some(part) = p.patterns.get(i) {
                 for &n in &part.notes {
-                    if n.step == step {
+                    if n.step as usize == step {
                         self.trigger(p, n)
                     }
                 }
             }
         };
         match mode {
-            Mode::Pattern(i) => pattern(i),
+            Mode::Pattern(i) => pattern(i, pos),
             Mode::Song => {
-                for lane in &p.arrangement {
-                    if let Some(i) = lane[bar] {
-                        pattern(i)
+                for lane in 0..LANES {
+                    if let Some((start, i)) = p.clip_at(lane, bar) {
+                        pattern(i, pos - start * STEPS as usize)
                     }
                 }
             }

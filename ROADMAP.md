@@ -12,12 +12,14 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 ## 0.2 · Make editing faster
 
-1. Add multi-bar patterns, snap choices, note lasso, copy, paste, duplicate and transpose.
-2. Add drag-to-replace samples, track naming, and drum choke groups.
-3. Add a scrolling Playlist, clip moves, selection loops and timeline zoom.
-4. Save crash recovery snapshots and keep version 1 projects readable.
+- [x] Add 1–8 bar patterns with linked multi-bar Playlist clips, Rack pages and full-pattern rendering.
+- [ ] Add snap choices, note lasso, copy, paste, duplicate and transpose.
+- [ ] Add drag-to-replace samples, track naming, and drum choke groups.
+- [x] Scroll and zoom the Playlist, move whole clips and loop ruler selections during playback.
+- [x] Read version 1 projects and validate clip spans before saving version 2.
+- [ ] Save crash recovery snapshots.
 
-Acceptance test: build a 32-bar arrangement from a four-bar melody and a drum pattern, reopen it, and verify the exported length and note positions.
+Automated acceptance test passes. A four-bar melody and separate drum pattern span 32 bars. The test reopens the project and checks PAT and SONG WAV lengths and note onsets.
 
 ## 0.3 · Recording and interchange
 

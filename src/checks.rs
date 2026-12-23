@@ -74,3 +74,85 @@ fn patterns_are_independent() {
     app.travel(false);
     assert_eq!(app.project, old);
 }
+
+fn drag(app: &mut Studio, c: &Context, from: Pos2, to: Pos2, modifiers: Modifiers) {
+    for (pos, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {
+        let mut events = vec![Event::PointerMoved(pos)];
+        if let Some(pressed) = pressed {
+            events.push(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+        }
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 820.))),
+            events,
+            modifiers,
+            ..Default::default()
+        };
+        let _ = c.run(input, |ctx| app.tick(ctx));
+    }
+}
+
+#[test]
+fn edit_second_bar_paint_move_and_loop_whole_clips() {
+    let c = Context::default();
+    let mut a = Studio::new(Project::empty(), false);
+    frame(&mut a, &c, vec![], [1280., 820.]);
+    let l = PointerButton::Primary;
+    click(&mut a, &c, 960., 100., l);
+    assert_eq!(a.project.patterns[0].bars, 2);
+    click(&mut a, &c, 416., 150., l);
+    click(&mut a, &c, 468., 190., l);
+    assert!(a.project.patterns[0].at(0, 16));
+    click(&mut a, &c, 865., 100., l);
+    assert_eq!(a.project.patterns[0].bars, 2);
+    a.goto(View::Playlist);
+    drag(
+        &mut a,
+        &c,
+        pos2(350., 240.),
+        pos2(760., 240.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.project.bars(), 4);
+    assert_eq!(a.project.clip_at(0, 3), Some((2, 0)));
+    drag(
+        &mut a,
+        &c,
+        pos2(485., 240.),
+        pos2(950., 310.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.project.clip_at(1, 5), Some((4, 0)));
+    assert_eq!(a.project.clip_at(0, 1), None);
+    let unchanged = a.project.clone();
+    drag(
+        &mut a,
+        &c,
+        pos2(810., 310.),
+        pos2(650., 240.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.project, unchanged);
+    drag(
+        &mut a,
+        &c,
+        pos2(480., 195.),
+        pos2(750., 195.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.transport.song_loop, Some((1, 4)));
+    assert_eq!(a.step, 16);
+    click(&mut a, &c, 480., 195., PointerButton::Secondary);
+    assert_eq!(a.transport.song_loop, None);
+    click(&mut a, &c, 950., 310., PointerButton::Secondary);
+    assert_eq!(a.project.bars(), 4);
+    a.travel(false);
+    assert_eq!(a.project, unchanged);
+    click(&mut a, &c, 966., 154., l);
+    assert_eq!(a.visible_bars, 16);
+    a.project.validate().unwrap();
+}

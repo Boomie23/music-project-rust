@@ -7,6 +7,9 @@ pub const MAX_TRACKS: usize = 16;
 pub const LANES: usize = 8;
 pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
+pub const MAX_BARS: u8 = 8;
+pub const MAX_NOTES: usize = 4096;
+pub const VERSION: u8 = 2;
 pub const MAX_PATTERNS: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,11 +143,28 @@ impl Note {
         }
     }
 }
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
+    #[serde(default = "one_bar")]
+    pub bars: u8,
     pub notes: Vec<Note>,
 }
+fn one_bar() -> u8 {
+    1
+}
+impl Default for Pattern {
+    fn default() -> Self {
+        Self {
+            bars: 1,
+            notes: Vec::new(),
+        }
+    }
+}
 impl Pattern {
+    pub fn steps(&self) -> u8 {
+        self.bars * STEPS
+    }
+
     pub fn pad(&mut self, track: usize, step: u8, key: u8, on: bool) {
         let had = self
             .notes
@@ -152,7 +172,7 @@ impl Pattern {
             .any(|n| n.track == track && n.step == step);
         if !on {
             self.notes.retain(|n| n.track != track || n.step != step);
-        } else if !had {
+        } else if !had && step < self.steps() && self.notes.len() < MAX_NOTES {
             self.notes.push(Note::new(track, step, key, 1))
         }
     }
@@ -189,7 +209,7 @@ impl Project {
         .map(Track::new)
         .collect();
         Self {
-            version: 1,
+            version: VERSION,
             title: "Untitled".into(),
             tempo: 140,
             swing: 0,
@@ -278,9 +298,63 @@ impl Project {
     pub fn bars(&self) -> usize {
         self.arrangement
             .iter()
-            .filter_map(|row| row.iter().rposition(Option::is_some))
+            .filter_map(|row| {
+                let start = row.iter().rposition(Option::is_some)?;
+                Some(start + self.patterns[row[start]?].bars as usize)
+            })
             .max()
-            .map_or(0, |x| x + 1)
+            .unwrap_or(0)
+    }
+    // A lane stores starts only. Every bar covered by a clip addresses the same start.
+    pub fn clip_at(&self, lane: usize, bar: usize) -> Option<(usize, usize)> {
+        let row = self.arrangement.get(lane)?;
+        let first = (bar + 1).saturating_sub(MAX_BARS as usize);
+        let start = first + row.get(first..=bar)?.iter().rposition(Option::is_some)?;
+        let id = row[start]?;
+        (bar < start + self.patterns[id].bars as usize).then_some((start, id))
+    }
+    pub fn can_place(
+        &self,
+        lane: usize,
+        bar: usize,
+        id: usize,
+        moving: Option<(usize, usize)>,
+    ) -> bool {
+        let Some(pattern) = self.patterns.get(id) else {
+            return false;
+        };
+        let end = bar.saturating_add(pattern.bars as usize);
+        lane < LANES
+            && end <= BARS
+            && (bar..end).all(|b| {
+                self.clip_at(lane, b)
+                    .is_none_or(|(start, _)| Some((lane, start)) == moving)
+            })
+    }
+    pub fn resize_pattern(&mut self, id: usize, bars: u8) -> Result<(), &'static str> {
+        if !(1..=MAX_BARS).contains(&bars) || id >= self.patterns.len() {
+            return Err("Choose a pattern length from 1 to 8 bars.");
+        }
+        if self.patterns[id]
+            .notes
+            .iter()
+            .any(|n| n.step + n.len > bars * STEPS)
+        {
+            return Err("Move or delete notes beyond the new end first.");
+        }
+        for lane in &self.arrangement {
+            for (start, clip) in lane.iter().enumerate() {
+                if *clip != Some(id) {
+                    continue;
+                }
+                let end = start + bars as usize;
+                if end > BARS || lane[start + 1..end].iter().any(Option::is_some) {
+                    return Err("Make room for this pattern in the Playlist first.");
+                }
+            }
+        }
+        self.patterns[id].bars = bars;
+        Ok(())
     }
     pub fn audible(&self, i: usize) -> bool {
         let t = &self.tracks[i];
@@ -319,7 +393,7 @@ impl Project {
         }
     }
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != 1
+        if self.version != VERSION
             || !(40..=240).contains(&self.tempo)
             || self.swing > 100
             || self.master > 100
@@ -349,12 +423,13 @@ impl Project {
             }
         }
         for a in &self.patterns {
-            if a.notes.len() > 4096
+            if !(1..=MAX_BARS).contains(&a.bars)
+                || a.notes.len() > MAX_NOTES
                 || a.notes.iter().any(|n| {
                     n.track >= self.tracks.len()
-                        || n.step >= STEPS
+                        || n.step >= a.steps()
                         || n.len == 0
-                        || n.len > STEPS - n.step
+                        || n.len > a.steps() - n.step
                         || !(12..=107).contains(&n.key)
                         || !(1..=127).contains(&n.velocity)
                 })
@@ -362,12 +437,26 @@ impl Project {
                 return Err("Invalid note data".into());
             }
         }
-        if self
-            .arrangement
-            .iter()
-            .any(|row| row.len() != BARS || row.iter().flatten().any(|i| *i >= self.patterns.len()))
-        {
-            return Err("Invalid Playlist".into());
+        for row in &self.arrangement {
+            if row.len() != BARS {
+                return Err("Invalid Playlist length".into());
+            }
+            let mut end = 0;
+            for (bar, clip) in row.iter().enumerate() {
+                if let Some(id) = clip {
+                    let part = self
+                        .patterns
+                        .get(*id)
+                        .ok_or("Unknown pattern in Playlist")?;
+                    if bar < end {
+                        return Err("Overlapping Playlist clips".into());
+                    }
+                    end = bar + part.bars as usize;
+                    if end > BARS {
+                        return Err("Playlist clip ends after bar 128".into());
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -376,7 +465,13 @@ impl Project {
             return Err("Project larger than 128 MB".into());
         }
         let bytes = std::fs::read(path).map_err(err)?;
-        let p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        let mut p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        if p.version == 1 {
+            if p.patterns.iter().any(|part| part.bars != 1) {
+                return Err("Version 1 supports only one-bar patterns".into());
+            }
+            p.version = VERSION;
+        }
         p.validate()?;
         Ok(p)
     }

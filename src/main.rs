@@ -27,7 +27,19 @@ enum Drag {
         resize: bool,
     },
     Velocity,
-    Clip(bool),
+    PaintClips {
+        erase: bool,
+        lane: usize,
+        last: usize,
+        changed: bool,
+    },
+    MoveClip {
+        lane: usize,
+        start: usize,
+        offset: usize,
+        id: usize,
+    },
+    Ruler(usize),
     Dial {
         control: usize,
         y: f32,
@@ -58,7 +70,9 @@ struct Studio {
     pattern: usize,
     top: u8,
     scroll: usize,
+    visible_bars: usize,
     first_bar: usize,
+    rack_bar: u8,
     drag: Option<Drag>,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -106,7 +120,9 @@ impl Studio {
             pattern: 0,
             top: 69,
             scroll: 0,
+            visible_bars: 8,
             first_bar: 0,
+            rack_bar: 0,
             drag: None,
             undo: vec![],
             redo: vec![],
@@ -128,16 +144,26 @@ impl Studio {
         a
     }
     fn before(&mut self) {
+        self.remember(self.project.clone());
+    }
+    fn remember(&mut self, previous: Project) {
         if self.undo.len() >= 64 {
             self.undo.remove(0);
         }
-        self.undo.push(self.project.clone());
+        self.undo.push(previous);
         self.redo.clear();
         self.touch()
     }
     fn touch(&mut self) {
         self.dirty = true;
         self.revision = true;
+        if self
+            .transport
+            .song_loop
+            .is_some_and(|(_, end)| end > self.project.bars())
+        {
+            self.transport.song_loop = None;
+        }
     }
     fn travel(&mut self, redo: bool) {
         let (from, to) = if redo {
@@ -149,8 +175,8 @@ impl Studio {
             to.push(std::mem::replace(&mut self.project, p));
             self.touch();
             self.stop();
+            self.track = self.track.min(self.project.tracks.len() - 1);
             self.choose(self.pattern.min(self.project.patterns.len() - 1));
-            self.select(self.track.min(self.project.tracks.len() - 1));
             self.drag = None
         }
     }
@@ -179,11 +205,23 @@ impl Studio {
     }
     fn choose(&mut self, id: usize) {
         self.pattern = id;
+        self.rack_bar = 0;
         if self.transport.mode != Mode::Song {
             self.transport.mode = Mode::Pattern(id);
             self.seek(0);
         }
         self.select(self.track)
+    }
+    fn resize(&mut self, bars: u8) {
+        let old = self.project.clone();
+        if let Err(e) = self.project.resize_pattern(self.pattern, bars) {
+            self.status = e.into();
+            return;
+        }
+        self.remember(old);
+        self.rack_bar = self.rack_bar.min(bars - 1);
+        self.seek(0);
+        self.status = format!("Pattern {} is now {} bar(s).", self.pattern + 1, bars);
     }
     fn add_pattern(&mut self, copy: bool) {
         if self.project.patterns.len() >= MAX_PATTERNS {
@@ -216,6 +254,10 @@ impl Studio {
         }
     }
     fn seek(&mut self, s: usize) {
+        let s = match (self.transport.mode, self.transport.song_loop) {
+            (Mode::Song, Some((a, b))) if !(a..b).contains(&(s / 16)) => a * 16,
+            _ => s,
+        };
         self.transport.generation += 1;
         self.transport.start = s;
         self.step = s
@@ -251,6 +293,8 @@ impl Studio {
         self.choose(0);
         self.scroll = 0;
         self.first_bar = 0;
+        self.transport.song_loop = None;
+        self.drag = None;
         self.dirty = false;
         self.revision = true;
         self.undo.clear();

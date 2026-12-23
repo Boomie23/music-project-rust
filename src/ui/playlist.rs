@@ -1,0 +1,313 @@
+use super::*;
+
+impl Studio {
+    fn paint_clips(&mut self, lane: usize, bar: usize) {
+        let Some(Drag::PaintClips {
+            erase,
+            lane: from,
+            last,
+            mut changed,
+        }) = self.drag
+        else {
+            return;
+        };
+        let first = if from == lane { last } else { bar };
+        for d in 0..=bar.abs_diff(first) {
+            let b = if bar >= first { first + d } else { first - d };
+            let (start, clip) = if erase {
+                let Some((start, _)) = self.project.clip_at(lane, b) else {
+                    continue;
+                };
+                (start, None)
+            } else {
+                if !self.project.can_place(lane, b, self.pattern, None) {
+                    continue;
+                }
+                (b, Some(self.pattern))
+            };
+            if !changed {
+                self.before();
+                changed = true;
+            }
+            self.project.arrangement[lane][start] = clip;
+            self.touch();
+        }
+        self.drag = Some(Drag::PaintClips {
+            erase,
+            lane,
+            last: bar,
+            changed,
+        });
+    }
+
+    pub(super) fn playlist(&mut self, s: &Surface, bottom: f32) {
+        let x = LEFT + 97.;
+        let top = NAV + 82.;
+        let width = s.w - x - 20.;
+        let h = (bottom - top - 20.) / LANES as f32;
+        let area = rect(x, top, width, h * LANES as f32);
+        let ruler = rect(x, top - 30., width, 28.);
+        let y = NAV + 10.;
+        let id = self.pattern;
+        let bars = self.project.patterns[id].bars;
+        s.text(
+            LEFT,
+            y + 14.,
+            &format!(
+                "Pat {:02}   ·   {} bar{}",
+                id + 1,
+                bars,
+                if bars == 1 { "" } else { "s" }
+            ),
+            15.,
+            color(id),
+        );
+        if let Some((a, b)) = self.transport.song_loop {
+            if s.button(
+                rect(LEFT + 135., y, 165., 29.),
+                &format!("Loop  {} – {}    ×", a + 1, b),
+                GREEN,
+                DARK,
+            ) {
+                self.transport.song_loop = None;
+                self.seek(self.step);
+            }
+        } else {
+            s.text(
+                LEFT + 135.,
+                y + 14.,
+                "Drag clips to move   /   Drag ruler to loop",
+                14.,
+                DIM,
+            );
+        }
+        let wheel = (s.over(area) || s.over(ruler)) && s.wheel != 0.;
+        let cmd = s.p.ctx().input(|i| i.modifiers.command);
+        let zoom_out =
+            s.small(rect(s.w - 330., y, 30., 29.), "−", false) || wheel && cmd && s.wheel < 0.;
+        let zoom_in =
+            s.small(rect(s.w - 296., y, 30., 29.), "+", false) || wheel && cmd && s.wheel > 0.;
+        let prev = s.small(rect(s.w - 248., y, 32., 29.), "<", false);
+        let next = s.small(rect(s.w - 52., y, 32., 29.), ">", false);
+        if zoom_out || zoom_in {
+            let old = self.visible_bars;
+            self.visible_bars = if zoom_in {
+                (old / 2).max(4)
+            } else {
+                (old * 2).min(32)
+            };
+            let anchor = if wheel {
+                ((s.mouse.x - x) / width).clamp(0., 1.)
+            } else {
+                0.5
+            };
+            let b = self.first_bar + (anchor * old as f32) as usize;
+            self.first_bar = b.saturating_sub((anchor * self.visible_bars as f32) as usize);
+        }
+        let count = self.visible_bars;
+        if prev {
+            self.first_bar = self.first_bar.saturating_sub(count);
+        }
+        if next {
+            self.first_bar += count;
+        }
+        if wheel && !cmd {
+            self.first_bar =
+                self.first_bar
+                    .saturating_add_signed(if s.wheel > 0. { -1 } else { 1 });
+        }
+        self.first_bar = self.first_bar.min(BARS - count);
+        let first = self.first_bar;
+        let end = first + count;
+        s.center(
+            rect(s.w - 216., y, 164., 29.),
+            &format!("Bars {} – {}", first + 1, end),
+            14.,
+            FG,
+        );
+        let cw = width / count as f32;
+        let px = |b: usize| x + (b as f32 - first as f32) * cw;
+        let bar = first + ((s.mouse.x - x) / cw).floor().clamp(0., (count - 1) as f32) as usize;
+        let lane = (((s.mouse.y - top) / h) as usize).min(LANES - 1);
+        let over = s.over(area);
+        if s.hover(ruler) {
+            if s.right {
+                self.transport.song_loop = None;
+                self.seek(self.step);
+            } else if s.pressed {
+                self.transport.mode = Mode::Song;
+                self.transport.song_loop = None;
+                self.drag = Some(Drag::Ruler(bar));
+                self.seek(bar * 16);
+            }
+        }
+        if let Some(Drag::Ruler(anchor)) = self.drag {
+            let a = bar.min(anchor);
+            let b = bar.max(anchor) + 1;
+            if a < self.project.bars() && (bar != anchor || s.p.ctx().input(|i| i.modifiers.shift))
+            {
+                let range = Some((a, b.min(self.project.bars())));
+                if range != self.transport.song_loop {
+                    self.transport.song_loop = range;
+                    self.seek(a * 16);
+                    self.status = "Looping for playback. Export WAV renders the full song.".into();
+                }
+            }
+        }
+        if over && (s.pressed || s.right) {
+            self.drag = Some(match (self.project.clip_at(lane, bar), s.right) {
+                (Some((start, id)), false) => Drag::MoveClip {
+                    lane,
+                    start,
+                    offset: bar - start,
+                    id,
+                },
+                _ => Drag::PaintClips {
+                    erase: s.right,
+                    lane,
+                    last: bar,
+                    changed: false,
+                },
+            });
+        }
+        if over {
+            self.paint_clips(lane, bar);
+        }
+        let mut ghost = None;
+        if let Some(Drag::MoveClip {
+            lane: source,
+            start,
+            offset,
+            id,
+        }) = self.drag
+        {
+            let target = bar.saturating_sub(offset);
+            let fits = over
+                && self
+                    .project
+                    .can_place(lane, target, id, Some((source, start)));
+            let moved = source != lane || target != start;
+            if s.down {
+                s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                if moved && over {
+                    ghost = Some((target, id, fits));
+                }
+            } else if !s.blocked && over {
+                if fits && moved {
+                    self.before();
+                    self.project.arrangement[source][start] = None;
+                    self.project.arrangement[lane][target] = Some(id);
+                    self.touch();
+                } else if !fits {
+                    self.status =
+                        "Move cancelled. Leave enough empty bars for the whole clip.".into();
+                } else {
+                    self.choose(id);
+                    if s.double {
+                        self.goto(View::Piano);
+                    }
+                }
+            }
+        }
+        s.text(LEFT, top - 17., "TRACKS", 12., DIM);
+        for b in first..end {
+            let r = rect(px(b), top - 30., cw, 26.);
+            let looping = self
+                .transport
+                .song_loop
+                .is_some_and(|(a, end)| (a..end).contains(&b));
+            if looping {
+                s.fill(r, tint(PANEL, GREEN, 0.2), 2.);
+            }
+            if cw > 29. || b % 2 == 0 || b == bar && s.over(ruler) {
+                s.mono(
+                    r,
+                    &format!("{}", b + 1),
+                    12.,
+                    if self.step / 16 == b {
+                        ORANGE
+                    } else if looping {
+                        GREEN
+                    } else {
+                        DIM
+                    },
+                );
+            }
+        }
+        for row in 0..LANES {
+            let y = top + row as f32 * h;
+            let label = rect(LEFT, y, 95., h - 2.);
+            s.fill(label, RAISED, 3.);
+            s.center(label, &format!("Track {}", row + 1), 14., FG);
+            for b in first..end {
+                let r = rect(px(b), y, cw - 1., h - 2.);
+                s.fill(r, if b % 2 == 0 { PANEL } else { hex(0x202631) }, 2.);
+                if cw > 55. {
+                    for k in 1..4 {
+                        let l = r.left() + k as f32 * cw / 4.;
+                        s.line(l, r.top(), l, r.bottom(), RAISED, 0.8);
+                    }
+                }
+            }
+            for start in first.saturating_sub(MAX_BARS as usize - 1)..end {
+                let Some(pid) = self.project.arrangement[row][start] else {
+                    continue;
+                };
+                let pattern = &self.project.patterns[pid];
+                let stop = start + pattern.bars as usize;
+                if stop <= first {
+                    continue;
+                }
+                let c = color(pid);
+                let r = rect(
+                    px(start.max(first)),
+                    y,
+                    px(stop.min(end)) - px(start.max(first)) - 2.,
+                    h - 2.,
+                );
+                s.fill(r, tint(PANEL, c, 0.16), 4.);
+                s.fill(rect(r.left(), y, r.width(), 19.), c, 3.);
+                let name = if r.width() > 54. {
+                    format!("{} {:02}", if start < first { "<" } else { "Pat" }, pid + 1)
+                } else {
+                    format!("{}", pid + 1)
+                };
+                s.center(rect(r.left(), y, r.width(), 19.), &name, 12., DARK);
+                let dx = cw / STEPS as f32;
+                for n in &pattern.notes {
+                    let l = px(start) + dx * n.step as f32;
+                    let right = (l + (dx * n.len as f32 - 1.).max(1.)).min(r.right());
+                    let l = l.max(r.left());
+                    if l < right {
+                        let yy = y
+                            + 23.
+                            + (h - 31.) * (n.track as f32 / self.project.tracks.len() as f32);
+                        s.fill(rect(l, yy, right - l, 2.), c, 0.);
+                    }
+                }
+                if s.over(r) {
+                    s.edge(r, c);
+                    if !s.down {
+                        s.p.ctx().set_cursor_icon(CursorIcon::Grab);
+                    }
+                }
+            }
+        }
+        if over
+            && (ghost.is_some() || self.project.clip_at(lane, bar).is_none() && self.drag.is_none())
+        {
+            let (b, pid, fits) =
+                ghost.unwrap_or_else(|| (bar, id, self.project.can_place(lane, bar, id, None)));
+            let start = px(b.max(first));
+            let w = px((b + self.project.patterns[pid].bars as usize).min(end)) - start;
+            let r = rect(start, top + lane as f32 * h, w - 1., h - 2.);
+            let c = if !fits { hex(0xff586c) } else { color(pid) };
+            s.fill(r, c.gamma_multiply(0.27), 4.);
+            s.edge(r, c);
+        }
+        if self.transport.mode == Mode::Song && (first..end).contains(&(self.step / 16)) {
+            let l = x + (self.step - first * 16) as f32 * cw / 16.;
+            s.line(l, top, l, bottom - 20., ORANGE, 2.);
+        }
+    }
+}

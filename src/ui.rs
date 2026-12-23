@@ -1,3 +1,4 @@
+mod playlist;
 use super::*;
 use egui::{
     pos2, vec2, Align2, Color32 as Col, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke,
@@ -598,7 +599,7 @@ impl Studio {
             }
             x += w + 5.
         }
-        if s.w > 1140. {
+        if s.w > 1170. {
             if s.button(
                 rect(x + 8., 85., 54., 32.),
                 "Undo",
@@ -617,6 +618,19 @@ impl Studio {
             }
         }
         let x = s.w - 293.;
+        let bars = self.project.patterns[self.pattern].bars;
+        if s.small(rect(x - 134., 85., 28., 32.), "−", false) && bars > 1 {
+            self.resize(bars - 1)
+        }
+        s.center(
+            rect(x - 106., 85., 66., 32.),
+            &format!("{bars} bar{}", if bars == 1 { "" } else { "s" }),
+            14.,
+            FG,
+        );
+        if s.small(rect(x - 40., 85., 28., 32.), "+", false) && bars < MAX_BARS {
+            self.resize(bars + 1)
+        }
         if s.small(rect(x, 85., 30., 32.), "<", false) {
             self.choose(
                 (self.pattern + self.project.patterns.len() - 1) % self.project.patterns.len(),
@@ -659,12 +673,33 @@ impl Studio {
         let count = self.project.tracks.len().min(8);
         self.mixer_scroll(s, rect(LEFT, top, s.w - LEFT, rows_height), count);
         let h = rows_height / count as f32;
-        for (dx, label) in [(0., "ON"), (32., "VOL"), (84., "CHANNEL")] {
+        for (dx, label) in [(0., "ON"), (32., "VOL")] {
             s.text(LEFT + dx, NAV + 20., label, 12., DIM)
         }
+        let bars = self.project.patterns[self.pattern].bars;
+        if bars > 1 {
+            if s.small(rect(LEFT + 69., NAV + 6., 27., 26.), "<", false) {
+                self.rack_bar = self.rack_bar.saturating_sub(1);
+            }
+            if s.small(rect(LEFT + 177., NAV + 6., 27., 26.), ">", false) {
+                self.rack_bar = (self.rack_bar + 1).min(bars - 1);
+            }
+            s.center(
+                rect(LEFT + 96., NAV + 6., 81., 26.),
+                &format!("Bar {} / {}", self.rack_bar + 1, bars),
+                13.,
+                FG,
+            );
+        } else {
+            s.text(LEFT + 84., NAV + 20., "CHANNEL", 12., DIM);
+        }
+        let offset = self.rack_bar * STEPS;
+        let playing = self.transport.running
+            && self.transport.mode == Mode::Pattern(self.pattern)
+            && self.step / 16 == self.rack_bar as usize;
         for j in 0..16 {
             let r = rect(x + cw * j as f32, NAV + 4., cw, 30.);
-            let active = self.transport.running && self.step % 16 == j;
+            let active = playing && self.step % 16 == j;
             s.mono(
                 r,
                 &format!("{:02}", j + 1),
@@ -679,7 +714,7 @@ impl Studio {
             );
             if s.hover(r) && s.clicked {
                 self.transport.mode = Mode::Pattern(self.pattern);
-                self.seek(j)
+                self.seek(offset as usize + j)
             }
         }
         for row in 0..count {
@@ -768,6 +803,11 @@ impl Studio {
                 let low = line.clone().map(|n| n.key).min().unwrap_or(root);
                 let high = line.clone().map(|n| n.key).max().unwrap_or(root);
                 for n in line {
+                    let start = n.step.max(offset);
+                    let end = (n.step + n.len).min(offset + STEPS);
+                    if start >= end {
+                        continue;
+                    }
                     let ratio = if high == low {
                         0.5
                     } else {
@@ -775,12 +815,17 @@ impl Studio {
                     };
                     let yy = clip.top() + 4. + (clip.height() - 11.) * ratio;
                     s.fill(
-                        rect(x + cw * n.step as f32 + 4., yy, cw * n.len as f32 - 8., 3.4),
+                        rect(
+                            x + cw * (start - offset) as f32 + 4.,
+                            yy,
+                            cw * (end - start) as f32 - 8.,
+                            3.4,
+                        ),
                         tint(DARK, c, if on { 0.96 } else { 0.38 }),
                         1.,
                     );
                 }
-                if self.transport.running {
+                if playing {
                     let l = x + (self.step % 16) as f32 * cw + 4.;
                     s.line(l, clip.top(), l, clip.bottom(), FG, 1.5)
                 }
@@ -793,7 +838,7 @@ impl Studio {
             }
             for j in 0..16 {
                 let cell = rect(x + j as f32 * cw, y, cw, h);
-                let active = self.project.patterns[self.pattern].at(i, j);
+                let active = self.project.patterns[self.pattern].at(i, offset + j);
                 let r = rect(cell.left() + 3., mid - hh * 0.5, cw - 6., hh);
                 let mut col = if active {
                     c
@@ -815,7 +860,7 @@ impl Studio {
                     if let Some(Drag::Steps(paint)) = self.drag {
                         if (s.down || s.erase || s.pressed || s.right) && paint != active {
                             let root = self.project.tracks[i].sound.root();
-                            self.project.patterns[self.pattern].pad(i, j, root, paint);
+                            self.project.patterns[self.pattern].pad(i, offset + j, root, paint);
                             self.touch();
                             if !self.transport.running && paint {
                                 self.preview = Some(Audition::Channel(i, root))
@@ -839,7 +884,7 @@ impl Studio {
                     tint(col, FG, if active { 0.59 } else { 0.12 }),
                     2.,
                 );
-                if self.transport.running && self.step % 16 == j as usize {
+                if playing && self.step % 16 == j as usize {
                     s.edge(r.expand(1.), FG)
                 }
             }
@@ -874,7 +919,7 @@ impl Studio {
         if s.button(rect(s.w - 307., y, 109., 31.), "Fill every 4", RAISED, FG) {
             self.before();
             let key = self.project.tracks[self.track].sound.root();
-            for step in (0..STEPS).step_by(4) {
+            for step in (offset..offset + STEPS).step_by(4) {
                 self.project.patterns[self.pattern].pad(self.track, step, key, true)
             }
         }
@@ -1031,7 +1076,8 @@ impl Studio {
         let x = LEFT + 67.;
         let top = NAV + 78.;
         let width = s.w - x - 20.;
-        let cw = width / 16.;
+        let steps = self.project.patterns[self.pattern].steps();
+        let cw = width / steps as f32;
         let vh = 80.;
         let h = bottom - top - vh;
         let rh = h / 18.;
@@ -1106,24 +1152,47 @@ impl Studio {
         let vel = rect(x, top + h + 7., width, 60.);
         s.text(LEFT, vel.center().y, "Velocity", 13., DIM);
         s.fill(vel, PANEL, 0.);
-        for col in 0..16 {
+        for col in 0..steps as usize {
             let l = x + col as f32 * cw;
             s.line(
                 l,
                 top,
                 l,
                 bottom - 13.,
-                if col % 4 == 0 { hex(0x4e5a69) } else { EDGE },
+                if col % 16 == 0 {
+                    DIM
+                } else if col % 4 == 0 {
+                    hex(0x4e5a69)
+                } else {
+                    EDGE
+                },
                 1.,
             );
             let r = rect(l, top - 29., cw, 28.);
-            let now = self.transport.running && self.step % 16 == col;
-            s.mono(
-                r,
-                &format!("{:02}", col + 1),
-                13.,
-                if now { ORANGE } else { DIM },
-            );
+            let now = self.transport.running
+                && self.transport.mode == Mode::Pattern(self.pattern)
+                && self.step == col;
+            if col % 16 == 0 || cw >= 23. || col % 4 == 0 && cw >= 10. {
+                let label = if steps == 16 {
+                    format!("{:02}", col + 1)
+                } else if col % 16 == 0 {
+                    format!("{}", col / 16 + 1)
+                } else {
+                    "·".into()
+                };
+                s.mono(
+                    r,
+                    &label,
+                    13.,
+                    if now {
+                        ORANGE
+                    } else if col % 16 == 0 {
+                        FG
+                    } else {
+                        DIM
+                    },
+                );
+            }
             if s.hover(r) && s.clicked {
                 self.transport.mode = Mode::Pattern(self.pattern);
                 self.seek(col)
@@ -1134,7 +1203,7 @@ impl Studio {
         }
         let point = |pos: Pos2| {
             (
-                ((pos.x - x) / cw).floor().clamp(0., 15.) as u8,
+                ((pos.x - x) / cw).floor().clamp(0., (steps - 1) as f32) as u8,
                 self.top - ((pos.y - top) / rh).floor().clamp(0., 17.) as u8,
             )
         };
@@ -1165,7 +1234,7 @@ impl Studio {
                     rh - 2.,
                 );
                 if layer && s.over(r) {
-                    let resize = s.mouse.x >= r.right() - 10.;
+                    let resize = s.mouse.x >= r.right() - 10_f32.min(r.width() * 0.32);
                     hover = Some((i, n, resize));
                     s.p.ctx().set_cursor_icon(if resize {
                         CursorIcon::ResizeHorizontal
@@ -1182,7 +1251,7 @@ impl Studio {
                     },
                     3.,
                 );
-                if layer {
+                if layer && r.width() > 36. {
                     s.text(r.left() + 5., r.center().y, &keyname(n.key), 12., DARK);
                     s.line(
                         r.right() - 4.,
@@ -1238,7 +1307,7 @@ impl Studio {
                             n.len = col.saturating_sub(n.step) + 1
                         } else {
                             n.step = (base.step as i32 + col as i32 - from.0 as i32)
-                                .clamp(0, 16 - base.len as i32)
+                                .clamp(0, steps as i32 - base.len as i32)
                                 as u8;
                             n.key =
                                 (base.key as i32 + key as i32 - from.1 as i32).clamp(12, 107) as u8;
@@ -1266,113 +1335,6 @@ impl Studio {
         }
     }
 
-    fn playlist(&mut self, s: &Surface, bottom: f32) {
-        let x = LEFT + 97.;
-        let width = s.w - x - 20.;
-        let cw = width / 8.;
-        let top = NAV + 82.;
-        let h = (bottom - top - 20.) / LANES as f32;
-        let id = self.pattern;
-        s.text(
-            LEFT,
-            NAV + 24.,
-            &format!("Pattern {:02}", id + 1),
-            16.,
-            color(id),
-        );
-        s.text(
-            LEFT + 120.,
-            NAV + 24.,
-            "Paint bars with left drag    /    Erase with right drag",
-            14.,
-            DIM,
-        );
-        let area = rect(x, top, width, h * 8.);
-        let back = s.small(rect(s.w - 236., NAV + 10., 32., 29.), "<", false);
-        let forward = s.small(rect(s.w - 52., NAV + 10., 32., 29.), ">", false);
-        if back || s.over(area) && s.wheel > 0. {
-            self.first_bar = self.first_bar.saturating_sub(8)
-        }
-        if forward || s.over(area) && s.wheel < 0. {
-            self.first_bar = (self.first_bar + 8).min(BARS - 8)
-        }
-        s.center(
-            rect(s.w - 204., NAV + 10., 152., 29.),
-            &format!("Bars {} – {}", self.first_bar + 1, self.first_bar + 8),
-            14.,
-            FG,
-        );
-        for j in 0..8 {
-            let b = self.first_bar + j;
-            let r = rect(x + cw * j as f32, top - 29., cw, 26.);
-            s.mono(
-                r,
-                &format!("{:02}", b + 1),
-                13.,
-                if self.step / 16 == b { ORANGE } else { DIM },
-            );
-            if s.hover(r) && s.clicked {
-                self.transport.mode = Mode::Song;
-                self.seek(b * 16)
-            }
-        }
-        for lane in 0..LANES {
-            let y = top + lane as f32 * h;
-            let label = rect(LEFT, y, 95., h - 2.);
-            s.fill(label, RAISED, 3.);
-            s.center(label, &format!("Track {}", lane + 1), 14., FG);
-            for j in 0..8 {
-                let b = self.first_bar + j;
-                let r = rect(x + cw * j as f32, y, cw - 2., h - 2.);
-                s.fill(r, if j % 2 == 0 { PANEL } else { hex(0x202631) }, 2.);
-                for k in 1..4 {
-                    let l = r.left() + k as f32 * cw / 4.;
-                    s.line(l, r.top(), l, r.bottom(), RAISED, 0.8)
-                }
-                let clip = self.project.arrangement[lane][b];
-                if let Some(i) = clip {
-                    let col = color(i);
-                    s.fill(r, tint(PANEL, col, 0.16), 4.);
-                    s.fill(rect(r.left(), y, r.width(), 20.), col, 3.);
-                    s.text(
-                        r.left() + 6.,
-                        y + 10.,
-                        &format!("Pat {:02}", i + 1),
-                        13.,
-                        DARK,
-                    );
-                    for n in &self.project.patterns[i].notes {
-                        let dx = (r.width() - 6.) / 16.;
-                        let l = r.left() + 3. + dx * n.step as f32;
-                        let y = y
-                            + 24.
-                            + (h - 34.) * (n.track as f32 / self.project.tracks.len() as f32);
-                        s.fill(rect(l, y, (dx * n.len as f32 - 1.).max(1.), 2.), col, 0.)
-                    }
-                }
-                if s.hover(r) {
-                    s.edge(r, color(id));
-                    if s.pressed || s.right {
-                        self.before();
-                        self.drag = Some(Drag::Clip(!s.right));
-                    }
-                    if let Some(Drag::Clip(on)) = self.drag {
-                        if s.down || s.pressed || s.right || s.erase {
-                            self.project.arrangement[lane][b] = if on { Some(id) } else { None };
-                            self.touch()
-                        }
-                    }
-                }
-            }
-        }
-        if self.transport.running
-            && self.transport.mode == Mode::Song
-            && (self.first_bar..self.first_bar + 8).contains(&(self.step / 16))
-        {
-            let l = x + (self.step - self.first_bar * 16) as f32 * cw / 16.;
-            s.line(l, top, l, bottom - 20., ORANGE, 2.);
-        }
-    }
     fn mixer(&mut self, s: &Surface, bottom: f32) {
         s.text(LEFT, NAV + 24., "Mixer inserts", 16., FG);
         s.text(

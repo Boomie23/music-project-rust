@@ -164,3 +164,124 @@ fn remove_channel_keeps_instruments_aligned() {
     assert_eq!(p.tracks.len(), 1);
     p.validate().unwrap()
 }
+
+#[test]
+fn old_files_migrate_and_bad_layouts_are_rejected() {
+    let path = temp("v1.music");
+    let mut legacy = serde_json::to_value(Project::demo()).unwrap();
+    legacy["version"] = 1.into();
+    for pattern in legacy["patterns"].as_array_mut().unwrap() {
+        pattern.as_object_mut().unwrap().remove("bars");
+    }
+    std::fs::write(&path, legacy.to_string()).unwrap();
+    let mut p = Project::load(&path).unwrap();
+    assert_eq!(p, Project::demo());
+    legacy["version"] = 99.into();
+    std::fs::write(&path, legacy.to_string()).unwrap();
+    assert!(Project::load(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+
+    assert!(p.resize_pattern(1, 2).is_err());
+    assert_eq!(p, Project::demo());
+    p.arrangement[1][1] = None;
+    p.resize_pattern(1, 4).unwrap();
+    assert_eq!(p.clip_at(1, 3), Some((0, 1)));
+    assert_eq!(p.clip_at(1, 4), None);
+    assert!(!p.can_place(1, 2, 0, None));
+    assert!(p.can_place(1, 2, 1, Some((1, 0))));
+    p.arrangement[1][2] = Some(0);
+    assert!(p.validate().is_err());
+    p.arrangement[1][2] = None;
+    p.arrangement[2][127] = Some(1);
+    assert!(p.validate().is_err());
+    p.arrangement[2][127] = None;
+    p.patterns[1].notes.push(Note::new(1, 63, 38, 1));
+    assert!(p.resize_pattern(1, 3).is_err());
+    p.validate().unwrap();
+    p.patterns[1].notes.last_mut().unwrap().len = 2;
+    assert!(p.validate().is_err());
+    for bars in [0, MAX_BARS + 1, 255] {
+        p.patterns[1].bars = bars;
+        assert!(p.validate().is_err());
+    }
+}
+
+#[test]
+fn four_bar_melody_and_drums_roundtrip_and_render_32_bars() {
+    let mut p = Project::empty();
+    p.tempo = 217;
+    p.swing = 37;
+    p.tracks[6].echo = 0;
+    p.tracks[6].pan = -100;
+    p.tracks[0].pan = 100;
+    p.resize_pattern(0, 4).unwrap();
+    for (step, key) in [(3, 60), (21, 64), (42, 62), (63, 67)] {
+        p.patterns[0].notes.push(Note::new(6, step, key, 1));
+    }
+    p.patterns.push(Pattern::default());
+    p.patterns[1].pad(0, 0, 36, true);
+    for bar in 0..32 {
+        if bar % 4 == 0 {
+            p.arrangement[0][bar] = Some(0);
+        }
+        p.arrangement[1][bar] = Some(1);
+    }
+    let file = temp("suite.music");
+    p.save(&file).unwrap();
+    let song = Project::load(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(song, p);
+    assert_eq!(song.bars(), 32);
+    assert_eq!(Mode::Pattern(0).bars(&song), 4);
+    let wav = temp("suite.wav");
+    for (mode, bars) in [(Mode::Pattern(0), 4), (Mode::Song, 32)] {
+        export(&song, mode, &wav).unwrap();
+        let mut reader = hound::WavReader::open(&wav).unwrap();
+        assert_eq!(reader.duration() as u64, boundary(bars * 16, RATE, &song));
+        for bar in 0..bars {
+            for (step, channel) in [([3, 5, 10, 15][bar % 4], 0), (0, 1)] {
+                let frame = boundary(bar * 16 + step, RATE, &song) as u32;
+                reader.seek(frame.saturating_sub(1)).unwrap();
+                let mut samples = reader.samples::<i16>().skip(channel).step_by(2);
+                if frame > 0 {
+                    assert!(samples.next().unwrap().unwrap().abs() <= 1);
+                }
+                assert_eq!(
+                    samples.take(100).any(|x| x.unwrap().abs() > 100),
+                    channel == 0 || mode == Mode::Song
+                );
+            }
+        }
+        drop(reader);
+        std::fs::remove_file(&wav).unwrap();
+    }
+    p.arrangement[1].fill(None);
+    assert_eq!(p.bars(), 32);
+}
+
+#[test]
+fn loop_wraps_at_the_selected_bar_and_preserves_pattern_offset() {
+    let mut p = Project::empty();
+    p.resize_pattern(0, 4).unwrap();
+    p.patterns[0].pad(0, 16, 36, true);
+    p.arrangement[0][0] = Some(0);
+    let mut engine = Engine::new(8000, &p);
+    engine.song_loop = Some((1, 3));
+    engine.reset(&p, 16);
+    let start = boundary(16, 8000, &p);
+    let mut peak = 0f32;
+    for frame in start..boundary(48, 8000, &p) {
+        let sample = engine.frame(&p, Mode::Song, true);
+        peak = peak.max(sample[0].abs());
+        if frame == start {
+            assert_eq!(engine.step, 16);
+        }
+    }
+    assert!(peak > 0.1);
+    assert_eq!(engine.step, 47);
+    assert!((0..100).any(|_| engine.frame(&p, Mode::Song, true)[0].abs() > 0.05));
+    assert_eq!(engine.step, 16);
+    engine.reset(&p, 0);
+    engine.frame(&p, Mode::Pattern(0), true);
+    assert_eq!(engine.step, 0);
+}

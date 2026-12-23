@@ -17,6 +17,7 @@ pub struct Transport {
     pub start: usize,
     pub generation: u64,
     pub metro: bool,
+    pub song_loop: Option<(usize, usize)>,
 }
 impl Default for Transport {
     fn default() -> Self {
@@ -26,6 +27,7 @@ impl Default for Transport {
             start: 0,
             generation: 0,
             metro: false,
+            song_loop: None,
         }
     }
 }
@@ -131,6 +133,7 @@ where
                     }
                     transport = bus.transport;
                     engine.click = transport.metro;
+                    engine.song_loop = transport.song_loop;
                     if let Some(cmd) = bus.preview.take() {
                         match cmd {
                             Audition::Channel(i, key) if i < p.tracks.len() => {

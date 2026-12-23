@@ -8,7 +8,7 @@ A native Windows beat studio built in Rust. This is the first playable developme
 2. Press **Space** to hear the starter loop. Choose **SONG** or press **F5** for the eight-bar demo. **Home** rewinds. **Click** toggles the metronome.
 3. Press **F6** for the Channel Rack. Paint steps with the left mouse button and erase with the right. To hear only one instrument, right-click its green light. A normal click mutes or unmutes it.
 4. Double-click an instrument name or click its miniature score for the **Piano Roll**. Drag across a row to draw a note. Drag a note to move it, drag its right edge to resize it, and right-click to erase. Use the wheel to scroll pitches. Edit the bottom lane to set the velocity of notes starting together.
-5. Use **Clone** to make a variation, or **+** beside the pattern name for an empty pattern. Use the angle buttons to change which pattern is selected. Press **F5** and paint the pattern onto the Playlist. Right-drag erases bars. Every placed clip follows its source pattern.
+5. Use **Clone** to make a variation, or **+** beside the pattern name for an empty pattern. Use the angle buttons to change which pattern is selected. Press **F5** and paint the pattern onto the Playlist. Right-drag erases whole clips. Every placed clip follows its source pattern.
 6. Press **F9** to mix. Drag faders to change levels. Click a channel name to edit its pan, pitch, decay, low-pass cutoff and delay. Drag knobs vertically. Double-click to reset. The master fader affects both playback and export.
 7. Click **Save** for an editable .music project. Use **Export WAV** to render the current PAT or SONG. Exports are stereo, 48 kHz, 16-bit, exactly the selected number of bars. Delay tails beyond the final bar are cut.
 
@@ -29,9 +29,15 @@ Drag a WAV into the app or use **Import WAV**. Samples must be mono or stereo, 8
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F1 | Help and reload demo |
 
-## Scope of 0.1
+## Patterns and arrangement
 
-Each pattern is one bar of 16 sixteenth notes in 4/4. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live recording, plug-in hosting, MIDI file exchange, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll shows the entire pattern. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.
+
+In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear. The loop applies to playback only. SONG export always includes the full arrangement.
+
+## Scope of 0.2
+
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live recording, plug-in hosting, MIDI file exchange, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics and the default audio device. If a device fails, save first and restart with a working output selected. The WAV renderer works without an audio device.
 
