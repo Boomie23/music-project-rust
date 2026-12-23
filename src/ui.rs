@@ -230,7 +230,10 @@ impl Studio {
             .show(ctx, |ui| {
                 let s = Surface::new(
                     ui,
-                    self.confirm.is_some() || self.help || self.rename.is_some(),
+                    self.confirm.is_some()
+                        || self.help
+                        || self.rename.is_some()
+                        || !self.recoverable.is_empty(),
                 );
                 let w = s.w;
                 let bottom = s.h - 30.;
@@ -263,7 +266,12 @@ impl Studio {
                     13.,
                     DIM,
                 );
-                s.mono(rect(w - 134., bottom, 120., 30.), "v0.1.0   RUST", 12., DIM);
+                s.mono(
+                    rect(w - 134., bottom, 120., 30.),
+                    concat!("v", env!("CARGO_PKG_VERSION"), "   RUST"),
+                    12.,
+                    DIM,
+                );
                 if let Some(Drag::Sound(i)) = self.drag {
                     if s.down && s.mouse.x > SIDEBAR {
                         s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -293,7 +301,23 @@ impl Studio {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
         };
-        if let Some(action) = self.confirm {
+        if let Some(path) = self.recoverable.last().cloned() {
+            pop("Recover unsaved work").show(ctx,|ui|{
+                ui.set_width(405.);
+                ui.label("The previous session left an unsaved snapshot. Restore it as a new project or keep it for later.");
+                ui.add_space(8.);
+                ui.monospace(path.file_name().unwrap().to_string_lossy());
+                ui.add_space(10.);
+                ui.horizontal(|ui|{
+                    if ui.button("Restore copy").clicked(){
+                        self.recoverable.pop();
+                        self.restore_snapshot(path);
+                    }
+                    if self.recoverable.len()>1 && ui.button("Next older").clicked(){self.recoverable.pop();}
+                    if ui.button("Later").clicked(){self.recoverable.clear();}
+                });
+            });
+        } else if let Some(action) = self.confirm {
             pop("Unsaved changes").show(ctx, |ui| {
                 ui.add_space(6.);
                 ui.label("Save this project before continuing?");

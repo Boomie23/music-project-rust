@@ -2,6 +2,7 @@
 
 mod device;
 mod edit;
+mod recovery;
 mod ui;
 use device::{Audition, Device, Transport};
 use eframe::egui;
@@ -100,6 +101,8 @@ struct Studio {
     custom: Vec<f32>,
     help: bool,
     closing: bool,
+    recovery: Option<recovery::Recovery>,
+    recoverable: Vec<PathBuf>,
     rename: Option<Name>,
     drop_target: Option<usize>,
     title: String,
@@ -152,12 +155,50 @@ impl Studio {
             custom: vec![],
             help: false,
             closing: false,
+            recovery: None,
+            recoverable: Vec::new(),
             rename: None,
             drop_target: None,
             title: String::new(),
         };
         a.select(0);
         a
+    }
+    fn setup_recovery(&mut self, offer: bool) {
+        match recovery::Recovery::open() {
+            Ok(store) => {
+                if offer {
+                    match store.candidates() {
+                        Ok(paths) => self.recoverable = paths,
+                        Err(e) => self.status = format!("Cannot list recovery files • {e}"),
+                    }
+                }
+                self.recovery = Some(store);
+            }
+            Err(e) => self.status = format!("Crash recovery unavailable • {e}"),
+        }
+    }
+    fn clear_recovery(&mut self) {
+        if let Some(store) = &mut self.recovery {
+            if let Err(e) = store.clear() {
+                self.status = format!("Could not retire recovery file • {e}");
+            }
+        }
+    }
+    fn restore_snapshot(&mut self, path: PathBuf) {
+        let Some(mut store) = self.recovery.take() else {
+            return;
+        };
+        match store.recover(path) {
+            Ok(project) => {
+                self.reset(project, None);
+                self.dirty = true;
+                self.recoverable.clear();
+                self.status = "Recovered unsaved work. Use Save to choose a project file.".into();
+            }
+            Err(e) => self.status = format!("Cannot restore this snapshot • {e}"),
+        }
+        self.recovery = Some(store);
     }
     fn before(&mut self) {
         self.remember(self.project.clone());
@@ -172,6 +213,9 @@ impl Studio {
     }
     fn touch(&mut self) {
         self.dirty = true;
+        if let Some(store) = &mut self.recovery {
+            store.changed();
+        }
         self.revision = true;
         if self
             .transport
@@ -319,7 +363,8 @@ impl Studio {
         self.revision = true;
         self.undo.clear();
         self.redo.clear();
-        self.status = "Project ready".into()
+        self.status = "Project ready".into();
+        self.clear_recovery();
     }
     fn act(&mut self, a: Action) {
         if self.dirty && matches!(a, Action::New | Action::Load | Action::Demo | Action::Exit) {
@@ -333,7 +378,10 @@ impl Studio {
         match a {
             Action::New => self.reset(Project::empty(), None),
             Action::Demo => self.reset(Project::demo(), None),
-            Action::Exit => self.closing = true,
+            Action::Exit => {
+                self.clear_recovery();
+                self.closing = true
+            }
             Action::Save | Action::SaveAs => {
                 let target = if matches!(a, Action::Save) {
                     self.path.clone()
@@ -343,11 +391,20 @@ impl Studio {
                 if let Some(path) =
                     target.or_else(|| choose_file(&self.project.title, "music", true))
                 {
+                    if self
+                        .recovery
+                        .as_ref()
+                        .is_some_and(|store| store.reserved(&path))
+                    {
+                        self.status = "Choose a save location outside the recovery folder.".into();
+                        return;
+                    }
                     match self.project.save(&path) {
                         Ok(()) => {
                             self.dirty = false;
                             self.status = format!("Saved {}", path.display());
-                            self.path = Some(path)
+                            self.path = Some(path);
+                            self.clear_recovery();
                         }
                         Err(e) => self.status = e,
                     }
@@ -433,7 +490,7 @@ impl Studio {
     }
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
-        if self.confirm.is_some() || self.rename.is_some() {
+        if self.confirm.is_some() || self.rename.is_some() || !self.recoverable.is_empty() {
             return;
         }
         let cmd = ctx.input(|i| i.modifiers.command);
@@ -526,7 +583,11 @@ impl Studio {
             self.act(Action::Exit)
         }
         let mut sample = None;
-        if self.confirm.is_none() && self.rename.is_none() && !self.help {
+        if self.confirm.is_none()
+            && self.rename.is_none()
+            && !self.help
+            && self.recoverable.is_empty()
+        {
             if let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
             {
@@ -560,6 +621,11 @@ impl Studio {
                     _ => self.add_track(t),
                 },
                 Err(e) => self.status = format!("WAV import failed • {e}"),
+            }
+        }
+        if let Some(store) = &mut self.recovery {
+            if let Err(e) = store.poll(&self.project) {
+                self.status = format!("Recovery snapshot failed • {e}");
             }
         }
         if let Some(device) = &self.device {
@@ -657,6 +723,7 @@ fn main() -> eframe::Result {
         native,
         Box::new(move |_| {
             let mut app = Studio::new(Project::demo(), true);
+            app.setup_recovery(input.is_none());
             if let Some(arg) = input {
                 app.pending_drop = Some(PathBuf::from(arg));
                 app.run(Action::Load);

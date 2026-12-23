@@ -17,7 +17,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 - [x] Add drag-to-replace samples, track naming, and drum choke groups.
 - [x] Scroll and zoom the Playlist, move whole clips and loop ruler selections during playback.
 - [x] Read version 1 projects and validate clip spans before saving version 2.
-- [ ] Save crash recovery snapshots.
+- [x] Write atomic recovery snapshots off the UI thread and offer abandoned sessions on startup.
 
 Automated acceptance test passes. A four-bar melody and separate drum pattern span 32 bars. The test reopens the project and checks PAT and SONG WAV lengths and note onsets.
 

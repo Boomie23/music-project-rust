@@ -1,6 +1,6 @@
 # Music Project
 
-A native Windows beat studio built in Rust. This is the first playable development build. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+A native Windows beat studio built in Rust. Version 0.2 adds multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
 ## First beat
 
@@ -30,6 +30,12 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F1 | Help and reload demo |
+
+## Recover unsaved work
+
+While you edit, the app schedules a recovery snapshot 30 seconds after the first change since the previous snapshot. It writes one complete project per session in the background. Windows stores these files under `%LOCALAPPDATA%\Music Project\Recovery`. Saving or discarding the project retires that session's snapshot. A crash can lose changes made since the last completed write.
+
+After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
 
 ## Piano Roll editing
 
