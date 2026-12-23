@@ -1,0 +1,38 @@
+name: Windows desktop
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - name: Test timing, editing, project files and audio
+        run: cargo test --release --locked
+      - name: Build Windows x64
+        run: cargo build --release --locked
+      - name: Render demo with the release executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item target/release/music-project.exe package/Music-Project.exe
+          Copy-Item README.md, ROADMAP.md package/
+          $renderer = Start-Process -FilePath package/Music-Project.exe -ArgumentList '--render-demo','package/After-Hours.wav' -PassThru -Wait
+          if ($renderer.ExitCode -ne 0 -or (Get-Item package/After-Hours.wav).Length -lt 100000) { throw 'Render failed' }
+      - name: Save portable build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Music-Project-Windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 14

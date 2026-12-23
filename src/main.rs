@@ -1,0 +1,577 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod device;
+mod ui;
+use device::{Audition, Device, Transport};
+use eframe::egui;
+use music_project::{
+    engine::{self, Mode},
+    model::*,
+};
+use std::{path::PathBuf, sync::mpsc, time::Duration};
+
+#[derive(PartialEq, Clone, Copy)]
+enum View {
+    Rack,
+    Piano,
+    Playlist,
+    Mixer,
+}
+#[derive(Clone, Copy)]
+enum Drag {
+    Steps(bool),
+    Note {
+        index: usize,
+        base: Note,
+        from: (u8, u8),
+        resize: bool,
+    },
+    Velocity,
+    Clip(bool),
+    Dial {
+        control: usize,
+        y: f32,
+        start: i32,
+    },
+    Level(usize),
+}
+#[derive(Clone, Copy)]
+enum Action {
+    New,
+    Demo,
+    Load,
+    Save,
+    SaveAs,
+    Export,
+    Import,
+    Exit,
+}
+struct Studio {
+    project: Project,
+    path: Option<PathBuf>,
+    device: Option<Device>,
+    transport: Transport,
+    step: usize,
+    levels: [f32; MAX_TRACKS + 1],
+    view: View,
+    track: usize,
+    pattern: usize,
+    top: u8,
+    scroll: usize,
+    first_bar: usize,
+    drag: Option<Drag>,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+    dirty: bool,
+    revision: bool,
+    preview: Option<Audition>,
+    status: String,
+    confirm: Option<Action>,
+    pending_drop: Option<PathBuf>,
+    exporting: Option<mpsc::Receiver<Result<String, String>>>,
+    waveforms: Vec<Vec<f32>>,
+    custom: Vec<f32>,
+    help: bool,
+    closing: bool,
+    edit_title: bool,
+    title: String,
+}
+impl Studio {
+    fn new(project: Project, with_audio: bool) -> Self {
+        let (device, status) = if with_audio {
+            match Device::open(&project){
+    Ok(d)=>(Some(d),"Space to play   /   Double-click a channel for Piano Roll   /   F1 for shortcuts".into()),
+    Err(e)=>(None,format!("Audio unavailable • {e} • You can still export WAV"))
+   }
+        } else {
+            (
+                None,
+                "Space to play   /   Double-click a channel for Piano Roll   /   F1 for shortcuts"
+                    .into(),
+            )
+        };
+        let waveforms = BANK
+            .iter()
+            .map(|s| engine::peaks(&Track::new(*s)))
+            .collect();
+        let mut a = Self {
+            project,
+            path: None,
+            device,
+            transport: Transport::default(),
+            step: 0,
+            levels: [0.; MAX_TRACKS + 1],
+            view: View::Rack,
+            track: 0,
+            pattern: 0,
+            top: 69,
+            scroll: 0,
+            first_bar: 0,
+            drag: None,
+            undo: vec![],
+            redo: vec![],
+            dirty: false,
+            revision: true,
+            preview: None,
+            status,
+            confirm: None,
+            pending_drop: None,
+            exporting: None,
+            waveforms,
+            custom: vec![],
+            help: false,
+            closing: false,
+            edit_title: false,
+            title: String::new(),
+        };
+        a.select(0);
+        a
+    }
+    fn before(&mut self) {
+        if self.undo.len() >= 64 {
+            self.undo.remove(0);
+        }
+        self.undo.push(self.project.clone());
+        self.redo.clear();
+        self.touch()
+    }
+    fn touch(&mut self) {
+        self.dirty = true;
+        self.revision = true;
+    }
+    fn travel(&mut self, redo: bool) {
+        let (from, to) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(p) = from.pop() {
+            to.push(std::mem::replace(&mut self.project, p));
+            self.touch();
+            self.stop();
+            self.choose(self.pattern.min(self.project.patterns.len() - 1));
+            self.select(self.track.min(self.project.tracks.len() - 1));
+            self.drag = None
+        }
+    }
+    fn select(&mut self, i: usize) {
+        self.track = i;
+        let t = &self.project.tracks[i];
+        let notes = self.project.patterns[self.pattern]
+            .notes
+            .iter()
+            .filter(|n| n.track == i)
+            .collect::<Vec<_>>();
+        let key = if notes.is_empty() {
+            t.sound.root()
+        } else {
+            (notes.iter().map(|n| n.key as usize).sum::<usize>() / notes.len()) as u8
+        };
+        self.top = (key + 9).clamp(29, 107);
+        self.custom = if t.sample.is_some() {
+            engine::peaks(t)
+        } else {
+            vec![]
+        };
+    }
+    fn preview(&mut self, key: u8) {
+        self.preview = Some(Audition::Channel(self.track, key))
+    }
+    fn choose(&mut self, id: usize) {
+        self.pattern = id;
+        if self.transport.mode != Mode::Song {
+            self.transport.mode = Mode::Pattern(id);
+            self.seek(0);
+        }
+        self.select(self.track)
+    }
+    fn add_pattern(&mut self, copy: bool) {
+        if self.project.patterns.len() >= MAX_PATTERNS {
+            self.status = "32 patterns maximum".into();
+            return;
+        }
+        self.before();
+        let a = if copy {
+            self.project.patterns[self.pattern].clone()
+        } else {
+            Pattern::default()
+        };
+        self.project.patterns.push(a);
+        self.choose(self.project.patterns.len() - 1)
+    }
+    fn goto(&mut self, view: View) {
+        self.view = view;
+        self.drag = None;
+        let mode = match view {
+            View::Playlist => Mode::Song,
+            View::Mixer => self.transport.mode,
+            _ => Mode::Pattern(self.pattern),
+        };
+        if mode != self.transport.mode {
+            self.transport.mode = mode;
+            self.seek(0)
+        }
+        if view == View::Piano {
+            self.select(self.track)
+        }
+    }
+    fn seek(&mut self, s: usize) {
+        self.transport.generation += 1;
+        self.transport.start = s;
+        self.step = s
+    }
+    fn stop(&mut self) {
+        self.transport.running = false;
+        self.seek(0)
+    }
+    fn play(&mut self) {
+        if self.device.is_none() {
+            match Device::open(&self.project) {
+                Ok(d) => self.device = Some(d),
+                Err(e) => {
+                    self.status = e;
+                    return;
+                }
+            }
+        }
+        if self.transport.mode.bars(&self.project) == 0 {
+            self.status = "Playlist empty. Click a lane to add the current pattern.".into();
+            return;
+        }
+        self.transport.running = !self.transport.running;
+        self.seek(self.step)
+    }
+    fn reset(&mut self, p: Project, path: Option<PathBuf>) {
+        self.project = p;
+        self.path = path;
+        self.stop();
+        self.track = 0;
+        self.pattern = 0;
+        self.goto(View::Rack);
+        self.choose(0);
+        self.scroll = 0;
+        self.first_bar = 0;
+        self.dirty = false;
+        self.revision = true;
+        self.undo.clear();
+        self.redo.clear();
+        self.status = "Project ready".into()
+    }
+    fn act(&mut self, a: Action) {
+        if self.dirty && matches!(a, Action::New | Action::Load | Action::Demo | Action::Exit) {
+            self.confirm = Some(a);
+            return;
+        }
+        self.run(a)
+    }
+    fn run(&mut self, a: Action) {
+        self.confirm = None;
+        match a {
+            Action::New => self.reset(Project::empty(), None),
+            Action::Demo => self.reset(Project::demo(), None),
+            Action::Exit => self.closing = true,
+            Action::Save | Action::SaveAs => {
+                let target = if matches!(a, Action::Save) {
+                    self.path.clone()
+                } else {
+                    None
+                };
+                if let Some(path) =
+                    target.or_else(|| choose_file(&self.project.title, "music", true))
+                {
+                    match self.project.save(&path) {
+                        Ok(()) => {
+                            self.dirty = false;
+                            self.status = format!("Saved {}", path.display());
+                            self.path = Some(path)
+                        }
+                        Err(e) => self.status = e,
+                    }
+                }
+            }
+            Action::Load => {
+                if let Some(path) = self
+                    .pending_drop
+                    .take()
+                    .or_else(|| choose_file(&self.project.title, "music", false))
+                {
+                    match Project::load(&path) {
+                        Ok(p) => self.reset(p, Some(path)),
+                        Err(e) => self.status = format!("Open failed • {e}"),
+                    }
+                }
+            }
+            Action::Import => {
+                if let Some(path) = self
+                    .pending_drop
+                    .take()
+                    .or_else(|| choose_file("sample", "wav", false))
+                {
+                    match load_wav(&path) {
+                        Ok(t) => self.add_track(t),
+                        Err(e) => self.status = format!("WAV import failed • {e}"),
+                    }
+                }
+            }
+            Action::Export => {
+                if self.exporting.is_some() {
+                    return;
+                }
+                let mode = self.transport.mode;
+                if mode.bars(&self.project) == 0 {
+                    self.status = "Empty Playlist. Add clips or switch to PAT.".into();
+                    return;
+                }
+                let tag = match mode {
+                    Mode::Song => "Song".into(),
+                    Mode::Pattern(i) => format!("Pattern {}", i + 1),
+                };
+                if let Some(path) =
+                    choose_file(&format!("{} - {tag}", self.project.title), "wav", true)
+                {
+                    let p = self.project.clone();
+                    let (tx, rx) = mpsc::channel();
+                    self.exporting = Some(rx);
+                    self.status = format!("Rendering {tag} at 48 kHz…");
+                    std::thread::spawn(move || {
+                        let result = engine::export(&p, mode, &path)
+                            .map(|_| format!("Exported {}", path.display()));
+                        let _ = tx.send(result);
+                    });
+                }
+            }
+        }
+    }
+    fn add_track(&mut self, t: Track) {
+        if self.project.tracks.len() >= MAX_TRACKS {
+            self.status = "All 16 channel slots are in use.".into();
+            return;
+        }
+        self.before();
+        self.project.tracks.push(t);
+        let i = self.project.tracks.len() - 1;
+        self.select(i);
+        self.scroll = i.saturating_sub(7);
+        self.goto(View::Rack);
+        self.preview(self.project.tracks[i].sound.root());
+    }
+    fn keys(&mut self, ctx: &egui::Context) {
+        use egui::Key::*;
+        if self.confirm.is_some() || self.edit_title {
+            return;
+        }
+        let cmd = ctx.input(|i| i.modifiers.command);
+        let key = |k| ctx.input(|i| i.key_pressed(k));
+        if key(F1) || key(Escape) {
+            self.help = !self.help && key(F1);
+            return;
+        }
+        if self.help {
+            return;
+        }
+        if cmd {
+            if key(Z) {
+                self.travel(ctx.input(|i| i.modifiers.shift))
+            } else if key(Y) {
+                self.travel(true)
+            }
+            for (k, a) in [
+                (N, Action::New),
+                (
+                    S,
+                    if ctx.input(|i| i.modifiers.shift) {
+                        Action::SaveAs
+                    } else {
+                        Action::Save
+                    },
+                ),
+                (O, Action::Load),
+                (E, Action::Export),
+                (I, Action::Import),
+            ] {
+                if key(k) {
+                    self.act(a)
+                }
+            }
+            return;
+        }
+        if key(Space) {
+            self.play()
+        }
+        if key(Home) {
+            self.stop()
+        }
+        for (k, v) in [
+            (F5, View::Playlist),
+            (F6, View::Rack),
+            (F7, View::Piano),
+            (F9, View::Mixer),
+        ] {
+            if key(k) {
+                self.goto(v)
+            }
+        }
+        for (delta, k) in [Z, S, X, D, C, V, G, B, H, N, J, M, Comma]
+            .into_iter()
+            .enumerate()
+        {
+            if key(k) {
+                let pitch = self.project.tracks[self.track].sound.root() + delta as u8;
+                self.preview(pitch)
+            }
+        }
+    }
+    fn tick(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.exporting {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    self.status = msg.unwrap_or_else(|e| format!("WAV export failed • {e}"));
+                    self.exporting = None
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.status = "Renderer stopped".into();
+                    self.exporting = None
+                }
+                _ => {}
+            }
+        }
+        if self.closing {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.status = "Finishing export. Wait for the WAV before closing.".into();
+        } else if ctx.input(|i| i.viewport().close_requested()) && self.dirty {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.act(Action::Exit)
+        }
+        if self.confirm.is_none() {
+            if let Some(path) =
+                ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+            {
+                let ext = path
+                    .extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase();
+                if ext == "music" || ext == "wav" {
+                    self.pending_drop = Some(path);
+                    self.act(if ext == "music" {
+                        Action::Load
+                    } else {
+                        Action::Import
+                    })
+                } else {
+                    self.status = "Drop a WAV sample or a .music project".into()
+                }
+            }
+        }
+        self.keys(ctx);
+        self.paint(ctx);
+        if let Some(device) = &self.device {
+            let (position, levels, error) = device.update(
+                self.revision.then_some(&self.project),
+                self.transport,
+                self.preview.take(),
+            );
+            self.revision = false;
+            if self.transport.running {
+                self.step = position
+            }
+            for (level, meter) in self.levels.iter_mut().zip(levels) {
+                *level = meter.max(*level * 0.86)
+            }
+            if let Some(msg) = error {
+                self.status = msg;
+                self.device = None;
+                self.stop();
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(
+            if self.transport.running || self.levels[MAX_TRACKS] > 0.01 {
+                16
+            } else {
+                90
+            },
+        ));
+    }
+}
+#[cfg(windows)]
+fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
+    let dialog = rfd::FileDialog::new().add_filter(
+        if ext == "music" {
+            "Music Project"
+        } else {
+            "Wave audio"
+        },
+        &[ext],
+    );
+    if save {
+        dialog
+            .set_file_name(format!("{name}.{ext}"))
+            .save_file()
+            .map(|p| p.with_extension(ext))
+    } else {
+        dialog.pick_file()
+    }
+}
+#[cfg(not(windows))]
+fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
+    // Development fallback for Linux when running the desktop outside Windows.
+    let mut cmd = std::process::Command::new("zenity");
+    cmd.args(["--file-selection", &format!("--file-filter=*.{ext}")]);
+    if save {
+        cmd.args([
+            "--save",
+            "--confirm-overwrite",
+            &format!("--filename={name}.{ext}"),
+        ]);
+    }
+    let out = cmd.output().ok()?;
+    out.status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.tick(ctx)
+    }
+}
+fn main() -> eframe::Result {
+    let mut args = std::env::args_os().skip(1);
+    let input = args.next();
+    if input.as_deref() == Some(std::ffi::OsStr::new("--render-demo")) {
+        let path = args
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "After Hours.wav".into());
+        if let Err(e) = engine::export(&Project::demo(), Mode::Song, &path) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return Ok(());
+    }
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280., 820.])
+            .with_min_inner_size([1050., 690.])
+            .with_icon(ui::icon()),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Music Project",
+        native,
+        Box::new(move |_| {
+            let mut app = Studio::new(Project::demo(), true);
+            if let Some(arg) = input {
+                app.pending_drop = Some(PathBuf::from(arg));
+                app.run(Action::Load);
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+#[cfg(test)]
+mod checks;

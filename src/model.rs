@@ -1,0 +1,453 @@
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
+
+pub const MAX_TRACKS: usize = 16;
+pub const LANES: usize = 8;
+pub const BARS: usize = 128;
+pub const STEPS: u8 = 16;
+pub const MAX_PATTERNS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sound {
+    Kick,
+    Snare,
+    Clap,
+    Hat,
+    OpenHat,
+    Rim,
+    Bass,
+    Keys,
+    Pluck,
+    Pad,
+    Saw,
+    Bell,
+    Sample,
+}
+pub const BANK: [Sound; 12] = [
+    Sound::Kick,
+    Sound::Snare,
+    Sound::Clap,
+    Sound::Hat,
+    Sound::OpenHat,
+    Sound::Rim,
+    Sound::Bass,
+    Sound::Keys,
+    Sound::Pluck,
+    Sound::Pad,
+    Sound::Saw,
+    Sound::Bell,
+];
+impl Sound {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Kick => "Deep Kick",
+            Self::Snare => "Snare",
+            Self::Clap => "Clap",
+            Self::Hat => "Closed Hat",
+            Self::OpenHat => "Open Hat",
+            Self::Rim => "Rimshot",
+            Self::Bass => "808 Bass",
+            Self::Keys => "Soft Keys",
+            Self::Pluck => "Glass Pluck",
+            Self::Pad => "Air Pad",
+            Self::Saw => "Saw Lead",
+            Self::Bell => "Bell",
+            Self::Sample => "Sample",
+        }
+    }
+    pub fn root(self) -> u8 {
+        match self {
+            Self::Bass | Self::Kick => 36,
+            Self::Hat => 42,
+            Self::OpenHat => 46,
+            Self::Clap => 39,
+            Self::Snare => 38,
+            Self::Rim => 37,
+            Self::Bell | Self::Pluck => 72,
+            _ => 60,
+        }
+    }
+    pub fn melodic(self) -> bool {
+        matches!(
+            self,
+            Self::Bass | Self::Keys | Self::Pluck | Self::Pad | Self::Saw | Self::Bell
+        )
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sample {
+    pub rate: u32,
+    pub pcm: Vec<i16>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub name: String,
+    pub sound: Sound,
+    pub sample: Option<Arc<Sample>>,
+    pub level: u8,
+    pub pan: i8,
+    pub tune: i8,
+    pub decay: u8,
+    pub cutoff: u8,
+    pub echo: u8,
+    pub mute: bool,
+    pub solo: bool,
+}
+impl Track {
+    pub fn new(sound: Sound) -> Self {
+        Self {
+            name: sound.name().into(),
+            sound,
+            sample: None,
+            level: match sound {
+                Sound::Keys | Sound::Pad => 41,
+                Sound::Pluck | Sound::Bell => 48,
+                Sound::Hat | Sound::OpenHat | Sound::Clap => 56,
+                _ => 78,
+            },
+            pan: 0,
+            tune: 0,
+            decay: 50,
+            cutoff: 100,
+            echo: if sound.melodic() && sound != Sound::Bass {
+                18
+            } else {
+                0
+            },
+            mute: false,
+            solo: false,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub track: usize,
+    pub step: u8,
+    pub key: u8,
+    pub len: u8,
+    pub velocity: u8,
+}
+impl Note {
+    pub fn new(track: usize, step: u8, key: u8, len: u8) -> Self {
+        Self {
+            track,
+            step,
+            key,
+            len,
+            velocity: 100,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct Pattern {
+    pub notes: Vec<Note>,
+}
+impl Pattern {
+    pub fn pad(&mut self, track: usize, step: u8, key: u8, on: bool) {
+        let had = self
+            .notes
+            .iter()
+            .any(|n| n.track == track && n.step == step);
+        if !on {
+            self.notes.retain(|n| n.track != track || n.step != step);
+        } else if !had {
+            self.notes.push(Note::new(track, step, key, 1))
+        }
+    }
+    pub fn at(&self, track: usize, step: u8) -> bool {
+        self.notes
+            .iter()
+            .any(|n| n.track == track && n.step == step)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub version: u8,
+    pub title: String,
+    pub tempo: u16,
+    pub swing: u8,
+    pub master: u8,
+    pub tracks: Vec<Track>,
+    pub patterns: Vec<Pattern>,
+    pub arrangement: Vec<Vec<Option<usize>>>,
+}
+impl Project {
+    pub fn empty() -> Self {
+        let tracks = [
+            Sound::Kick,
+            Sound::Snare,
+            Sound::Clap,
+            Sound::Hat,
+            Sound::OpenHat,
+            Sound::Bass,
+            Sound::Keys,
+            Sound::Pluck,
+        ]
+        .into_iter()
+        .map(Track::new)
+        .collect();
+        Self {
+            version: 1,
+            title: "Untitled".into(),
+            tempo: 140,
+            swing: 0,
+            master: 84,
+            tracks,
+            patterns: vec![Pattern::default()],
+            arrangement: vec![vec![None; BARS]; LANES],
+        }
+    }
+    pub fn demo() -> Self {
+        let mut p = Self::empty();
+        p.title = "After Hours".into();
+        p.tempo = 138;
+        p.swing = 12;
+        p.tracks[3].pan = -16;
+        p.tracks[4].pan = 16;
+        p.tracks[6].pan = -12;
+        p.tracks[7].pan = 19;
+        p.tracks[6].cutoff = 75;
+        p.tracks[7].echo = 35;
+        let mut a = Pattern::default();
+        for (t, steps) in [
+            (0, &[0, 3, 6, 10, 14][..]),
+            (1, &[4, 12]),
+            (2, &[4, 9, 12]),
+            (3, &[0, 2, 4, 6, 7, 8, 10, 12, 14, 15]),
+            (4, &[2, 10]),
+        ] {
+            for &s in steps {
+                let mut n = Note::new(t, s, p.tracks[t].sound.root(), 1);
+                if t == 3 {
+                    n.velocity = if s % 4 == 0 { 94 } else { 58 }
+                }
+                a.notes.push(n)
+            }
+        }
+        for (s, key, len) in [(0, 33, 3), (3, 33, 2), (6, 36, 3), (10, 32, 3), (14, 31, 2)] {
+            a.notes.push(Note::new(5, s, key, len))
+        }
+        for (s, chord, dur) in [
+            (0, [57, 60, 64, 71], 6),
+            (6, [55, 59, 62, 67], 4),
+            (10, [52, 56, 59, 64], 6),
+        ] {
+            for key in chord {
+                a.notes.push(Note::new(6, s, key, dur))
+            }
+        }
+        for (s, key, len) in [
+            (0, 76, 2),
+            (3, 79, 1),
+            (5, 83, 2),
+            (8, 79, 1),
+            (10, 76, 2),
+            (13, 71, 1),
+            (14, 74, 1),
+        ] {
+            a.notes.push(Note::new(7, s, key, len))
+        }
+        let mut intro = a.clone();
+        intro.notes.retain(|n| n.track >= 6);
+        let mut b = a.clone();
+        b.notes.retain(|n| n.track != 7);
+        for (s, key, len) in [
+            (0, 72, 2),
+            (2, 76, 1),
+            (5, 79, 2),
+            (8, 83, 2),
+            (11, 80, 2),
+            (14, 76, 1),
+            (15, 74, 1),
+        ] {
+            b.notes.push(Note::new(7, s, key, len))
+        }
+        let mut fill = b.clone();
+        fill.notes.retain(|n| n.step < 12 || n.track != 0);
+        for step in [12, 14, 15] {
+            fill.notes.push(Note::new(0, step, 36, 1))
+        }
+        p.patterns = vec![a, intro, b, fill];
+        for (bar, id) in [1, 1, 0, 2, 0, 3, 0, 2].into_iter().enumerate() {
+            p.arrangement[id][bar] = Some(id)
+        }
+        p
+    }
+    pub fn bars(&self) -> usize {
+        self.arrangement
+            .iter()
+            .filter_map(|row| row.iter().rposition(Option::is_some))
+            .max()
+            .map_or(0, |x| x + 1)
+    }
+    pub fn audible(&self, i: usize) -> bool {
+        let t = &self.tracks[i];
+        !t.mute && (t.solo || !self.tracks.iter().any(|t| t.solo))
+    }
+    pub fn set_sound(&mut self, i: usize, t: Track) {
+        let old = &self.tracks[i];
+        let delta = t.sound.root() as i16 - old.sound.root() as i16;
+        for a in &mut self.patterns {
+            for n in &mut a.notes {
+                if n.track == i {
+                    n.key = (n.key as i16 + delta).clamp(12, 107) as u8;
+                }
+            }
+        }
+        self.tracks[i] = Track {
+            level: old.level,
+            pan: old.pan,
+            mute: old.mute,
+            solo: old.solo,
+            ..t
+        }
+    }
+    pub fn remove_track(&mut self, index: usize) {
+        if self.tracks.len() == 1 || index >= self.tracks.len() {
+            return;
+        }
+        self.tracks.remove(index);
+        for a in &mut self.patterns {
+            a.notes.retain(|n| n.track != index);
+            for n in &mut a.notes {
+                if n.track > index {
+                    n.track -= 1
+                }
+            }
+        }
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        if self.version != 1
+            || !(40..=240).contains(&self.tempo)
+            || self.swing > 100
+            || self.master > 100
+            || self.title.len() > 512
+            || !(1..=MAX_TRACKS).contains(&self.tracks.len())
+            || !(1..=MAX_PATTERNS).contains(&self.patterns.len())
+            || self.arrangement.len() != LANES
+        {
+            return Err("Invalid project settings".into());
+        }
+        for t in &self.tracks {
+            if t.name.len() > 512
+                || t.level > 100
+                || t.echo > 100
+                || t.decay > 100
+                || t.cutoff > 100
+                || !(-100..=100).contains(&t.pan)
+                || !(-24..=24).contains(&t.tune)
+                || (t.sound == Sound::Sample) != t.sample.is_some()
+                || t.sample.as_ref().is_some_and(|s| {
+                    s.pcm.is_empty()
+                        || !(8000..=192000).contains(&s.rate)
+                        || s.pcm.len() > 30 * s.rate as usize
+                })
+            {
+                return Err("Invalid track or sample".into());
+            }
+        }
+        for a in &self.patterns {
+            if a.notes.len() > 4096
+                || a.notes.iter().any(|n| {
+                    n.track >= self.tracks.len()
+                        || n.step >= STEPS
+                        || n.len == 0
+                        || n.len > STEPS - n.step
+                        || !(12..=107).contains(&n.key)
+                        || !(1..=127).contains(&n.velocity)
+                })
+            {
+                return Err("Invalid note data".into());
+            }
+        }
+        if self
+            .arrangement
+            .iter()
+            .any(|row| row.len() != BARS || row.iter().flatten().any(|i| *i >= self.patterns.len()))
+        {
+            return Err("Invalid Playlist".into());
+        }
+        Ok(())
+    }
+    pub fn load(path: &Path) -> Result<Self, String> {
+        if path.metadata().map_err(err)?.len() > 128 * 1024 * 1024 {
+            return Err("Project larger than 128 MB".into());
+        }
+        let bytes = std::fs::read(path).map_err(err)?;
+        let p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        p.validate()?;
+        Ok(p)
+    }
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        self.validate()?;
+        let json = serde_json::to_vec(self).map_err(err)?;
+        if json.len() > 128 * 1024 * 1024 {
+            return Err("Project exceeds 128 MB. Use shorter WAV samples.".into());
+        }
+        atomic_write(path, |out| out.write_all(&json).map_err(err))
+    }
+}
+pub fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+pub fn atomic_write(
+    path: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
+) -> Result<(), String> {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut out = std::io::BufWriter::new(std::fs::File::create_new(&tmp).map_err(err)?);
+    let result = write(&mut out)
+        .and_then(|_| out.flush().map_err(err))
+        .and_then(|_| out.get_ref().sync_all().map_err(err));
+    drop(out);
+    let done = result.and_then(|_| std::fs::rename(&tmp, path).map_err(err));
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    done
+}
+pub fn load_wav(path: &Path) -> Result<Track, String> {
+    let mut r = hound::WavReader::open(path).map_err(err)?;
+    let s = r.spec();
+    if !(1..=2).contains(&s.channels)
+        || !(8000..=192000).contains(&s.sample_rate)
+        || r.duration() > 30 * s.sample_rate
+        || r.duration() == 0
+        || !(1..=32).contains(&s.bits_per_sample)
+    {
+        return Err("Use a mono or stereo WAV up to 30 seconds, 8–192 kHz.".into());
+    }
+    let raw = match s.sample_format {
+        hound::SampleFormat::Float => r
+            .samples::<f32>()
+            .map(|v| v.map(|x| (x.clamp(-1., 1.) * 32767.) as i16))
+            .collect::<Result<Vec<_>, _>>(),
+        hound::SampleFormat::Int => r
+            .samples::<i32>()
+            .map(|v| v.map(|x| ((x as i64 * 32768) >> (s.bits_per_sample - 1)) as i16))
+            .collect::<Result<Vec<_>, _>>(),
+    }
+    .map_err(err)?;
+    let pcm = if s.channels == 2 {
+        raw.chunks_exact(2)
+            .map(|a| ((a[0] as i32 + a[1] as i32) / 2) as i16)
+            .collect()
+    } else {
+        raw
+    };
+    let mut t = Track::new(Sound::Sample);
+    t.name = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .take(36)
+        .collect();
+    t.sample = Some(Arc::new(Sample {
+        rate: s.sample_rate,
+        pcm,
+    }));
+    Ok(t)
+}

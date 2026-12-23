@@ -1,2 +1,50 @@
-# music-project
-A native pattern-based music workstation in Rust.
+# Music Project
+
+A native Windows beat studio built in Rust. This is the first playable development build. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+
+## First beat
+
+1. Extract the Windows zip and launch **Music-Project.exe**. No installer is needed. The development build is unsigned.
+2. Press **Space** to hear the starter loop. Choose **SONG** or press **F5** for the eight-bar demo. **Home** rewinds. **Click** toggles the metronome.
+3. Press **F6** for the Channel Rack. Paint steps with the left mouse button and erase with the right. To hear only one instrument, right-click its green light. A normal click mutes or unmutes it.
+4. Double-click an instrument name or click its miniature score for the **Piano Roll**. Drag across a row to draw a note. Drag a note to move it, drag its right edge to resize it, and right-click to erase. Use the wheel to scroll pitches. Edit the bottom lane to set the velocity of notes starting together.
+5. Use **Clone** to make a variation, or **+** beside the pattern name for an empty pattern. Use the angle buttons to change which pattern is selected. Press **F5** and paint the pattern onto the Playlist. Right-drag erases bars. Every placed clip follows its source pattern.
+6. Press **F9** to mix. Drag faders to change levels. Click a channel name to edit its pan, pitch, decay, low-pass cutoff and delay. Drag knobs vertically. Double-click to reset. The master fader affects both playback and export.
+7. Click **Save** for an editable .music project. Use **Export WAV** to render the current PAT or SONG. Exports are stereo, 48 kHz, 16-bit, exactly the selected number of bars. Delay tails beyond the final bar are cut.
+
+## Sounds and projects
+
+The Browser has twelve built-in sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
+
+Drag a WAV into the app or use **Import WAV**. Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports are mixed to mono for this version. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. Click the project name at the upper left to rename it.
+
+| Shortcut | Action |
+| --- | --- |
+| Space / Home | Play or pause / Stop and rewind |
+| F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
+| Ctrl+N / Ctrl+O | New project / Open project |
+| Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
+| Ctrl+I / Ctrl+E | Import WAV / Export WAV |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
+| F1 | Help and reload demo |
+
+## Scope of 0.1
+
+Each pattern is one bar of 16 sixteenth notes in 4/4. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live recording, plug-in hosting, MIDI file exchange, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+
+The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics and the default audio device. If a device fails, save first and restart with a working output selected. The WAV renderer works without an audio device.
+
+## Development
+
+Use stable Rust with the Windows MSVC build tools. From the repository root run
+
+```sh
+cargo test --locked
+cargo run --release --locked
+cargo run --release --locked -- --render-demo After-Hours.wav
+```
+
+The Windows workflow builds on main and can also be started manually. The artifact includes the executable, demo WAV, guide and roadmap. On Linux, development builds use X11, ALSA and Zenity for native file dialogs. The editor tests use egui input events and require no display or speakers.
+
+The project model lives in `src/model.rs`. `src/engine.rs` contains synthesis, the sample clock, mixer and offline renderer. The audio callback in `src/device.rs` takes snapshots of the project without waiting for the UI. `src/main.rs` and `src/ui.rs` implement the desktop application. The LYNX SHARE workflow is a reference. This repository does not include its implementation, FL Studio binaries, factory samples or plug-ins.

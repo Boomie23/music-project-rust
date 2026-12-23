@@ -1,0 +1,401 @@
+//! Both the audio device and offline renderer call Engine::frame.
+//! A bar starts on round(bar * exact_frames_per_bar), avoiding cumulative rounding drift.
+use crate::model::*;
+use std::f32::consts::TAU;
+use std::path::Path;
+
+pub const RATE: u32 = 48000;
+const POLYPHONY: usize = 80;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Pattern(usize),
+    Song,
+}
+impl Mode {
+    pub fn bars(self, p: &Project) -> usize {
+        match self {
+            Self::Pattern(_) => 1,
+            Self::Song => p.bars(),
+        }
+    }
+}
+pub fn boundary(step: usize, rate: u32, p: &Project) -> u64 {
+    let swing = if step % 2 == 1 {
+        p.swing as f64 * 0.0045
+    } else {
+        0.0
+    };
+    ((step as f64 + swing) * 15.0 * rate as f64 / p.tempo as f64).round() as u64
+}
+#[derive(Clone, Copy, Default)]
+struct Voice {
+    track: usize,
+    age: u32,
+    length: u32,
+    pitch: f32,
+    gain: f32,
+    gate: u32,
+    seed: u32,
+    prev: f32,
+}
+impl Voice {
+    fn trigger(note: Note, t: &Track, rate: u32, gate: u32) -> Self {
+        let tune = t.tune as f32 + note.key as f32;
+        let pitch = 2f32.powf((tune - t.sound.root() as f32) / 12.);
+        let decay = 0.15 + 0.017 * t.decay as f32;
+        let seconds = match t.sound {
+            Sound::Kick => 0.62,
+            Sound::Snare | Sound::Clap => 0.37,
+            Sound::Hat => 0.13,
+            Sound::OpenHat => 0.72,
+            Sound::Rim => 0.21,
+            Sound::Sample => t
+                .sample
+                .as_ref()
+                .map_or(0., |s| s.pcm.len() as f32 / s.rate as f32 / pitch),
+            _ => 0.19,
+        };
+        let life = (rate as f32
+            * seconds
+            * decay.min(if t.sound == Sound::Sample { 1. } else { 2. })) as u32;
+        Self {
+            track: note.track,
+            age: 0,
+            length: life + if t.sound.melodic() { gate } else { 0 },
+            gate,
+            pitch: if t.sound.melodic() {
+                440. * 2f32.powf((tune - 69.) / 12.)
+            } else {
+                pitch
+            },
+            gain: note.velocity as f32 / 127.,
+            seed: 13971 + note.step as u32 * 88871,
+            prev: 0.,
+        }
+    }
+    fn tick(&mut self, track: &Track, rate: f32) -> f32 {
+        if self.age >= self.length {
+            return 0.;
+        }
+        let s = track.sound;
+        let time = self.age as f32 / rate;
+        let x = time * self.pitch;
+        let env = (self.age as f32 / self.length as f32).min(1.);
+        self.age += 1;
+        let result = if s.melodic() {
+            let a = TAU * x;
+            let y = match s {
+                Sound::Bass => {
+                    let b = a + 0.75 * (1. - (-100. * time).exp());
+                    (1.47 * b.sin() + 0.26 * (b * 2.).sin() + 0.13 * (b * 3.).sin()).tanh()
+                        * (-0.63 * time).exp()
+                }
+                Sound::Keys => {
+                    (0.62 * (a + 0.8 * (-4.8 * time).exp() * (2.001 * a).sin()).sin()
+                        + 0.2 * (1.003 * a).sin()
+                        + 0.11 * (2. * a).sin())
+                        * (-1.46 * time).exp()
+                }
+                Sound::Pluck => {
+                    (0.52 * (a + 1.5 * (-9. * time).exp() * (2.002 * a).sin()).sin()
+                        + 0.25 * (a * 1.003).sin()
+                        + 0.19 * (a * 3.01).sin())
+                        * (-4. * time).exp()
+                }
+                Sound::Pad => {
+                    (0.21 * a.sin()
+                        + 0.24 * (a * 1.005).sin()
+                        + 0.24 * (a * 0.994).sin()
+                        + 0.13 * (a * 0.5).sin()
+                        + 0.09 * (a * 2.002).sin())
+                        * (1. - (-8. * time).exp())
+                }
+                Sound::Saw => {
+                    let mut y = 0.;
+                    for h in 1..=8 {
+                        if h as f32 * self.pitch < rate * 0.45 {
+                            y += (a * h as f32).sin() / h as f32;
+                        }
+                    }
+                    y * 0.5
+                }
+                Sound::Bell => {
+                    0.74 * (a + 2.55 * (a * 3.51).sin() * (-6. * time).exp()).sin()
+                        * (-2.3 * time).exp()
+                }
+                _ => 0.,
+            };
+            let release = (self.length - self.age) as f32 / (self.length - self.gate).max(1) as f32;
+            y * release.min(1.).powi(2) * (time * 245.).min(1.)
+        } else if s == Sound::Sample {
+            if let Some(sample) = &track.sample {
+                let f = x * sample.rate as f32;
+                let i = f as usize;
+                let v = sample.pcm.get(i).copied().unwrap_or_default() as f32;
+                let next = sample.pcm.get(i + 1).copied().unwrap_or_default() as f32;
+                (v + (next - v) * f.fract()) / 32768.
+            } else {
+                0.
+            }
+        } else {
+            self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = self.seed as f32 / 2147483648. - 1.;
+            let hp = noise - self.prev;
+            self.prev = noise;
+            match s {
+                Sound::Kick => {
+                    let p = TAU
+                        * (47. * x
+                            + 1.42 * (1. - (-54. * x).exp())
+                            + 0.22 * (1. - (-520. * x).exp()));
+                    (1.7 * p.sin() * (-5.3 * env).exp()).tanh() + 0.15 * noise * (-480. * x).exp()
+                }
+                Sound::Snare => {
+                    (0.64
+                        * (TAU * (185. * x + 0.3 * (1. - (-110. * x).exp()))).sin()
+                        * (-10. * env).exp())
+                        + (0.44 * noise + 0.28 * hp) * (-5.9 * env).exp()
+                }
+                Sound::Clap => {
+                    let burst = if x < 0.038 {
+                        (-(x % 0.0127) * 190.).exp()
+                    } else {
+                        0.65 * (-40. * (x - 0.038)).exp()
+                    };
+                    (1.05 * noise - 0.35 * hp) * (0.55 * (-4. * env).exp() + burst)
+                }
+                Sound::Hat | Sound::OpenHat => {
+                    (hp * 0.33 + 0.09 * (x * 43213.).sin() * (x * 15557.).sin())
+                        * (-6.4 * env).exp()
+                }
+                Sound::Rim => {
+                    (0.5 * (x * 3120.).sin() + 0.41 * (x * 5480.).sin() + noise * 0.21)
+                        * (-8. * env).exp()
+                }
+                _ => 0.,
+            }
+        };
+        result
+            * self.gain
+            * ((self.length - self.age) as f32 / (rate * 0.003)).min(1.)
+            * (time * 3600.).min(1.)
+    }
+}
+#[derive(Clone, Copy, Default)]
+struct Mix {
+    left: f32,
+    right: f32,
+    filter: f32,
+    send: f32,
+}
+pub struct Engine {
+    rate: u32,
+    voices: [Voice; POLYPHONY],
+    mix: [Mix; MAX_TRACKS],
+    filter: [f32; MAX_TRACKS],
+    delay: Vec<[f32; 2]>,
+    head: usize,
+    spacing: usize,
+    frame: u64,
+    next: u64,
+    clock: usize,
+    pub step: usize,
+    pub click: bool,
+    click_samples: u32,
+    accent: bool,
+    pub meters: [f32; MAX_TRACKS + 1],
+}
+impl Engine {
+    pub fn new(rate: u32, p: &Project) -> Self {
+        let mut e = Self {
+            rate,
+            voices: [Voice::default(); POLYPHONY],
+            mix: [Mix::default(); MAX_TRACKS],
+            filter: [0.; MAX_TRACKS],
+            delay: vec![[0.; 2]; rate as usize * 2],
+            head: 0,
+            spacing: 1,
+            frame: 0,
+            next: 0,
+            clock: 0,
+            step: 0,
+            click: false,
+            click_samples: 0,
+            accent: false,
+            meters: [0.; MAX_TRACKS + 1],
+        };
+        e.sync(p);
+        e
+    }
+    pub fn reset(&mut self, p: &Project, start: usize) {
+        self.voices.fill(Voice::default());
+        self.filter.fill(0.);
+        self.delay.fill([0.; 2]);
+        self.click_samples = 0;
+        self.meters.fill(0.);
+        self.clock = start;
+        self.step = start;
+        self.frame = boundary(start, self.rate, p);
+        self.next = self.frame;
+        self.sync(p)
+    }
+    pub fn sync(&mut self, p: &Project) {
+        for (i, t) in p.tracks.iter().enumerate() {
+            let v = if p.audible(i) {
+                t.level as f32 * 0.01
+            } else {
+                0.
+            };
+            let pan = (t.pan as f32 * 0.01 + 1.) * TAU / 8.;
+            let cutoff = 70. * 260f32.powf(t.cutoff as f32 * 0.01);
+            self.mix[i] = Mix {
+                left: pan.cos() * v,
+                right: pan.sin() * v,
+                filter: 1. - (-TAU * cutoff / self.rate as f32).exp(),
+                send: t.echo as f32 * 0.0065,
+            }
+        }
+        self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
+    }
+    pub fn trigger(&mut self, p: &Project, n: Note) {
+        let track = &p.tracks[n.track];
+        let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
+            - boundary(n.step as usize, self.rate, p)) as u32;
+        let idx = self
+            .voices
+            .iter()
+            .position(|v| v.age >= v.length)
+            .unwrap_or_else(|| {
+                self.voices
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, v)| v.length - v.age)
+                    .unwrap()
+                    .0
+            });
+        self.voices[idx] = Voice::trigger(n, track, self.rate, gate);
+    }
+    fn sequence(&mut self, p: &Project, mode: Mode) {
+        let len = match mode {
+            Mode::Song => p.bars().max(1) * 16,
+            _ => 16,
+        };
+        self.step = self.clock % len;
+        let step = (self.step % 16) as u8;
+        let bar = self.step / 16;
+        if self.click && step % 4 == 0 {
+            self.click_samples = self.rate / 25;
+            self.accent = step == 0;
+        }
+        let mut pattern = |i: usize| {
+            if let Some(part) = p.patterns.get(i) {
+                for &n in &part.notes {
+                    if n.step == step {
+                        self.trigger(p, n)
+                    }
+                }
+            }
+        };
+        match mode {
+            Mode::Pattern(i) => pattern(i),
+            Mode::Song => {
+                for lane in &p.arrangement {
+                    if let Some(i) = lane[bar] {
+                        pattern(i)
+                    }
+                }
+            }
+        }
+        self.clock += 1;
+        self.next = boundary(self.clock, self.rate, p);
+    }
+    pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
+        if running {
+            if self.frame >= self.next {
+                self.sequence(p, mode)
+            }
+            self.frame += 1;
+        }
+        let mut samples = [0.; MAX_TRACKS];
+        let rate = self.rate as f32;
+        for v in &mut self.voices {
+            if v.age < v.length {
+                if let Some(t) = p.tracks.get(v.track) {
+                    samples[v.track] += v.tick(t, rate)
+                } else {
+                    v.length = 0;
+                }
+            }
+        }
+        let mut output = [0.; 2];
+        let mut send = [0.; 2];
+        for (i, &sample) in samples.iter().enumerate().take(p.tracks.len()) {
+            let m = self.mix[i];
+            self.filter[i] += m.filter * (sample - self.filter[i]);
+            let l = self.filter[i] * m.left;
+            let r = self.filter[i] * m.right;
+            output[0] += l;
+            output[1] += r;
+            send[0] += l * m.send;
+            send[1] += r * m.send;
+            self.meters[i] = self.meters[i].max(l.abs()).max(r.abs())
+        }
+        let echo = self.delay[(self.head + self.delay.len() - self.spacing) % self.delay.len()];
+        self.delay[self.head] = [send[0] + echo[1] * 0.33, send[1] + echo[0] * 0.33];
+        self.head = (self.head + 1) % self.delay.len();
+        let tick = if self.click_samples > 0 {
+            self.click_samples -= 1;
+            let seconds = self.click_samples as f32 / rate;
+            (seconds * TAU * if self.accent { 1580. } else { 1040. }).sin() * seconds * 5.
+        } else {
+            0.
+        };
+        for ch in 0..2 {
+            let v = ((output[ch] + echo[ch] + tick) * p.master as f32 * 0.0105).tanh();
+            output[ch] = v;
+            self.meters[MAX_TRACKS] = self.meters[MAX_TRACKS].max(v.abs());
+        }
+        output
+    }
+}
+pub fn peaks(t: &Track) -> Vec<f32> {
+    let n = Note::new(0, 0, t.sound.root(), 4);
+    let mut v = Voice::trigger(n, t, 24000, 11520);
+    let mut result = vec![0.0f32; 320];
+    for i in 0..v.length {
+        let col = i as usize * 320 / v.length as usize;
+        result[col] = result[col].max(v.tick(t, 24000.).abs());
+    }
+    result
+}
+pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
+    p.validate()?;
+    if let Mode::Pattern(i) = mode {
+        if i >= p.patterns.len() {
+            return Err("Unknown pattern".into());
+        }
+    }
+    let bars = mode.bars(p);
+    if bars == 0 {
+        return Err("The Playlist is empty".into());
+    }
+    let frames = boundary(16 * bars, RATE, p);
+    atomic_write(path, |out| {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::new(out, spec).map_err(err)?;
+        let mut engine = Engine::new(RATE, p);
+        for _ in 0..frames {
+            for value in engine.frame(p, mode, true) {
+                writer
+                    .write_sample((value * 32760.).round() as i16)
+                    .map_err(err)?
+            }
+        }
+        writer.finalize().map_err(err)
+    })
+}

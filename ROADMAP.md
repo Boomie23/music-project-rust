@@ -1,0 +1,46 @@
+# Music Project roadmap
+
+The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. LYNX SHARE is a workflow reference. The code here is an independent Rust implementation.
+
+## 0.1 · Playable first build
+
+- [x] Generate drums, bass, keys and leads in Rust.
+- [x] Play patterns, edit notes and velocities, place clips, and mix channels.
+- [x] Save a project with its WAV samples, reopen it and render stereo WAV.
+- [x] Cover timing, playback, WAV output and core editing with automated tests.
+- [ ] Test live latency, device changes and the native file dialogs on a physical Windows PC.
+
+## 0.2 · Make editing faster
+
+1. Add multi-bar patterns, snap choices, note lasso, copy, paste, duplicate and transpose.
+2. Add drag-to-replace samples, track naming, and drum choke groups.
+3. Add a scrolling Playlist, clip moves, selection loops and timeline zoom.
+4. Save crash recovery snapshots and keep version 1 projects readable.
+
+Acceptance test: build a 32-bar arrangement from a four-bar melody and a drum pattern, reopen it, and verify the exported length and note positions.
+
+## 0.3 · Recording and interchange
+
+- Add MIDI input, quantized recording, MIDI file import and export.
+- Add an audio device panel with buffer options, an underrun counter and input monitoring.
+- Add microphone and line-in recording, count-in, trimming, fades and overdubs.
+- Add a one-way importer for earlier Sway browser projects.
+
+Acceptance test: record a vocal over a loop, check timing against a loopback signal, export stems, and reopen without the original source files.
+
+## 0.4 · Mixing and sound design
+
+- Add sends, extra buses, EQ, compressor, reverb, sidechain and automation lanes.
+- Add envelopes, per-note slides, time stretching, stereo sampling and sound presets.
+- Measure render parity, CPU budget and dropouts at multiple buffer sizes.
+
+## 0.5 · Plug-ins and project compatibility
+
+- Prototype CLAP and VST3 scanning in a separate process. Evaluate a narrow C++ bridge only where host support needs it.
+- Test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
+- Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created test projects. Report unsupported instruments and effects rather than silently substituting them.
+- Review licensing before integrating third-party code or redistributing any plug-in.
+
+## Release gate
+
+Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.
