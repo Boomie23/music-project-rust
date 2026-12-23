@@ -29,6 +29,12 @@ Drag a WAV into the app or use **Import WAV**. Samples must be mono or stereo, 8
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F1 | Help and reload demo |
 
+## Piano Roll editing
+
+Click **Snap** to cycle between 1/16, 1/8 and 1/4. Ctrl-drag a box around notes or press Ctrl+A to select the channel. Shift-click toggles individual notes. Drag a selection to move it, or drag an edge to resize it. Left and right arrows nudge by one snap division. Up and down transpose by a semitone. Hold Ctrl for octaves.
+
+Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then paste with Ctrl+V. Ctrl+B duplicates after the end of the selection. Add bars first if there is too little space. Delete removes selected notes. Escape deselects them.
+
 ## Patterns and arrangement
 
 Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll shows the entire pattern. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.

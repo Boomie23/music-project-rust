@@ -156,3 +156,112 @@ fn edit_second_bar_paint_move_and_loop_whole_clips() {
     assert_eq!(a.visible_bars, 16);
     a.project.validate().unwrap();
 }
+
+fn press(a: &mut Studio, c: &Context, key: egui::Key, modifiers: Modifiers) {
+    for pressed in [true, false] {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 820.))),
+            events: vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            }],
+            modifiers,
+            ..Default::default()
+        };
+        let _ = c.run(input, |ctx| a.tick(ctx));
+    }
+}
+
+#[test]
+fn lasso_duplicate_transpose_and_paste_follow_snap_and_undo() {
+    let c = Context::default();
+    let mut a = Studio::new(Project::empty(), false);
+    a.goto(View::Piano);
+    frame(&mut a, &c, vec![], [1280., 820.]);
+    let l = PointerButton::Primary;
+    click(&mut a, &c, 550., 155., l);
+    assert_eq!(a.roll.snap, 2);
+    click(&mut a, &c, 370., 335., l);
+    click(&mut a, &c, 445., 397., l);
+    assert_eq!(a.project.patterns[0].notes[0].step, 0);
+    assert_eq!(a.project.patterns[0].notes[1].step, 2);
+    assert_eq!(a.project.patterns[0].notes[1].len, 2);
+    drag(
+        &mut a,
+        &c,
+        pos2(300., 285.),
+        pos2(510., 420.),
+        Modifiers::COMMAND,
+    );
+    assert_eq!(a.roll.selected.len(), 2);
+    let initial = a.project.clone();
+    press(&mut a, &c, egui::Key::B, Modifiers::COMMAND);
+    assert_eq!(a.project.patterns[0].notes[2].step, 4);
+    let pitch = initial.patterns[0].notes[0].key;
+    press(&mut a, &c, egui::Key::ArrowUp, Modifiers::COMMAND);
+    assert_eq!(a.project.patterns[0].notes[0].key, pitch);
+    assert_eq!(a.project.patterns[0].notes[2].key, pitch + 12);
+    let output = frame(&mut a, &c, vec![Event::Copy], [1280., 820.]);
+    let clipboard = output
+        .platform_output
+        .commands
+        .into_iter()
+        .find_map(|cmd| match cmd {
+            egui::OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        })
+        .unwrap();
+    click(&mut a, &c, 802., 190., l);
+    assert_eq!(a.roll.cursor, 8);
+    frame(&mut a, &c, vec![Event::Paste(clipboard)], [1280., 820.]);
+    assert_eq!(a.project.patterns[0].notes[4].step, 8);
+    assert_eq!(a.project.patterns[0].notes[5].step, 10);
+    let pasted = a.project.clone();
+    press(&mut a, &c, egui::Key::Delete, Modifiers::NONE);
+    assert_eq!(a.project.patterns[0].notes.len(), 4);
+    a.travel(false);
+    assert_eq!(a.project, pasted);
+    assert!(a.roll.selected.is_empty());
+    for _ in 0..3 {
+        a.travel(false);
+    }
+    assert_eq!(a.project, initial);
+}
+
+#[test]
+fn grouped_drag_is_one_edit_and_preserves_intervals_at_limits() {
+    let c = Context::default();
+    let mut a = Studio::new(Project::empty(), false);
+    a.project.patterns[0].notes = vec![
+        Note::new(0, 0, 36, 2),
+        Note::new(0, 5, 40, 4),
+        Note::new(1, 1, 39, 1),
+    ];
+    a.goto(View::Piano);
+    a.top = 45;
+    let initial = a.project.clone();
+    frame(&mut a, &c, vec![], [1280., 820.]);
+    press(&mut a, &c, egui::Key::A, Modifiers::COMMAND);
+    drag(
+        &mut a,
+        &c,
+        pos2(311., 474.),
+        pos2(1240., 445.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.project.patterns[0].notes[0].step, 7);
+    assert_eq!(a.project.patterns[0].notes[1].step, 12);
+    assert_eq!(a.project.patterns[0].notes[2], initial.patterns[0].notes[2]);
+    assert_eq!(a.undo.len(), 1);
+    a.insert_notes(true);
+    assert_eq!(a.undo.len(), 1);
+    a.travel(false);
+    assert_eq!(a.project, initial);
+    a.add_track(Track::new(Sound::Keys));
+    a.travel(false);
+    assert_eq!(a.project, initial);
+    assert!(a.track < a.project.tracks.len());
+}

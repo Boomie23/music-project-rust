@@ -1,0 +1,324 @@
+use super::*;
+impl Studio {
+    pub(super) fn piano(&mut self, s: &Surface, bottom: f32) {
+        let color = color(self.track);
+        let x = LEFT + 67.;
+        let top = NAV + 78.;
+        let width = s.w - x - 20.;
+        let steps = self.project.patterns[self.pattern].steps();
+        let cw = width / steps as f32;
+        let vh = 80.;
+        let h = bottom - top - vh;
+        let rh = h / 18.;
+        s.text(
+            LEFT,
+            NAV + 24.,
+            &short(&self.project.tracks[self.track].name, 18),
+            17.,
+            color,
+        );
+        for (i, label) in ["− Oct", "+ Oct"].iter().enumerate() {
+            if s.small(
+                rect(LEFT + 154. + i as f32 * 62., NAV + 10., 56., 29.),
+                label,
+                false,
+            ) {
+                self.top = (self.top as i32 + if i == 0 { -12 } else { 12 }).clamp(29, 107) as u8
+            }
+        }
+        let y = NAV + 10.;
+        if s.small(
+            rect(LEFT + 282., y, 94., 29.),
+            &format!("Snap  1/{}", 16 / self.roll.snap),
+            false,
+        ) {
+            self.roll.snap = match self.roll.snap {
+                1 => 2,
+                2 => 4,
+                _ => 1,
+            };
+            self.roll.cursor = self.roll.grid(self.roll.cursor);
+        }
+        let count = self.roll.selected.len();
+        if s.w > 1140. {
+            s.center(
+                rect(LEFT + 383., y, s.w - LEFT - 750., 29.),
+                &if count == 0 {
+                    "Ctrl+drag to select".into()
+                } else {
+                    format!("{count} selected")
+                },
+                13.,
+                DIM,
+            );
+        }
+        if s.small(rect(s.w - 368., y, 59., 29.), "All", false) {
+            self.select_notes((0, 12), (127, 107));
+        }
+        if s.small(rect(s.w - 304., y, 59., 29.), "Copy", false) {
+            self.copy_notes(s.p.ctx())
+        }
+        if s.small(rect(s.w - 240., y, 59., 29.), "Paste", false) {
+            self.insert_notes(false)
+        }
+        if s.small(rect(s.w - 176., y, 87., 29.), "Duplicate", false) {
+            self.insert_notes(true)
+        }
+        if s.button(
+            rect(s.w - 84., y, 64., 29.),
+            "Delete",
+            RAISED,
+            if count > 0 { FG } else { DIM },
+        ) {
+            self.delete_notes()
+        }
+        let field = rect(x, top, width, h);
+        if s.over(field) && s.wheel != 0. {
+            self.top = (self.top as i32 + if s.wheel > 0. { 3 } else { -3 }).clamp(29, 107) as u8;
+        }
+        for row in 0..18 {
+            let note = self.top - row;
+            let y = top + row as f32 * rh;
+            let name = keyname(note);
+            let black = name.contains('#');
+            let key = rect(LEFT, y, x - LEFT - 2., rh - 1.);
+            s.fill(
+                key,
+                if s.hover(key) {
+                    color
+                } else if black {
+                    hex(0x303847)
+                } else {
+                    hex(0xd5dce7)
+                },
+                1.,
+            );
+            s.mono(key, &name, 12., if black { FG } else { DARK });
+            if s.over(key) && s.pressed {
+                self.preview(note)
+            }
+            s.fill(
+                rect(x, y, width, rh - 1.),
+                if black { hex(0x1c222b) } else { hex(0x252c37) },
+                0.,
+            );
+            if note % 12 == 0 {
+                s.line(x, y + rh - 1., x + width, y + rh - 1., hex(0x4a5667), 1.)
+            }
+        }
+        let vel = rect(x, top + h + 7., width, 60.);
+        s.text(LEFT, vel.center().y, "Velocity", 13., DIM);
+        s.fill(vel, PANEL, 0.);
+        for col in 0..steps as usize {
+            let l = x + col as f32 * cw;
+            s.line(
+                l,
+                top,
+                l,
+                bottom - 13.,
+                if col % 16 == 0 {
+                    DIM
+                } else if col % 4 == 0 {
+                    hex(0x4e5a69)
+                } else {
+                    EDGE
+                },
+                1.,
+            );
+            let r = rect(l, top - 29., cw, 28.);
+            let now = self.transport.running
+                && self.transport.mode == Mode::Pattern(self.pattern)
+                && self.step == col;
+            if col % 16 == 0 || cw >= 23. || col % 4 == 0 && cw >= 10. {
+                let label = if steps == 16 {
+                    format!("{:02}", col + 1)
+                } else if col % 16 == 0 {
+                    format!("{}", col / 16 + 1)
+                } else {
+                    "·".into()
+                };
+                s.mono(
+                    r,
+                    &label,
+                    13.,
+                    if now {
+                        ORANGE
+                    } else if col % 16 == 0 {
+                        FG
+                    } else {
+                        DIM
+                    },
+                );
+            }
+            if s.hover(r) && s.clicked {
+                self.transport.mode = Mode::Pattern(self.pattern);
+                self.roll.cursor = self.roll.grid(col as u8);
+                self.seek(self.roll.cursor as usize)
+            }
+            if now {
+                s.line(l + 1., top, l + 1., bottom - 13., ORANGE, 2.)
+            }
+        }
+        let marker = x + cw * self.roll.cursor as f32;
+        s.p.add(Shape::convex_polygon(
+            vec![
+                pos2(marker - 4., top - 7.),
+                pos2(marker + 4., top - 7.),
+                pos2(marker, top),
+            ],
+            GREEN,
+            Stroke::NONE,
+        ));
+        let point = |pos: Pos2| {
+            (
+                ((pos.x - x) / cw).floor().clamp(0., (steps - 1) as f32) as u8,
+                self.top - ((pos.y - top) / rh).floor().clamp(0., 17.) as u8,
+            )
+        };
+        let mut hover = None;
+        let (col, key) = point(s.mouse);
+        for layer in [false, true] {
+            for (i, &n) in self.project.patterns[self.pattern].notes.iter().enumerate() {
+                if (n.track == self.track) != layer {
+                    continue;
+                }
+                let selected = layer && self.roll.selected.contains(&i);
+                let color = if selected { ORANGE } else { color };
+                if layer {
+                    let bar = rect(
+                        x + cw * n.step as f32 + 1.,
+                        vel.bottom() - vel.height() * n.velocity as f32 / 127.,
+                        cw - 3.,
+                        vel.height() * n.velocity as f32 / 127.,
+                    );
+                    s.fill(bar, tint(PANEL, color, 0.6), 2.);
+                    s.line(bar.left(), bar.top(), bar.right(), bar.top(), color, 3.);
+                }
+                if n.key > self.top || n.key <= self.top - 18 {
+                    continue;
+                }
+                let r = rect(
+                    x + cw * n.step as f32 + 1.,
+                    top + rh * (self.top - n.key) as f32 + 1.,
+                    cw * n.len as f32 - 2.,
+                    rh - 2.,
+                );
+                if layer && s.over(r) {
+                    let resize = s.mouse.x >= r.right() - 10_f32.min(r.width() * 0.32);
+                    hover = Some((i, n, resize));
+                    s.p.ctx().set_cursor_icon(if resize {
+                        CursorIcon::ResizeHorizontal
+                    } else {
+                        CursorIcon::Grab
+                    })
+                }
+                s.fill(
+                    r,
+                    if layer {
+                        tint(PANEL, color, 0.54 + 0.46 * n.velocity as f32 / 127.)
+                    } else {
+                        hex(0x394251)
+                    },
+                    3.,
+                );
+                if selected {
+                    s.p.rect_stroke(r, 3., Stroke::new(1_f32, FG), egui::StrokeKind::Inside);
+                }
+                if layer && r.width() > 36. {
+                    s.text(r.left() + 5., r.center().y, &keyname(n.key), 12., DARK);
+                    s.line(
+                        r.right() - 4.,
+                        r.top() + 3.,
+                        r.right() - 4.,
+                        r.bottom() - 3.,
+                        Col::from_black_alpha(65),
+                        2.,
+                    )
+                }
+            }
+        }
+        let cmd = s.p.ctx().input(|i| i.modifiers.command);
+        let snap = self.roll.snap;
+        let snapped = self.roll.grid(col);
+        if s.over(field) {
+            if s.right {
+                self.roll.selected.clear();
+                if let Some((i, _, _)) = hover {
+                    self.before();
+                    self.project.patterns[self.pattern].notes.remove(i);
+                }
+            } else if s.pressed && cmd {
+                self.drag = Some(Drag::Lasso {
+                    from: (col, key),
+                    origin: s.mouse,
+                });
+            } else if s.pressed {
+                if let Some((i, _, resize)) = hover {
+                    if s.p.ctx().input(|i| i.modifiers.shift) {
+                        if !self.roll.selected.remove(&i) {
+                            self.roll.selected.insert(i);
+                        }
+                    } else {
+                        self.start_note_drag(i, (col, key), resize, false);
+                    }
+                } else if self.project.patterns[self.pattern].notes.len() >= MAX_NOTES {
+                    self.status = "Pattern is full (4096 notes).".into();
+                    return;
+                } else {
+                    self.before();
+                    let n = Note::new(self.track, snapped, key, snap);
+                    let a = &mut self.project.patterns[self.pattern];
+                    let index = a.notes.len();
+                    a.notes.push(n);
+                    self.start_note_drag(index, (col, key), true, true);
+                }
+                self.preview(key);
+            }
+        }
+        if s.over(vel) && s.pressed {
+            self.before();
+            self.drag = Some(Drag::Velocity)
+        }
+        if s.down || s.pressed || s.p.ctx().input(|i| i.pointer.primary_released()) {
+            match self.drag {
+                Some(Drag::Lasso { from, origin }) => {
+                    self.select_notes(from, (col, key));
+                    let area = Rect::from_two_pos(origin, s.mouse).intersect(field);
+                    s.fill(area, ORANGE.gamma_multiply(0.12), 1.);
+                    s.edge(area, ORANGE);
+                }
+                Some(Drag::Note {
+                    index,
+                    from,
+                    resize,
+                    changed,
+                }) => {
+                    let old = self.project.patterns[self.pattern].notes[index];
+                    let dx = snapped as i16 - self.roll.grid(from.0) as i16;
+                    if self.move_notes(dx, key as i16 - from.1 as i16, resize, changed) {
+                        self.drag = Some(Drag::Note {
+                            index,
+                            from,
+                            resize,
+                            changed: true,
+                        });
+                        let n = self.project.patterns[self.pattern].notes[index];
+                        if n.key != old.key {
+                            self.preview(n.key);
+                        }
+                    }
+                }
+                Some(Drag::Velocity) => {
+                    for n in &mut self.project.patterns[self.pattern].notes {
+                        if n.step == col && n.track == self.track {
+                            n.velocity = ((vel.bottom() - s.mouse.y) / vel.height() * 127.)
+                                .clamp(1., 127.) as u8;
+                        }
+                    }
+                    self.touch()
+                }
+                _ => {}
+            }
+        }
+    }
+}

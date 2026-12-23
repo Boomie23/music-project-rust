@@ -13,7 +13,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 ## 0.2 · Make editing faster
 
 - [x] Add 1–8 bar patterns with linked multi-bar Playlist clips, Rack pages and full-pattern rendering.
-- [ ] Add snap choices, note lasso, copy, paste, duplicate and transpose.
+- [x] Add snap choices, note lasso, copy, paste, duplicate and transpose.
 - [ ] Add drag-to-replace samples, track naming, and drum choke groups.
 - [x] Scroll and zoom the Playlist, move whole clips and loop ruler selections during playback.
 - [x] Read version 1 projects and validate clip spans before saving version 2.

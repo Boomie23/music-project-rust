@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod device;
+mod edit;
 mod ui;
 use device::{Audition, Device, Transport};
 use eframe::egui;
@@ -22,9 +23,13 @@ enum Drag {
     Steps(bool),
     Note {
         index: usize,
-        base: Note,
+        changed: bool,
         from: (u8, u8),
         resize: bool,
+    },
+    Lasso {
+        from: (u8, u8),
+        origin: egui::Pos2,
     },
     Velocity,
     PaintClips {
@@ -73,6 +78,7 @@ struct Studio {
     visible_bars: usize,
     first_bar: usize,
     rack_bar: u8,
+    roll: edit::Roll,
     drag: Option<Drag>,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -123,6 +129,7 @@ impl Studio {
             visible_bars: 8,
             first_bar: 0,
             rack_bar: 0,
+            roll: edit::Roll::default(),
             drag: None,
             undo: vec![],
             redo: vec![],
@@ -181,6 +188,7 @@ impl Studio {
         }
     }
     fn select(&mut self, i: usize) {
+        self.roll.reset_selection();
         self.track = i;
         let t = &self.project.tracks[i];
         let notes = self.project.patterns[self.pattern]
@@ -220,6 +228,7 @@ impl Studio {
         }
         self.remember(old);
         self.rack_bar = self.rack_bar.min(bars - 1);
+        self.roll.cursor = self.roll.cursor.min(bars * STEPS - 1);
         self.seek(0);
         self.status = format!("Pattern {} is now {} bar(s).", self.pattern + 1, bars);
     }
@@ -406,6 +415,9 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if !self.help && self.view == View::Piano && self.roll_keys(ctx) {
+            return;
+        }
         if key(F1) || key(Escape) {
             self.help = !self.help && key(F1);
             return;
