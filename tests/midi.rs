@@ -11,6 +11,37 @@ fn format0(events: &[u8]) -> Vec<u8> {
     bytes
 }
 #[test]
+fn program_changes_apply_at_note_on_and_round_trip() {
+    let file = path("programs");
+    fs::write(
+        &file,
+        format0(&[
+            0, 0xc0, 38, 0, 0x90, 60, 100, 120, 0xc0, 81, 0, 0x90, 64, 80, 120, 0x80, 60, 0, 0, 64,
+            0, 0, 0xff, 0x2f, 0,
+        ]),
+    )
+    .unwrap();
+    let mut p = midi::import(&file).unwrap();
+    assert_eq!(p.tracks[0].sound, Sound::Bass);
+    assert_eq!(p.tracks[1].sound, Sound::Saw);
+    assert_eq!(p.patterns[0].notes[0], Note::new(0, 0, 60, 2));
+    for sound in [Sound::Keys, Sound::Pad, Sound::Bell, Sound::Pluck] {
+        let track = p.tracks.len();
+        p.tracks.push(Track::new(sound));
+        p.patterns[0].notes.push(Note::new(track, 2, 67, 1));
+    }
+    midi::export(&p, Mode::Pattern(0), &file).unwrap();
+    let q = midi::import(&file).unwrap();
+    assert!(p
+        .tracks
+        .iter()
+        .map(|t| t.sound)
+        .eq(q.tracks.iter().map(|t| t.sound)));
+    assert_eq!(p.patterns[0].notes, q.patterns[0].notes);
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn import_running_status_velocity_zero_and_ignored_events() {
     let file = path("running");
     fs::write(

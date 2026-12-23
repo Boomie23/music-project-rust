@@ -102,7 +102,7 @@ impl Studio {
                 if black { hex(0x1c222b) } else { hex(0x252c37) },
                 0.,
             );
-            if note % 12 == 0 {
+            if note.is_multiple_of(12) {
                 s.line(x, y + rh - 1., x + width, y + rh - 1., hex(0x4a5667), 1.)
             }
         }

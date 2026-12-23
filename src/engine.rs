@@ -315,9 +315,9 @@ impl Engine {
         };
         let pos = self.step;
         let bar = pos / STEPS as usize;
-        if self.click && pos % 4 == 0 {
+        if self.click && pos.is_multiple_of(4) {
             self.click_samples = self.rate / 25;
-            self.accent = pos % STEPS as usize == 0;
+            self.accent = pos.is_multiple_of(STEPS as usize);
         }
         let mut pattern = |i: usize, step: usize| {
             if let Some(part) = p.patterns.get(i) {

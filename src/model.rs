@@ -540,7 +540,9 @@ pub fn load_wav(path: &Path) -> Result<Track, String> {
     }
     .map_err(err)?;
     let pcm = if s.channels == 2 {
-        raw.chunks_exact(2)
+        raw.as_chunks::<2>()
+            .0
+            .iter()
             .map(|a| ((a[0] as i32 + a[1] as i32) / 2) as i16)
             .collect()
     } else {

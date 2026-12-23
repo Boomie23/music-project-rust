@@ -34,6 +34,16 @@ fn finish(track: &mut Vec<u8>, delta: u32) {
     track.extend_from_slice(&[0xff, 0x2f, 0]);
 }
 
+// Zero-based General MIDI programs for the built-in pitched voices.
+const PROGRAMS: [(Sound, u8); 6] = [
+    (Sound::Keys, 0),
+    (Sound::Bass, 38),
+    (Sound::Pluck, 45),
+    (Sound::Pad, 89),
+    (Sound::Saw, 81),
+    (Sound::Bell, 14),
+];
+
 fn drum(sound: Sound) -> bool {
     !sound.melodic() && sound != Sound::Sample
 }
@@ -113,6 +123,9 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
         let mut track = vec![0, 0xff, 3];
         variable(t.name.len() as u32, &mut track);
         track.extend_from_slice(t.name.as_bytes());
+        if let Some(&(_, program)) = PROGRAMS.iter().find(|&&(sound, _)| sound == t.sound) {
+            track.extend_from_slice(&[0, 0xc0 | channel, program]);
+        }
         line.sort_unstable(); // note-off before a new note at the same tick
         let mut last = 0;
         for (time, status, key, velocity) in line {
@@ -189,7 +202,8 @@ impl Score {
         let mut clock = 0u64;
         let mut running = None;
         let mut slots = BTreeMap::new();
-        let mut pending: BTreeMap<(u8, u8), VecDeque<(usize, u8)>> = BTreeMap::new();
+        let mut programs = [0; 16];
+        let mut pending = BTreeMap::new();
         let mut name = String::new();
         loop {
             self.events += 1;
@@ -256,22 +270,27 @@ impl Score {
             };
             let kind = status & 0xf0;
             let ch = status & 15;
-            if matches!(kind, 0xc0 | 0xd0) {
+            if kind == 0xc0 {
+                programs[ch as usize] = key;
+                continue;
+            }
+            if kind == 0xd0 {
                 continue;
             }
             let value = input.data()?;
             if !matches!(kind, 0x80 | 0x90) {
                 continue;
             }
-            let queue = pending.entry((ch, key)).or_default();
+            let queue = pending.entry((ch, key)).or_insert_with(VecDeque::new);
             if kind == 0x90 && value > 0 {
                 if !(12..=107).contains(&key) {
                     return Err("MIDI note outside C0–B7.".into());
                 }
-                queue.push_back((position, value));
+                // A program change while the key is held affects only later attacks.
+                queue.push_back((position, value, programs[ch as usize]));
                 continue;
             }
-            let Some((start, velocity)) = queue.pop_front() else {
+            let Some((start, velocity, program)) = queue.pop_front() else {
                 continue;
             };
             let end = position.max(start + 1);
@@ -280,17 +299,21 @@ impl Score {
             }
             self.end = self.end.max(end);
             let percussion = ch == 9;
-            let slot = (ch, if percussion { key } else { 0 });
+            let voice = PROGRAMS
+                .iter()
+                .position(|&(_, p)| p == program)
+                .unwrap_or(0);
+            let slot = (ch, if percussion { key as usize } else { voice });
             let track = if let Some(&id) = slots.get(&slot) {
                 id
             } else {
                 if self.tracks.len() >= MAX_TRACKS {
-                    return Err("More than 16 MIDI parts after separating drum keys.".into());
+                    return Err("More than 16 MIDI parts after separating sounds.".into());
                 }
                 let mut t = Track::new(if percussion {
                     drum_sound(key)
                 } else {
-                    Sound::Keys
+                    PROGRAMS[voice].0
                 });
                 t.echo = 0;
                 if !name.is_empty() {

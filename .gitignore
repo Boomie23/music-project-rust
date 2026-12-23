@@ -2,3 +2,4 @@
 *.wav
 *.music
 *.tmp
+/cargo-flamegraph.stacks

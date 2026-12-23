@@ -36,7 +36,7 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 
 Click **Open MIDI** or drop a .mid or .midi file to start an unsaved project. **Export MIDI** writes the active PAT or SONG as a format 1 file with tempo, names, notes, swing timing and velocities. All parts are included, even muted ones. MIDI carries no samples, mixer processing or instrument audio. Use **Save** for the editable project and **Export WAV** for the mix.
 
-Import accepts format 0 and 1 files up to 8 MB, with PPQ timing, 4/4 and one constant tempo of 40–240 BPM. It rounds notes to sixteenths, rounds tempo to whole BPM and divides the timeline into patterns of up to eight bars. Notes crossing those boundaries retrigger. Each MIDI track/channel pair uses a placeholder Keys sound. Channel 10 splits into percussion sounds by key. Assign sounds after import. Program changes, pedal, pitch bends and other controllers are ignored.
+Import accepts format 0 and 1 files up to 8 MB, with PPQ timing, 4/4 and one constant tempo of 40–240 BPM. It rounds notes to sixteenths, rounds tempo to whole BPM and divides the timeline into patterns of up to eight bars. Notes crossing those boundaries retrigger. Export and import map Keys, Bass, Pluck, Pad, Saw and Bell to zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Other programs fall back to Keys. Within each track and channel, switching sounds creates separate parts and affects only new notes. Channel 10 splits percussion by key. Pedal, pitch bends and other controllers are ignored.
 
 The project limits apply after separating parts, including 16 channels, pitches C0–B7, 4,096 notes per pattern and 128 bars. Export reserves channel 10 for percussion, leaving 15 pitched channels. Overlapping copies of the same pitch on one channel can have ambiguous durations in MIDI. The importer pairs them in onset order.
 
@@ -65,6 +65,10 @@ Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects o
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics and the default audio device. If a device fails, save first and restart with a working output selected. The WAV renderer works without an audio device.
 
 ## Development
+
+On x64 Windows with PowerShell 7 and WinGet, run `. .\scripts\restore-tools.ps1` from the repository root to restore the GNU development environment. The leading dot keeps the selected toolchain and WinLibs path in this shell. The script installs missing dependencies, checks rustfmt and Clippy, installs Flamegraph 0.6.15 and registers Context7 if the Codex CLI is available and the entry is missing. Restart Codex to pick up a new MCP registration. GitHub uses the existing connector.
+
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. The native Windows sampler requires administrator rights. After `cargo build --locked`, smoke-test profiling from an elevated shell with `flamegraph -o target/demo.svg -- target/debug/music-project.exe --render-demo target/demo.wav`. Debug profiles are useful for checking the tool, not for estimating release performance.
 
 Use stable Rust with the Windows MSVC build tools. From the repository root run
 
