@@ -321,3 +321,27 @@ fn drag_sound_and_drop_wav_preserve_custom_channel_and_mix() {
     a.travel(false);
     assert_eq!(a.project, old);
 }
+
+#[test]
+fn midi_open_respects_unsaved_edits_and_never_uses_the_midi_file_as_a_save_path() {
+    let path = std::env::temp_dir().join(format!("music-open-{}.midi", std::process::id()));
+    music_project::midi::export(&Project::demo(), Mode::Song, &path).unwrap();
+    let mut app = Studio::new(Project::empty(), false);
+    app.before();
+    app.project.title = "Keep this".into();
+    app.pending_drop = Some(path.clone());
+    app.act(Action::Load);
+    assert!(matches!(app.confirm, Some(Action::Load)));
+    assert_eq!(app.project.title, "Keep this");
+    app.run(Action::Load);
+    assert_eq!(app.project.bars(), 8);
+    assert_eq!(app.project.tempo, 138);
+    assert!(app.path.is_none() && app.dirty && app.view == View::Playlist);
+    let imported = app.project.clone();
+    std::fs::write(&path, b"invalid").unwrap();
+    app.pending_drop = Some(path.clone());
+    app.run(Action::Load);
+    assert_eq!(app.project, imported);
+    assert!(app.dirty);
+    std::fs::remove_file(path).unwrap();
+}

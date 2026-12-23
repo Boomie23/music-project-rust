@@ -1,6 +1,6 @@
 # Music Project
 
-A native Windows beat studio built in Rust. Version 0.2 adds multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+A native Windows beat studio built in Rust. Version 0.2.1 adds MIDI file exchange alongside multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
 ## First beat
 
@@ -27,9 +27,18 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV |
+| Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F1 | Help and reload demo |
+
+## MIDI files
+
+Click **Open MIDI** or drop a .mid or .midi file to start an unsaved project. **Export MIDI** writes the active PAT or SONG as a format 1 file with tempo, names, notes, swing timing and velocities. All parts are included, even muted ones. MIDI carries no samples, mixer processing or instrument audio. Use **Save** for the editable project and **Export WAV** for the mix.
+
+Import accepts format 0 and 1 files up to 8 MB, with PPQ timing, 4/4 and one constant tempo of 40–240 BPM. It rounds notes to sixteenths, rounds tempo to whole BPM and divides the timeline into patterns of up to eight bars. Notes crossing those boundaries retrigger. Each MIDI track/channel pair uses a placeholder Keys sound. Channel 10 splits into percussion sounds by key. Assign sounds after import. Program changes, pedal, pitch bends and other controllers are ignored.
+
+The project limits apply after separating parts, including 16 channels, pitches C0–B7, 4,096 notes per pattern and 128 bars. Export reserves channel 10 for percussion, leaving 15 pitched channels. Overlapping copies of the same pitch on one channel can have ambiguous durations in MIDI. The importer pairs them in onset order.
 
 ## Recover unsaved work
 
@@ -51,7 +60,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Scope of 0.2
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live recording, plug-in hosting, MIDI file exchange, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. The keyboard auditions notes. Live MIDI and audio recording, plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics and the default audio device. If a device fails, save first and restart with a working output selected. The WAV renderer works without an audio device.
 
@@ -64,6 +73,8 @@ cargo test --locked
 cargo run --release --locked
 cargo run --release --locked -- --render-demo After-Hours.wav
 ```
+
+To generate a 32-bar example with editable and MIDI versions in a new directory, run `cargo run --release --locked --example arrangement -- glass-harbour`.
 
 The Windows workflow builds on main and can also be started manually. The artifact includes the executable, demo WAV, guide and roadmap. On Linux, development builds use X11, ALSA and Zenity for native file dialogs. The editor tests use egui input events and require no display or speakers.
 

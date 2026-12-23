@@ -62,6 +62,8 @@ enum Action {
     Save,
     SaveAs,
     Export,
+    ExportMidi,
+    OpenMidi,
     Import,
     Exit,
 }
@@ -367,7 +369,12 @@ impl Studio {
         self.clear_recovery();
     }
     fn act(&mut self, a: Action) {
-        if self.dirty && matches!(a, Action::New | Action::Load | Action::Demo | Action::Exit) {
+        if self.dirty
+            && matches!(
+                a,
+                Action::New | Action::Load | Action::OpenMidi | Action::Demo | Action::Exit
+            )
+        {
             self.confirm = Some(a);
             return;
         }
@@ -410,15 +417,35 @@ impl Studio {
                     }
                 }
             }
-            Action::Load => {
+            Action::Load | Action::OpenMidi => {
+                let ext = if matches!(a, Action::OpenMidi) {
+                    "mid"
+                } else {
+                    "music"
+                };
                 if let Some(path) = self
                     .pending_drop
                     .take()
-                    .or_else(|| choose_file(&self.project.title, "music", false))
+                    .or_else(|| choose_file(&self.project.title, ext, false))
                 {
-                    match Project::load(&path) {
-                        Ok(p) => self.reset(p, Some(path)),
-                        Err(e) => self.status = format!("Open failed • {e}"),
+                    let midi = path.extension().is_some_and(|s| {
+                        s.eq_ignore_ascii_case("mid") || s.eq_ignore_ascii_case("midi")
+                    });
+                    if midi || matches!(a, Action::OpenMidi) {
+                        match music_project::midi::import(&path) {
+                            Ok(p) => {
+                                self.reset(p, None);
+                                self.touch();
+                                self.goto(View::Playlist);
+                                self.status="MIDI notes imported on a 1/16 grid. Keys and drums are placeholders. Save as .music.".into();
+                            }
+                            Err(e) => self.status = format!("MIDI import failed • {e}"),
+                        }
+                    } else {
+                        match Project::load(&path) {
+                            Ok(p) => self.reset(p, Some(path)),
+                            Err(e) => self.status = format!("Open failed • {e}"),
+                        }
                     }
                 }
             }
@@ -434,7 +461,9 @@ impl Studio {
                     }
                 }
             }
-            Action::Export => {
+            Action::Export | Action::ExportMidi => {
+                let midi = matches!(a, Action::ExportMidi);
+                let ext = if midi { "mid" } else { "wav" };
                 if self.exporting.is_some() {
                     return;
                 }
@@ -448,15 +477,23 @@ impl Studio {
                     Mode::Pattern(i) => format!("Pattern {}", i + 1),
                 };
                 if let Some(path) =
-                    choose_file(&format!("{} - {tag}", self.project.title), "wav", true)
+                    choose_file(&format!("{} - {tag}", self.project.title), ext, true)
                 {
                     let p = self.project.clone();
                     let (tx, rx) = mpsc::channel();
                     self.exporting = Some(rx);
-                    self.status = format!("Rendering {tag} at 48 kHz…");
+                    self.status = if midi {
+                        format!("Writing {tag} MIDI…")
+                    } else {
+                        format!("Rendering {tag} at 48 kHz…")
+                    };
                     std::thread::spawn(move || {
-                        let result = engine::export(&p, mode, &path)
-                            .map(|_| format!("Exported {}", path.display()));
+                        let result = if midi {
+                            music_project::midi::export(&p, mode, &path)
+                        } else {
+                            engine::export(&p, mode, &path)
+                        }
+                        .map(|_| format!("Exported {}", path.display()));
                         let _ = tx.send(result);
                     });
                 }
@@ -522,8 +559,22 @@ impl Studio {
                     },
                 ),
                 (O, Action::Load),
-                (E, Action::Export),
-                (I, Action::Import),
+                (
+                    E,
+                    if ctx.input(|i| i.modifiers.shift) {
+                        Action::ExportMidi
+                    } else {
+                        Action::Export
+                    },
+                ),
+                (
+                    I,
+                    if ctx.input(|i| i.modifiers.shift) {
+                        Action::OpenMidi
+                    } else {
+                        Action::Import
+                    },
+                ),
             ] {
                 if key(k) {
                     self.act(a)
@@ -561,7 +612,7 @@ impl Studio {
         if let Some(rx) = &self.exporting {
             match rx.try_recv() {
                 Ok(msg) => {
-                    self.status = msg.unwrap_or_else(|e| format!("WAV export failed • {e}"));
+                    self.status = msg.unwrap_or_else(|e| format!("Export failed • {e}"));
                     self.exporting = None
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -577,7 +628,7 @@ impl Studio {
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.status = "Finishing export. Wait for the WAV before closing.".into();
+            self.status = "Finishing export. Wait for it before closing.".into();
         } else if ctx.input(|i| i.viewport().close_requested()) && self.dirty {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.act(Action::Exit)
@@ -597,12 +648,12 @@ impl Studio {
                     .to_string_lossy()
                     .to_lowercase();
                 match ext.as_str() {
-                    "music" => {
+                    "music" | "mid" | "midi" => {
                         self.pending_drop = Some(path);
                         self.act(Action::Load);
                     }
                     "wav" => sample = Some(path),
-                    _ => self.status = "Drop a WAV sample or a .music project".into(),
+                    _ => self.status = "Drop a WAV sample, MIDI file or .music project".into(),
                 }
             }
         }
@@ -658,14 +709,12 @@ impl Studio {
 }
 #[cfg(windows)]
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
-    let dialog = rfd::FileDialog::new().add_filter(
-        if ext == "music" {
-            "Music Project"
-        } else {
-            "Wave audio"
-        },
-        &[ext],
-    );
+    let dialog = match ext {
+        "music" => rfd::FileDialog::new().add_filter("Music Project", &["music"]),
+        "mid" if !save => rfd::FileDialog::new().add_filter("MIDI file", &["mid", "midi"]),
+        "mid" => rfd::FileDialog::new().add_filter("MIDI file", &["mid"]),
+        _ => rfd::FileDialog::new().add_filter("Wave audio", &["wav"]),
+    };
     if save {
         dialog
             .set_file_name(format!("{name}.{ext}"))
@@ -679,7 +728,12 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     // Development fallback for Linux when running the desktop outside Windows.
     let mut cmd = std::process::Command::new("zenity");
-    cmd.args(["--file-selection", &format!("--file-filter=*.{ext}")]);
+    cmd.arg("--file-selection");
+    if ext == "mid" && !save {
+        cmd.arg("--file-filter=*.mid *.midi");
+    } else {
+        cmd.arg(format!("--file-filter=*.{ext}"));
+    }
     if save {
         cmd.args([
             "--save",

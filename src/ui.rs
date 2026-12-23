@@ -44,7 +44,10 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
 }
 fn short(s: &str, n: usize) -> String {
     if s.chars().count() > n {
-        format!("{}…", s.chars().take(n - 1).collect::<String>())
+        format!(
+            "{}…",
+            s.chars().take(n.saturating_sub(1)).collect::<String>()
+        )
     } else {
         s.into()
     }
@@ -302,19 +305,23 @@ impl Studio {
                 .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
         };
         if let Some(path) = self.recoverable.last().cloned() {
-            pop("Recover unsaved work").show(ctx,|ui|{
+            pop("Recover unsaved work").show(ctx, |ui| {
                 ui.set_width(405.);
-                ui.label("The previous session left an unsaved snapshot. Restore it as a new project or keep it for later.");
+                ui.label("Restore an unsaved snapshot as a new project or keep it for later.");
                 ui.add_space(8.);
                 ui.monospace(path.file_name().unwrap().to_string_lossy());
                 ui.add_space(10.);
-                ui.horizontal(|ui|{
-                    if ui.button("Restore copy").clicked(){
+                ui.horizontal(|ui| {
+                    if ui.button("Restore copy").clicked() {
                         self.recoverable.pop();
                         self.restore_snapshot(path);
                     }
-                    if self.recoverable.len()>1 && ui.button("Next older").clicked(){self.recoverable.pop();}
-                    if ui.button("Later").clicked(){self.recoverable.clear();}
+                    if self.recoverable.len() > 1 && ui.button("Next older").clicked() {
+                        self.recoverable.pop();
+                    }
+                    if ui.button("Later").clicked() {
+                        self.recoverable.clear();
+                    }
                 });
             });
         } else if let Some(action) = self.confirm {
@@ -334,6 +341,8 @@ impl Studio {
                         self.run(Action::Save);
                         if !self.dirty {
                             self.run(action)
+                        } else {
+                            self.confirm = Some(action);
                         }
                     }
                 });
@@ -391,6 +400,10 @@ impl Studio {
                     ("Ctrl S / Ctrl Shift S", "Save / Save As"),
                     ("Ctrl O / N / E", "Open / New / Export PAT or SONG"),
                     ("Ctrl Z / Y", "Undo / Redo"),
+                    (
+                        "Ctrl Shift I / E",
+                        "Open MIDI as a new project / Export MIDI",
+                    ),
                     ("Z S X D C V G B H N J M", "Play the selected channel"),
                     (
                         "Browser",
@@ -597,7 +610,7 @@ impl Studio {
         if s.button(rect(152., 87., 34., 29.), "?", RAISED, DIM) {
             self.help = true
         }
-        let dy = ((bottom - 258.) / 12.).clamp(28., 45.);
+        let dy = ((bottom - 300.) / 12.).clamp(28., 45.);
         for (i, sound) in BANK.iter().copied().enumerate() {
             let y = NAV + 29. + dy * i as f32 + if i >= 6 { 37. } else { 0. };
             if i == 0 || i == 6 {
@@ -640,8 +653,19 @@ impl Studio {
                 )
             }
         }
-        if s.button(rect(16., bottom - 53., 172., 36.), "Import WAV", RAISED, FG) {
+        if s.button(rect(16., bottom - 94., 172., 36.), "Import WAV", RAISED, FG) {
             self.act(Action::Import)
+        }
+        if s.button(rect(16., bottom - 53., 82., 36.), "Open MIDI", RAISED, FG) {
+            self.act(Action::OpenMidi)
+        }
+        if s.button(
+            rect(102., bottom - 53., 86., 36.),
+            "Export MIDI",
+            RAISED,
+            FG,
+        ) {
+            self.act(Action::ExportMidi)
         }
         s.line(SIDEBAR, HEADER, SIDEBAR, bottom, EDGE, 1.);
     }

@@ -23,7 +23,9 @@ Automated acceptance test passes. A four-bar melody and separate drum pattern sp
 
 ## 0.3 · Recording and interchange
 
-- Add MIDI input, quantized recording, MIDI file import and export.
+- [x] Ship initial MIDI file exchange in 0.2.1. Open formats 0/1 into a fresh quantized project and export PAT or SONG as format 1. Tests cover swung ticks, running status, note lengths, empty bars and invalid input.
+- [ ] Add live MIDI device input and quantized recording, including note-off handling across loop boundaries.
+- [ ] Extend interchange beyond the initial fixed 4/4, single-tempo grid. Preserve controllers, sound assignments and sustained notes across pattern boundaries.
 - Add an audio device panel with buffer options, an underrun counter and input monitoring.
 - Add microphone and line-in recording, count-in, trimming, fades and overdubs.
 - Add a one-way importer for earlier Sway browser projects.
