@@ -78,6 +78,7 @@ struct Pipes {
     stopped: AtomicBool,
     failed: AtomicBool,
     late: AtomicUsize,
+    completed: AtomicUsize,
 }
 pub struct Monitor {
     shared: Arc<Pipes>,
@@ -89,6 +90,9 @@ impl Monitor {
     }
     pub fn late(&self) -> usize {
         self.shared.late.load(Relaxed)
+    }
+    pub fn completed(&self) -> usize {
+        self.shared.completed.load(Relaxed)
     }
 }
 impl Drop for Monitor {
@@ -118,6 +122,7 @@ impl Live {
             stopped: false.into(),
             failed: false.into(),
             late: 0.into(),
+            completed: 0.into(),
         });
         let worker = shared.clone();
         std::thread::spawn(move || {
@@ -133,7 +138,9 @@ impl Live {
                 }
                 match session.process(&input, next != (epoch, seq)) {
                     Ok(out) => {
-                        worker.output.push(epoch, seq, &out);
+                        if worker.output.push(epoch, seq, &out) {
+                            worker.completed.fetch_add(1, Relaxed);
+                        }
                     }
                     Err(_) => {
                         worker.failed.store(true, Release);

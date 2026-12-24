@@ -6,7 +6,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 71 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Ten separate host integration checks passed. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 73 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Ten separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -17,6 +17,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 - [x] Save a project with its WAV samples, reopen it and render stereo WAV.
 - [x] Cover timing, playback, WAV output and core editing with automated tests.
 - [ ] Test live latency, device changes and the native file dialogs on a physical Windows PC.
+
+The native Save As and Open dialogs passed a desktop project round trip on Windows. The test switched to a blank project in between and verified the original title, pattern, tempo and swing after reopening. Ctrl+O and Ctrl+Shift+S also opened the correct native pickers after the shortcut timing fix. A silent F10 route test opened two different Windows output endpoints and switched back, with an active CLAP effect. Both delivered 480 frames at 48 kHz. A failed switch preserved playback. Measure actual round-trip latency with a physical loopback before checking off this item.
 
 ## 0.2 · Make editing faster
 
@@ -62,6 +64,6 @@ One stereo CLAP or VST3 master processor runs in an isolated worker with bounded
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 71 debug and 71 release tests, Nextest, ten separate hosting tests in each profile and two release timing checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The local Windows GNU build passed formatting, strict Clippy, 73 debug and 73 release tests, Nextest, ten separate hosting tests in each profile and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.

@@ -827,3 +827,59 @@ fn reopened_master_is_disconnected_even_during_recovery_and_undo() {
         assert_eq!(a.project, p);
     }
 }
+
+#[test]
+fn shortcuts_keep_the_modifiers_present_at_key_down() {
+    use egui::Key;
+    let chord = |key| {
+        [true, false]
+            .into_iter()
+            .map(|pressed| Event::Key {
+                key,
+                pressed,
+                physical_key: None,
+                repeat: false,
+                modifiers: if pressed {
+                    Modifiers::COMMAND
+                } else {
+                    Modifiers::NONE
+                },
+            })
+            .collect()
+    };
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ctx = Context::default();
+        let mut a = Studio::new(Project::demo(), false);
+        a.dirty = true;
+        frame(&mut a, &ctx, chord(Key::O), size);
+        assert!(matches!(a.confirm, Some(Action::Load)));
+        a.confirm = None;
+        a.goto(View::Piano);
+        frame(&mut a, &ctx, chord(Key::A), size);
+        assert!(!a.roll.selected.is_empty());
+        let original = a.project.clone();
+        a.before();
+        a.project.tempo += 1;
+        frame(&mut a, &ctx, chord(Key::Z), size);
+        assert_eq!(a.project, original);
+        assert!(a.preview.is_none());
+    }
+}
+
+#[test]
+fn save_dialog_never_redirects_to_an_unconfirmed_sibling() {
+    let mut status = String::new();
+    for ext in ["music", "wav", "mid", "sound"] {
+        let path = PathBuf::from(format!("My file.2.{}", ext.to_uppercase()));
+        assert_eq!(
+            confirmed_destination(path.clone(), ext, &mut status),
+            Some(path)
+        );
+        for other in ["My file.txt", "My file", "My file.flp", "My file.music.bak"] {
+            status.clear();
+            assert!(confirmed_destination(other.into(), ext, &mut status).is_none());
+            assert!(status.contains(ext));
+        }
+    }
+    assert!(confirmed_destination("test.MIDI".into(), "mid", &mut status).is_some());
+}

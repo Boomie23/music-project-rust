@@ -96,7 +96,20 @@ impl Studio {
         .into();
         self.master.selection = None;
         std::thread::spawn(move || {
-            let session = std::env::current_exe()
+            #[cfg(not(test))]
+            let program = std::env::current_exe();
+            // A Rust test runner does not implement the application's host CLI.
+            #[cfg(test)]
+            let program = std::io::Result::Ok(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join(if cfg!(debug_assertions) {
+                        "target/debug"
+                    } else {
+                        "target/release"
+                    })
+                    .join("music-project.exe"),
+            );
+            let session = program
                 .map_err(err)
                 .and_then(|exe| {
                     let mut session = Session::spawn(&exe, &path, rate, config)?;
@@ -221,17 +234,29 @@ impl Studio {
                 Some(_) if fx.bypass || fx.wet == 0 => "Bypassed".into(),
                 Some(b) => match &b.monitor {
                     None => "Offline render only".into(),
-                    Some(m) => format!(
-                        "{} + {} frames    /    {} late blocks",
-                        b.latency,
-                        m.latency - b.latency as usize,
-                        m.late()
-                    ),
+                    Some(m) => {
+                        let rate = self.device.as_ref().map_or(engine::RATE, |d| d.rate);
+                        format!(
+                            "{} frames ({:.1} ms)    /    {} late",
+                            m.latency,
+                            m.latency as f64 * 1000. / rate as f64,
+                            m.late()
+                        )
+                    }
                 },
                 None => "Disconnected • choose the matching file to reconnect".into(),
             };
             let retry = binding.map(|b| b.path.clone());
-            ui.label(format!("{}    /    {label}", ui::abbreviate(&fx.name, 24)));
+            let info = ui.label(format!("{}    /    {label}", ui::abbreviate(&fx.name, 24)));
+            if let Some((b, m)) = binding.and_then(|b| b.monitor.as_ref().map(|m| (b, m))) {
+                info.on_hover_text(format!(
+                    "{} reported frames + {} buffered frames\n{} processed blocks\n{}",
+                    b.latency,
+                    m.latency - b.latency as usize,
+                    m.completed(),
+                    b.path.display()
+                ));
+            }
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal(|ui| {
                     let mut wet = self.master.mix.unwrap_or(fx.wet);
@@ -307,4 +332,97 @@ impl Studio {
             self.master.selection = Some(path);
         }
     }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Silent Windows output switching with scripts/test-host.ps1 -Release fixtures"]
+fn windows_host_switches_outputs_and_preserves_a_working_device() {
+    use device::{Endpoint, Settings};
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::{Duration, Instant};
+
+    let mut project = Project::demo();
+    project.master = 0;
+    let mut a = Studio::new(project, false);
+    a.apply_audio();
+    let default = a
+        .device
+        .as_ref()
+        .expect("Default output unavailable")
+        .output
+        .clone();
+    let choices = device::enumerate(false).unwrap();
+    let alternate = choices
+        .iter()
+        .find(|e| matches!(e,Endpoint::Named(name,_) if *name!=default));
+    let distinct = alternate.is_some();
+    let alternate = alternate
+        .or_else(|| choices.get(1))
+        .expect("No named output")
+        .clone();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/probe.clap");
+    a.connect_master(path, false);
+    let mut previous = None;
+    for (index, output) in [Endpoint::Default, alternate, Endpoint::Default]
+        .into_iter()
+        .enumerate()
+    {
+        if index > 0 {
+            a.audio.draft = Settings {
+                output,
+                ..Default::default()
+            };
+            a.apply_audio();
+            assert!(a.audio.error.is_empty(), "{}", a.audio.error);
+            assert!(!a.transport.running);
+        }
+        let start = Instant::now();
+        loop {
+            a.poll_master();
+            if !a.master.busy() {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "Host reconnect timed out"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let binding = a
+            .master
+            .binding
+            .as_ref()
+            .unwrap_or_else(|| panic!("{}", a.master.notice));
+        let monitor = binding.monitor.as_ref().expect("Expected live bridge");
+        let d = a.device.as_ref().unwrap();
+        assert_ne!(previous, Some(d.instance));
+        assert_eq!(binding.device, Some(d.instance));
+        assert!(d.io.stream.is_none());
+        assert_eq!(binding.latency, 2);
+        previous = Some(d.instance);
+        a.transport.mode = engine::Mode::Song;
+        a.transport.running = true;
+        a.transport.generation += 1;
+        d.update(Some(&a.project), a.transport, None);
+        std::thread::sleep(Duration::from_millis(1350));
+        let (step, levels, error) = d.update(None, a.transport, None);
+        assert!(step > 0 && levels[MAX_TRACKS] == 0. && error.is_none());
+        assert!(!monitor.failed() && monitor.completed() > 20);
+        println!("Route {index}, distinct alternate {distinct}, {}Hz, {} frames, {} rendered blocks, {} late, {} estimated underruns",
+            d.rate,d.io.stats.frames.load(Relaxed),monitor.completed(),monitor.late(),d.io.stats.underruns.load(Relaxed));
+        let working = a.audio.active.clone();
+        a.audio.draft.output =
+            Endpoint::Named("Music Project absent test endpoint".into(), usize::MAX);
+        a.apply_audio();
+        assert!(!a.audio.error.is_empty());
+        assert!(a.audio.active == working && a.transport.running);
+        assert_eq!(a.device.as_ref().map(|d| d.instance), previous);
+        assert!(a.master.exporter(&a.project).is_some());
+    }
+    assert_eq!(
+        a.undo.len(),
+        1,
+        "Switching hardware must not edit the project"
+    );
 }

@@ -344,7 +344,7 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
             .add_enabled(!busy, egui::Button::new("Save preset"))
             .clicked()
         {
-            if let Some(path) = choose_file("Sound", "sound", true) {
+            if let Some(path) = choose_save("Sound", "sound", &mut editor.message) {
                 editor.message = match track.save_preset(&path) {
                     Ok(()) => "Saved a portable sound preset.".into(),
                     Err(e) => e,

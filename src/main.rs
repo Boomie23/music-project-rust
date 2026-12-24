@@ -425,7 +425,7 @@ impl Studio {
                     None
                 };
                 if let Some(path) =
-                    target.or_else(|| choose_file(&self.project.title, "music", true))
+                    target.or_else(|| choose_save(&self.project.title, "music", &mut self.status))
                 {
                     if self
                         .recovery
@@ -514,9 +514,11 @@ impl Studio {
                     Mode::Song => "Song".into(),
                     Mode::Pattern(i) => format!("Pattern {}", i + 1),
                 };
-                if let Some(path) =
-                    choose_file(&format!("{} - {tag}", self.project.title), ext, true)
-                {
+                if let Some(path) = choose_save(
+                    &format!("{} - {tag}", self.project.title),
+                    ext,
+                    &mut self.status,
+                ) {
                     let p = self.project.clone();
                     let binding = self.master.exporter(&p);
                     let (tx, rx) = mpsc::channel();
@@ -670,54 +672,57 @@ impl Studio {
         if self.help {
             return;
         }
-        if (key(F8) || cmd && key(F)) && self.drag.is_none() {
-            if cmd && key(F8) {
-                self.live.scan();
-            } else {
-                self.picker = Some(ui::Picker::default());
+        // The user can release Ctrl or Shift between the key press and
+        // the next repaint. Use that press's own modifier snapshot.
+        let shortcut = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    repeat,
+                    ..
+                } if modifiers.command => Some((*key, *modifiers, *repeat)),
+                _ => None,
+            })
+        });
+        if let Some((key, m, repeat)) = shortcut {
+            if repeat {
+                return;
+            }
+            match key {
+                F8 if self.drag.is_none() => self.live.scan(),
+                F if self.drag.is_none() => self.picker = Some(ui::Picker::default()),
+                Z => self.travel(m.shift),
+                Y => self.travel(true),
+                N => self.act(Action::New),
+                S => self.act(if m.shift {
+                    Action::SaveAs
+                } else {
+                    Action::Save
+                }),
+                O => self.act(Action::Load),
+                E => self.act(if m.alt {
+                    Action::Stems
+                } else if m.shift {
+                    Action::ExportMidi
+                } else {
+                    Action::Export
+                }),
+                I => self.act(if m.shift {
+                    Action::OpenMidi
+                } else {
+                    Action::Import
+                }),
+                _ => {}
             }
             return;
         }
         if cmd {
-            if key(Z) {
-                self.travel(ctx.input(|i| i.modifiers.shift))
-            } else if key(Y) {
-                self.travel(true)
-            }
-            for (k, a) in [
-                (N, Action::New),
-                (
-                    S,
-                    if ctx.input(|i| i.modifiers.shift) {
-                        Action::SaveAs
-                    } else {
-                        Action::Save
-                    },
-                ),
-                (O, Action::Load),
-                (
-                    E,
-                    if ctx.input(|i| i.modifiers.alt) {
-                        Action::Stems
-                    } else if ctx.input(|i| i.modifiers.shift) {
-                        Action::ExportMidi
-                    } else {
-                        Action::Export
-                    },
-                ),
-                (
-                    I,
-                    if ctx.input(|i| i.modifiers.shift) {
-                        Action::OpenMidi
-                    } else {
-                        Action::Import
-                    },
-                ),
-            ] {
-                if key(k) {
-                    self.act(a)
-                }
-            }
+            return;
+        }
+        if key(F8) && self.drag.is_none() {
+            self.picker = Some(ui::Picker::default());
             return;
         }
         if key(F11) && self.drag.is_none() {
@@ -750,7 +755,7 @@ impl Studio {
             })
         }) && self.drag.is_none()
         {
-            if ctx.input(|i| i.modifiers.shift) {
+            if press_modifiers(ctx, R).is_some_and(|m| m.shift) {
                 self.show_recorder();
             } else {
                 self.record();
@@ -945,6 +950,39 @@ fn choose_folder(_title: &str) -> Option<PathBuf> {
         .success()
         .then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
 }
+fn press_modifiers(ctx: &egui::Context, want: egui::Key) -> Option<egui::Modifiers> {
+    ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if *key == want => Some(*modifiers),
+            _ => None,
+        })
+    })
+}
+
+fn choose_save(name: &str, ext: &str, status: &mut String) -> Option<PathBuf> {
+    let path = choose_file(name, ext, true)?;
+    confirmed_destination(path, ext, status)
+}
+
+// Changing a path after the native overwrite check could replace a
+// different file without confirmation. The Windows filter supplies the
+// default extension when the user types only the base name.
+fn confirmed_destination(path: PathBuf, ext: &str, status: &mut String) -> Option<PathBuf> {
+    if path.extension().is_some_and(|s| {
+        s.eq_ignore_ascii_case(ext) || ext == "mid" && s.eq_ignore_ascii_case("midi")
+    }) {
+        Some(path)
+    } else {
+        *status = format!("Nothing saved. Choose a filename ending in .{ext}.");
+        None
+    }
+}
+
 #[cfg(windows)]
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     let dialog = match ext {
@@ -958,10 +996,7 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
         _ => rfd::FileDialog::new().add_filter("Wave audio", &["wav"]),
     };
     if save {
-        dialog
-            .set_file_name(format!("{name}.{ext}"))
-            .save_file()
-            .map(|p| p.with_extension(ext))
+        dialog.set_file_name(format!("{name}.{ext}")).save_file()
     } else {
         dialog.pick_file()
     }

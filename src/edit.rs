@@ -199,15 +199,15 @@ impl Studio {
         if self.drag.is_some() {
             return false;
         }
-        let m = ctx.input(|i| i.modifiers);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        let command = |k| press_modifiers(ctx, k).is_some_and(|m| m.command);
         let event =
             |match_event: fn(&Event) -> bool| ctx.input(|i| i.events.iter().any(match_event));
-        if m.command && key(A) {
+        if command(A) {
             self.select_notes((0, 12), (127, 107));
-        } else if event(|e| matches!(e, Event::Copy)) || m.command && key(C) {
+        } else if event(|e| matches!(e, Event::Copy)) || command(C) {
             self.copy_notes(ctx);
-        } else if event(|e| matches!(e, Event::Cut)) || m.command && key(X) {
+        } else if event(|e| matches!(e, Event::Cut)) || command(X) {
             self.copy_notes(ctx);
             self.delete_notes();
         } else if event(|e| matches!(e, Event::Paste(_))) {
@@ -236,9 +236,9 @@ impl Studio {
             } else {
                 self.status = "Clipboard does not contain valid Music Project notes.".into();
             }
-        } else if m.command && key(V) {
+        } else if command(V) {
             self.insert_notes(false);
-        } else if m.command && key(B) {
+        } else if command(B) {
             self.insert_notes(true);
         } else if key(Delete) || key(Backspace) {
             self.delete_notes();
@@ -246,8 +246,10 @@ impl Studio {
             self.roll.selected.clear();
         } else if key(ArrowUp) || key(ArrowDown) || key(ArrowRight) || key(ArrowLeft) {
             let dx = (key(ArrowRight) as i16 - key(ArrowLeft) as i16) * self.roll.snap as i16;
-            let dy = (key(ArrowUp) as i16 - key(ArrowDown) as i16)
-                * if m.command || m.shift { 12 } else { 1 };
+            let octave = [ArrowUp, ArrowDown]
+                .into_iter()
+                .any(|k| press_modifiers(ctx, k).is_some_and(|m| m.command || m.shift));
+            let dy = (key(ArrowUp) as i16 - key(ArrowDown) as i16) * if octave { 12 } else { 1 };
             self.roll.originals = self.selected_notes();
             if self.move_notes(dx, dy, false, false) {
                 let (_, n) = self.roll.originals[0];
