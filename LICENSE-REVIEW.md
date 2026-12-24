@@ -1,0 +1,33 @@
+# Windows dependency and plug-in review
+
+Reviewed on December 24, 2026 for the private Rust development build. This inventory supports engineering decisions. Public distribution still requires a review of the final package and its notices.
+
+## What this build includes
+
+The Windows target uses the following direct dependencies from Cargo.lock. The expressions come from the installed package manifests.
+
+| Dependency | Version | Declared license |
+| --- | --- | --- |
+| cpal | 0.15.3 | Apache-2.0 |
+| eframe | 0.31.1 | MIT OR Apache-2.0 |
+| hound | 3.5.1 | Apache-2.0 |
+| midir | 0.10.4 | MIT |
+| rfd | 0.15.4 | MIT |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
+
+Run `powershell -NoProfile -File .\scripts\review-licenses.ps1` from the repository after restoring Cargo dependencies. This offline script filters the resolved graph for Windows GNU and writes `target/windows-license-review.csv`. The output includes build dependencies and candidate notice files. It does not determine which objects ship in the executable.
+
+This run found declarations for all 188 resolved dependencies. The filename search found no matching notice files for 22 packages. Check their exact upstream releases before packaging. The CSV lists the exceptions. Check multiple-license expressions individually, particularly dpi, unicode-ident and epaint_default_fonts. The font crate includes separate texts for the emoji icon font, Hack, Noto Emoji and Ubuntu. Preserve the relevant copyright, permission and font notices when preparing a package. Review compiler runtime files separately.
+
+## Reference and scanner decisions
+
+- [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE/blob/main/LICENSE) publishes the GNU Affero General Public License version 3. Its documented behavior guides this original Rust implementation. No LYNX source, factory media, bundled plug-in or JUCE component was incorporated. Review the applicable licenses before reusing any upstream implementation or asset.
+- The [CLAP interface repository](https://github.com/free-audio/clap/blob/main/LICENSE) and [current VST3 SDK](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt) publish MIT licenses. Retain the relevant copyright and permission notices if incorporating those materials. [Steinberg's licensing page](https://steinbergmedia.github.io/vst3_dev_portal/pages/VST+3+Licensing/Index.html) separately describes trademark use and exceptions for VSTGUI and mda. Check the exact SDK version and included files before adding a host.
+- The current scanner uses Rust file reads only. It follows the documented [Windows VST3 bundle layout](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical%2BDocumentation/Locations%2BFormat/Plugin%2BFormat.html) and [PE export structure](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format). There is no new SDK, bridge or external binary dependency. Test fixtures contain header data only.
+- Each third-party plug-in has its own license. A plug-in's availability for free download does not establish redistribution terms. Keep all test modules outside the repository and release package.
+- The structural importer uses public file-layout descriptions for [FLP events](https://fileformats.org/audio/music-project/flp/fl24/events/), [notes](https://fileformats.org/audio/music-project/flp/fl24/notes/) and [Playlist items](https://fileformats.org/audio/music-project/flp/fl24/playlist-items/). The tests construct their own data. No third-party project, recording, plug-in state or library content is included.
+
+## Still open before distribution
+
+Check every distributed file against the final dependency graph, choose applicable license alternatives, gather missing notices, review attribution and trademarks, and confirm the project owner's distribution terms. The repository remains private.

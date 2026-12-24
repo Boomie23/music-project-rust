@@ -50,6 +50,8 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 
 ## Plug-in discovery
 
+The [dependency and plug-in review](LICENSE-REVIEW.md) records licensing decisions and how to regenerate the Windows inventory.
+
 Press **F11** to scan the standard Windows folders or pick a custom folder. Search results by path or format. Results last until the next successful scan or application exit. The separate scanner reads Windows x64 DLL headers and checks for a named CLAP or VST3 entry point. It also recognizes VST3 bundle folders. The scanner never loads libraries. A candidate still needs testing in a host before it can be used. This build cannot run external plug-ins.
 
 The scan skips linked paths and stops at 16 directory levels, 50,000 directory entries, 4,096 candidates or 30 seconds. A timeout or cancelled scan leaves the previous list in place. The command-line form `music-project.exe --scan-plugins "folder"` emits JSON on redirected standard output.

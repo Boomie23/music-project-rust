@@ -4,7 +4,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 ## Progress checkpoint · December 24, 2026
 
-21 of 24 local implementation items across 0.1–0.5 are complete (88% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
+22 of 24 local implementation items across 0.1–0.5 are complete (92% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 3 of 4 (75%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
 Windows GNU verification covers 66 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
@@ -55,7 +55,7 @@ The silent Windows test ran the demo with processing enabled and master at zero 
 - [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
 - Test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
 - [x] Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created fixtures. The review shows unsupported plug-ins and omitted material before importing muted placeholders. Test real user-authored files before claiming broad compatibility.
-- Review licensing before integrating third-party code or redistributing any plug-in.
+- [x] Review licensing before integrating third-party code or redistributing any plug-in. See the [engineering review](LICENSE-REVIEW.md) and offline inventory script. No SDK or plug-in is bundled. Final notices and package review remain open.
 
 ## Release gate
 
