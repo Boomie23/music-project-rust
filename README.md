@@ -31,7 +31,7 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
-| F8 / Ctrl+F | Search instruments, drums and project samples. Click or use arrows to audition, Enter to add, Shift+Enter to replace, Esc to cancel |
+| F8 / Ctrl+F | Search instruments, drums, project samples and effects. Click or use arrows to audition, Enter to add or open FX, Shift+Enter to replace, Esc to cancel |
 | Ctrl+F8 | Choose, refresh or disconnect a MIDI input |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
 | F10 | Choose audio devices, request an output buffer and adjust input monitoring |
@@ -39,11 +39,21 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | R | Start or finish a pattern take |
 | F1 | Help and reload demo |
 
+## Mixer inserts and automation
+
+Press **F9** and click **FX** above a channel, or search for an effect with **F8**. Playback previews changes while the panel is open. **Apply changes** keeps the whole edit as one undo step. **Esc** cancels. Resetting the insert leaves automation in place.
+
+The three-band EQ feeds a compressor with adjustable attack, release, threshold and wet mix. Set the ratio above 1:1 to enable compression. Choose **Sidechain from** to let another channel drive the detector. It listens after EQ and before that channel's compressor and fader. Set a source's fader to zero for silent triggering. Muting it also silences its detector signal.
+
+Each track has post-fader sends to shared stereo Echo, Room and Hall buses. Room and Hall have fixed reverb times. The insert order is fixed.
+
+Right-click a channel fader or the Volume or Pan knob to edit its SONG automation. Choose a bar, click or drag to set points on the sixteenth grid, and right-click to erase. The curve starts at the knob value unless you set a point at the beginning. It interpolates between points and holds the last value. The audio engine ramps stereo gains between step boundaries. Moving clips leaves automation in place. PAT uses the manual controls. Save a .music project to retain automation and inserts.
+
 ## Export stems
 
 Click **Stems** in the top bar and choose a parent folder. A background render creates a new set for the selected pattern or full arrangement. Repeated exports use numbered folders. Use **Cancel** to stop and remove the unfinished files.
 
-Each audible channel with notes gets its own stereo 48 kHz, 32-bit floating-point WAV after level, pan and filtering. **FX Echo.wav** holds the shared delay return. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
+Each audible channel with notes gets its own stereo 48 kHz, 32-bit floating-point WAV after insert processing, level and pan. **FX Echo.wav** holds the shared delay return. **FX Room.wav** and **FX Hall.wav** appear when their sends are used. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
 
 ## Audio devices
 

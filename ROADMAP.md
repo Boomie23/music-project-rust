@@ -4,9 +4,9 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 ## Progress checkpoint · December 24, 2026
 
-16 of 24 local implementation items across 0.1–0.5 are complete (67%). Recording and interchange is at 6 of 6 (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
+17 of 24 local implementation items across 0.1–0.5 are complete (71%). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 1 of 3 (33%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 50 automated tests including MIDI maps, linked sustains and F8 Quick Add. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 54 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -44,7 +44,7 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 ## 0.4 · Mixing and sound design
 
-- Add sends, extra buses, EQ, compressor, reverb, sidechain and automation lanes.
+- [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. Insert order and reverb times are fixed.
 - Add envelopes, per-note slides, time stretching, stereo sampling and sound presets.
 - Measure render parity, CPU budget and dropouts at multiple buffer sizes.
 

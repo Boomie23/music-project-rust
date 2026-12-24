@@ -86,6 +86,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    fx: Option<ui::FxEditor>,
     picker: Option<ui::Picker>,
     recorder: takes::Recorder,
     audio: ui::AudioPanel,
@@ -148,6 +149,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            fx: None,
             picker: None,
             recorder: takes::Recorder::default(),
             audio,
@@ -580,6 +582,14 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.fx.is_some() {
+            if key(Escape) {
+                self.close_fx(false);
+            } else if key(Space) && !ctx.wants_keyboard_input() {
+                self.play();
+            }
+            return;
+        }
         if self.picker.is_some() {
             if key(Escape) || key(F8) {
                 self.picker = None;
@@ -755,6 +765,7 @@ impl Studio {
             self.live.dialog = false;
             self.audio.open = false;
             self.picker = None;
+            self.close_fx(false);
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.recorder.open {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -778,6 +789,7 @@ impl Studio {
             && !self.recorder.open
             && !self.audio.open
             && self.picker.is_none()
+            && self.fx.is_none()
             && !self.live.dialog
             && !self.live.recording()
             && self.rename.is_none()
@@ -827,8 +839,13 @@ impl Studio {
         if let Some(device) = &self.device {
             self.transport.track = self.track;
             let (position, levels, error) = device.update(
-                self.revision
-                    .then_some(self.recorder.preview.as_ref().unwrap_or(&self.project)),
+                self.revision.then_some(
+                    self.fx
+                        .as_ref()
+                        .map(|fx| &fx.draft)
+                        .or(self.recorder.preview.as_ref())
+                        .unwrap_or(&self.project),
+                ),
                 self.transport,
                 self.preview.take(),
             );

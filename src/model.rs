@@ -130,8 +130,95 @@ impl Sample {
         Ok(())
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Insert {
+    pub eq: [i8; 3],
+    pub threshold: i8,
+    pub ratio: u8,
+    pub attack: u8,
+    pub release: u16,
+    pub sidechain: Option<usize>,
+    pub wet: u8,
+    pub sends: [u8; 2],
+}
+impl Default for Insert {
+    fn default() -> Self {
+        Self {
+            eq: [0; 3],
+            threshold: -18,
+            ratio: 1,
+            attack: 8,
+            release: 160,
+            sidechain: None,
+            wet: 100,
+            sends: [0; 2],
+        }
+    }
+}
+impl Insert {
+    fn valid(&self, index: usize, count: usize) -> bool {
+        self.eq.iter().all(|v| (-12..=12).contains(v))
+            && (-60..=0).contains(&self.threshold)
+            && (1..=20).contains(&self.ratio)
+            && (1..=100).contains(&self.attack)
+            && (10..=1000).contains(&self.release)
+            && self.sidechain.is_none_or(|i| i < count && i != index)
+            && self.wet <= 100
+            && self.sends.iter().all(|v| *v <= 100)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub step: usize,
+    pub value: i16,
+}
+
+/// Absolute SONG positions. Interpolate from the fader at zero unless
+/// the first point supplies an explicit starting value.
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lane(pub Vec<Point>);
+impl Lane {
+    fn valid(&self, min: i16) -> bool {
+        self.0.len() <= SONG_STEPS
+            && self.0.windows(2).all(|p| p[0].step < p[1].step)
+            && self
+                .0
+                .iter()
+                .all(|p| p.step < SONG_STEPS && (min..=100).contains(&p.value))
+    }
+    pub fn edit(&mut self, step: usize, value: Option<i16>) {
+        match (self.0.binary_search_by_key(&step, |p| p.step), value) {
+            (Ok(i), Some(v)) => self.0[i].value = v,
+            (Ok(i), None) => {
+                self.0.remove(i);
+            }
+            (Err(i), Some(value)) => self.0.insert(i, Point { step, value }),
+            _ => {}
+        }
+    }
+    pub fn at(&self, step: usize, initial: i16) -> f32 {
+        let n = self.0.partition_point(|p| p.step <= step);
+        let a = self.0[..n].last().copied().unwrap_or(Point {
+            step: 0,
+            value: initial,
+        });
+        let Some(b) = self.0.get(n) else {
+            return a.value as f32;
+        };
+        a.value as f32
+            + (b.value - a.value) as f32 * (step - a.step) as f32 / (b.step - a.step) as f32
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default)]
+    pub insert: Insert,
+    #[serde(default)]
+    pub level_lane: Lane,
+    #[serde(default)]
+    pub pan_lane: Lane,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_program: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -155,6 +242,9 @@ pub struct Track {
 impl Track {
     pub fn new(sound: Sound) -> Self {
         Self {
+            insert: Insert::default(),
+            level_lane: Lane::default(),
+            pan_lane: Lane::default(),
             midi_program: None,
             controls: vec![],
             name: sound.name().into(),
@@ -496,6 +586,13 @@ impl Project {
             return;
         }
         self.tracks.remove(index);
+        for track in &mut self.tracks {
+            track.insert.sidechain = match track.insert.sidechain {
+                Some(i) if i == index => None,
+                Some(i) if i > index => Some(i - 1),
+                source => source,
+            };
+        }
         for a in &mut self.patterns {
             a.notes.retain(|n| n.track != index);
             for n in &mut a.notes {
@@ -534,7 +631,13 @@ impl Project {
             return Err("Invalid tempo or meter map".into());
         }
         let mut controls = 0;
-        for t in &self.tracks {
+        for (index, t) in self.tracks.iter().enumerate() {
+            if !t.insert.valid(index, self.tracks.len())
+                || !t.level_lane.valid(0)
+                || !t.pan_lane.valid(-100)
+            {
+                return Err("Invalid mixer insert or automation lane".into());
+            }
             controls += t.controls.len();
             if controls > MAX_CONTROLS
                 || t.midi_program.is_some_and(|program| program > 127)

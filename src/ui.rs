@@ -1,4 +1,7 @@
 mod audio;
+mod fx;
+pub(super) use fx::FxEditor;
+use fx::Page;
 mod piano;
 mod picker;
 pub(super) use picker::Picker;
@@ -243,6 +246,7 @@ impl Studio {
                         || self.live.dialog
                         || self.audio.open
                         || self.picker.is_some()
+                        || self.fx.is_some()
                         || self.recorder.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
@@ -448,6 +452,8 @@ impl Studio {
             });
         } else if self.recorder.open {
             pop("Audio take").show(ctx, |ui| self.take_panel(ui));
+        } else if self.fx.is_some() {
+            pop("Mixer insert").show(ctx, |ui| self.fx_panel(ui));
         } else if self.picker.is_some() {
             self.quick_add(ctx);
         } else if self.audio.open {
@@ -1308,6 +1314,9 @@ impl Studio {
             let v = self.get_value(i);
             let (lo, hi, def) = limits(i);
             if s.over(r) {
+                if s.right && i < 2 {
+                    self.open_fx(index, if i == 0 { Page::Level } else { Page::Pan });
+                }
                 s.p.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
                 if s.pressed {
                     self.begin_dial(i, s.mouse.y)
@@ -1340,7 +1349,7 @@ impl Studio {
         s.text(
             LEFT + 142.,
             NAV + 24.,
-            "Drag faders to mix    /    Click a channel to edit its sound",
+            "Click FX to edit    /    Right-click a fader to automate",
             14.,
             DIM,
         );
@@ -1377,16 +1386,19 @@ impl Studio {
                 5.,
             );
             s.fill(rect(x + 3., y, cw - 6., 3.), c, 2.);
-            s.mono(
-                rect(x, y + 5., cw, 22.),
-                &if master {
-                    "MAIN".into()
-                } else {
-                    format!("FX {:02}", i + 1)
-                },
-                12.,
-                DIM,
-            );
+            let slot = rect(x + 7., y + 6., cw - 14., 22.);
+            if master {
+                s.mono(slot, "MAIN", 12., DIM);
+            } else {
+                let t = &self.project.tracks[i];
+                let active = t.insert != Insert::default()
+                    || !t.level_lane.0.is_empty()
+                    || !t.pan_lane.0.is_empty()
+                    || t.echo > 0;
+                if s.small(slot, &format!("FX {:02}", i + 1), active) {
+                    self.open_fx(i, Page::Effects);
+                }
+            }
             let name = if master {
                 "Master".to_string()
             } else {
@@ -1434,7 +1446,9 @@ impl Studio {
             );
             s.fill(rect(bar.center().x - 12., l - 6., 24., 12.), c, 2.);
             s.line(bar.left() - 6., l, bar.left() + 12., l, DARK, 1.);
-            if s.over(fader) && s.pressed {
+            if !master && s.over(fader) && s.right {
+                self.open_fx(i, Page::Level);
+            } else if s.over(fader) && s.pressed {
                 self.before();
                 self.drag = Some(Drag::Level(i));
                 if !master {

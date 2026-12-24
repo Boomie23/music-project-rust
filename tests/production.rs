@@ -518,7 +518,7 @@ fn invalid_takes_leave_the_project_unchanged() {
 }
 
 #[test]
-fn stems_align_and_reconstruct_mix_with_shared_echo_and_channel_chokes() {
+fn stems_align_and_reconstruct_mix_with_shared_returns_automation_and_chokes() {
     use std::fs;
     let parent = temp("stem-set");
     fs::create_dir(&parent).unwrap();
@@ -531,6 +531,11 @@ fn stems_align_and_reconstruct_mix_with_shared_echo_and_channel_chokes() {
     p.tracks[1].choke = 1;
     p.tracks[1].pan = 50;
     p.tracks[1].echo = 60;
+    p.tracks[1].insert.sends = [65, 90];
+    p.tracks[0].insert.eq = [5, -3, 2];
+    p.tracks[0].insert.ratio = 4;
+    p.tracks[1].pan_lane.edit(20, Some(-20));
+    p.tracks[0].level_lane.edit(17, Some(92));
     p.tracks[2].mute = true;
     p.patterns[0].notes = vec![
         Note::new(0, 0, 36, 1),
@@ -548,8 +553,14 @@ fn stems_align_and_reconstruct_mix_with_shared_echo_and_channel_chokes() {
     assert_eq!(percents.first(), Some(&0));
     assert_eq!(percents.last(), Some(&100));
     assert!(percents.is_sorted());
-    let names = ["01 A_B.wav", "02 A_B.wav", "FX Echo.wav"];
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+    let names = [
+        "01 A_B.wav",
+        "02 A_B.wav",
+        "FX Echo.wav",
+        "FX Room.wav",
+        "FX Hall.wav",
+    ];
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 6);
     let n = boundary(32, RATE, &p) as usize;
     let mut sum = vec![0f32; n * 2];
     for name in names {
@@ -739,4 +750,99 @@ fn song_controllers_hold_release_pan_and_mute_a_note() {
         }
     }
     assert!(audible);
+}
+
+#[test]
+fn mixer_saves_reindexes_and_validates_sidechains_and_curves() {
+    let mut p = Project::empty();
+    p.tracks[4].insert = Insert {
+        eq: [-12, 7, 10],
+        ratio: 4,
+        sidechain: Some(2),
+        sends: [33, 75],
+        ..Default::default()
+    };
+    let lane = &mut p.tracks[4].pan_lane;
+    lane.edit(10, Some(-30));
+    lane.edit(0, Some(60));
+    lane.edit(10, Some(-60));
+    assert_eq!(lane.at(5, 0), 0.);
+    assert_eq!(lane.at(11, 0), -60.);
+    let file = temp("insert.music");
+    p.save(&file).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    p.remove_track(1);
+    assert_eq!(p.tracks[3].insert.sidechain, Some(1));
+    p.remove_track(1);
+    assert_eq!(p.tracks[2].insert.sidechain, None);
+    p.validate().unwrap();
+    for invalid in [2, usize::MAX] {
+        p.tracks[2].insert.sidechain = Some(invalid);
+        assert!(p.save(&file).is_err());
+    }
+    p.tracks[2].insert.sidechain = None;
+    p.tracks[2].insert.release = 0;
+    assert!(p.validate().is_err());
+    p.tracks[2].insert.release = 10;
+    p.tracks[2].level_lane.edit(SONG_STEPS, Some(77));
+    assert!(p.validate().is_err());
+    p.tracks[2].level_lane.edit(SONG_STEPS, None);
+    p.tracks[2].level_lane.edit(2, Some(-1));
+    assert!(p.validate().is_err());
+    p.tracks[2].level_lane.edit(2, Some(30));
+    p.tracks[2].pan_lane.0.reverse();
+    assert!(p.validate().is_err());
+    assert_eq!(Project::load(&file).unwrap().tracks.len(), 8);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn sidechain_works_pre_fader_in_either_direction_and_respects_bypass() {
+    fn energy(p: &Project) -> f32 {
+        let mut engine = Engine::new(RATE, p);
+        (0..4096)
+            .map(|_| engine.frame(p, Mode::Pattern(0), true)[0].powi(2))
+            .sum()
+    }
+    let mut p = Project::empty();
+    p.tracks[0].level = 0;
+    p.patterns[0].notes = vec![Note::new(0, 0, 36, 1), Note::new(6, 0, 60, 8)];
+    let clean = energy(&p);
+    assert!(clean > 0.1);
+    p.tracks[6].insert = Insert {
+        ratio: 10,
+        threshold: -38,
+        attack: 1,
+        sidechain: Some(0),
+        ..Default::default()
+    };
+    let ducked = energy(&p);
+    assert!(ducked < clean * 0.3);
+    p.tracks.swap(0, 6);
+    p.patterns[0].notes[0].track = 6;
+    p.patterns[0].notes[1].track = 0;
+    p.tracks[0].insert.sidechain = Some(6);
+    assert_eq!(energy(&p), ducked);
+    p.tracks[0].insert.wet = 0;
+    assert_eq!(energy(&p), clean);
+    p.tracks[0].insert.wet = 100;
+    p.tracks[6].mute = true;
+    assert_eq!(energy(&p), clean);
+}
+
+#[test]
+fn song_automation_survives_seek_and_reset_without_leaking_into_pattern_playback() {
+    let mut p = Project::empty();
+    p.patterns[0].notes.push(Note::new(0, 4, 36, 1));
+    p.arrangement[0][0] = Some(0);
+    p.tracks[0].level_lane.edit(2, Some(0));
+    p.tracks[0].level_lane.edit(8, Some(0));
+    p.tracks[0].insert.sends = [100, 100];
+    let mut engine = Engine::new(RATE, &p);
+    engine.reset(&p, 4);
+    assert!((0..4000).all(|_| engine.frame(&p, Mode::Song, true) == [0.; 2]));
+    engine.reset(&p, 4);
+    assert!((0..4000).any(|_| engine.frame(&p, Mode::Pattern(0), true)[0].abs() > 0.01));
+    engine.reset(&p, 0);
+    assert!((0..4096).all(|_| engine.frame(&p, Mode::Song, true) == [0.; 2]));
 }

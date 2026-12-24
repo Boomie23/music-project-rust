@@ -127,8 +127,17 @@ pub fn export_stems(
         stems.push((i, bundle.writer(&name, true)?));
     }
     stems.push((MAX_TRACKS, bundle.writer("FX Echo.wav", true)?));
+    for (i, name) in ["FX Room.wav", "FX Hall.wav"].iter().enumerate() {
+        if p.tracks
+            .iter()
+            .enumerate()
+            .any(|(j, t)| used[j] && p.audible(j) && t.insert.sends[i] > 0)
+        {
+            stems.push((MAX_TRACKS + 1 + i, bundle.writer(name, true)?));
+        }
+    }
     let mut engine = Engine::new(RATE, p);
-    let mut taps = [[0.; 2]; MAX_TRACKS + 1];
+    let mut taps = [[0.; 2]; MAX_TRACKS + 3];
     for frame in 0..frames {
         if frame.is_multiple_of(4096) && !progress((frame * 100 / frames) as u8) {
             return Err("Stem export cancelled.".into());

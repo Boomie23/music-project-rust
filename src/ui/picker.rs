@@ -10,11 +10,13 @@ pub(crate) struct Picker {
 enum Entry {
     Bank(usize),
     Sample(usize),
+    Effects,
 }
 
 impl Entry {
-    fn sound(self, project: &Project) -> Track {
-        match self {
+    fn sound(self, project: &Project) -> Option<Track> {
+        Some(match self {
+            Self::Effects => return None,
             Self::Bank(i) => Track::new(BANK[i]),
             Self::Sample(i) => {
                 let src = &project.tracks[i];
@@ -23,14 +25,15 @@ impl Entry {
                 sound.sample.clone_from(&src.sample);
                 sound
             }
-        }
+        })
     }
 
-    fn preview(self) -> Audition {
-        match self {
+    fn preview(self) -> Option<Audition> {
+        Some(match self {
+            Self::Effects => return None,
             Self::Bank(i) => Audition::Bank(i),
             Self::Sample(i) => Audition::Channel(i, Sound::Sample.root()),
-        }
+        })
     }
 }
 
@@ -50,7 +53,7 @@ impl Studio {
                 let input = ui.add(
                     egui::TextEdit::singleline(&mut picker.query)
                         .desired_width(410.)
-                        .hint_text("Search drums, instruments and project samples"),
+                        .hint_text("Search drums, instruments, samples and effects"),
                 );
                 input.request_focus();
                 let query = picker.query.to_lowercase();
@@ -77,6 +80,10 @@ impl Studio {
                         );
                     }
                 }
+                offer(
+                    Entry::Effects,
+                    "FX   /   EQ, compressor, sidechain, echo and reverb".into(),
+                );
                 let down = ctx.input(|i| i.key_pressed(ArrowDown));
                 let up = ctx.input(|i| i.key_pressed(ArrowUp));
                 if input.changed() {
@@ -85,7 +92,7 @@ impl Studio {
                 let n = results.len();
                 if n != 0 && (up || down) {
                     picker.selected = (picker.selected + if down { 1 } else { n - 1 }) % n;
-                    self.preview = Some(results[picker.selected].0.preview());
+                    self.preview = results[picker.selected].0.preview();
                 }
                 ui.separator();
                 egui::ScrollArea::vertical()
@@ -99,9 +106,10 @@ impl Studio {
                             let row = ui.selectable_label(picker.selected == i, label);
                             if row.clicked() {
                                 picker.selected = i;
-                                self.preview = Some(entry.preview());
+                                self.preview = entry.preview();
                             }
-                            if row.double_clicked() && can_add {
+                            if row.double_clicked() && (can_add || matches!(entry, Entry::Effects))
+                            {
                                 apply = Some((*entry, false));
                             }
                             if picker.selected == i && (down || up || input.changed()) {
@@ -111,18 +119,22 @@ impl Studio {
                     });
                 ui.separator();
                 ui.label("Up / Down to preview     •     Esc to cancel");
-                if !can_add {
+                let fx = matches!(results.get(picker.selected), Some((Entry::Effects, _)));
+                if !can_add && !fx {
                     ui.label("All channels in use. Replace a sound to continue.");
                 }
                 ui.horizontal(|ui| {
                     let enter = ctx.input(|i| i.key_pressed(Enter));
                     let shift = ctx.input(|i| i.modifiers.shift);
                     let add = ui
-                        .add_enabled(n > 0 && can_add, egui::Button::new("Add   Enter"))
+                        .add_enabled(
+                            n > 0 && (can_add || fx),
+                            egui::Button::new(if fx { "Edit FX   Enter" } else { "Add   Enter" }),
+                        )
                         .clicked();
                     let replace = ui
                         .add_enabled(
-                            n > 0,
+                            n > 0 && !fx,
                             egui::Button::new(format!(
                                 "Replace {:02}   Shift+Enter",
                                 self.track + 1
@@ -133,14 +145,17 @@ impl Studio {
                     if let Some(&(entry, _)) = results.get(picker.selected) {
                         if replace || enter && shift {
                             apply = Some((entry, true));
-                        } else if can_add && (add || enter) {
+                        } else if (can_add || fx) && (add || enter) {
                             apply = Some((entry, false));
                         }
                     }
                 });
             });
         if let Some((entry, replace)) = apply {
-            let sound = entry.sound(&self.project);
+            let Some(sound) = entry.sound(&self.project) else {
+                self.open_fx(self.track, Page::Effects);
+                return;
+            };
             if replace {
                 self.replace_track(self.track, sound);
             } else {

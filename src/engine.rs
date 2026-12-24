@@ -4,6 +4,7 @@ use crate::model::*;
 use std::f32::consts::TAU;
 use std::path::Path;
 
+mod fx;
 mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
@@ -255,8 +256,13 @@ struct Mix {
     right: f32,
     filter: f32,
     send: f32,
+    audible: bool,
+    slope: [f32; 2],
 }
 pub struct Engine {
+    strips: [fx::Strip; MAX_TRACKS],
+    returns: [fx::Return; 2],
+    step_start: u64,
     song_times: Box<[u64]>,
     controls: [Performance; MAX_TRACKS],
     prior_step: Option<usize>,
@@ -282,6 +288,9 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
+            strips: [fx::Strip::default(); MAX_TRACKS],
+            returns: [fx::Return::new(rate, false), fx::Return::new(rate, true)],
+            step_start: 0,
             song_times: vec![0; SONG_STEPS + 1].into_boxed_slice(),
             controls: [Performance::default(); MAX_TRACKS],
             prior_step: None,
@@ -308,6 +317,10 @@ impl Engine {
     }
     pub fn reset(&mut self, p: &Project, start: usize) {
         self.voices.fill(Voice::default());
+        self.strips.fill(fx::Strip::default());
+        for bus in &mut self.returns {
+            bus.clear();
+        }
         self.filter.fill(0.);
         self.delay.fill([0.; 2]);
         self.click_samples = 0;
@@ -332,21 +345,46 @@ impl Engine {
             song::fill_times(&mut self.song_times[..=self.song_steps], p, self.rate);
         }
         for (i, t) in p.tracks.iter().enumerate() {
-            let v = if p.audible(i) {
-                t.level as f32 * 0.01
-            } else {
-                0.
-            };
+            self.strips[i].configure(t.insert, self.rate);
+            let audible = p.audible(i);
+            let v = if audible { t.level as f32 * 0.01 } else { 0. };
             let pan = (t.pan as f32 * 0.01 + 1.) * TAU / 8.;
             let cutoff = 70. * 260f32.powf(t.cutoff as f32 * 0.01);
             self.mix[i] = Mix {
+                audible,
+                slope: [0.; 2],
                 left: pan.cos() * v,
                 right: pan.sin() * v,
                 filter: 1. - (-TAU * cutoff / self.rate as f32).exp(),
                 send: t.echo as f32 * 0.0065,
             }
         }
+        for (i, bus) in self.returns.iter_mut().enumerate() {
+            bus.enable(p.tracks.iter().any(|t| t.insert.sends[i] > 0));
+        }
+        if self.prior_step.is_some() {
+            self.automate(p);
+        }
         self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
+    }
+    fn automate(&mut self, p: &Project) {
+        let duration = self.next.saturating_sub(self.step_start).max(1) as f32;
+        let elapsed = self.frame.saturating_sub(self.step_start) as f32;
+        for (m, t) in self.mix.iter_mut().zip(&p.tracks) {
+            if !m.audible || t.level_lane.0.is_empty() && t.pan_lane.0.is_empty() {
+                continue;
+            }
+            let gains = |step| {
+                let v = t.level_lane.at(step, t.level as i16) * 0.01;
+                let pan = (t.pan_lane.at(step, t.pan as i16) * 0.01 + 1.) * TAU / 8.;
+                [pan.cos() * v, pan.sin() * v]
+            };
+            let [l, r] = gains(self.step);
+            let end = gains(self.step + 1);
+            m.slope = [(end[0] - l) / duration, (end[1] - r) / duration];
+            m.left = l + m.slope[0] * elapsed;
+            m.right = r + m.slope[1] * elapsed;
+        }
     }
     pub fn trigger(&mut self, p: &Project, n: Note) {
         let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
@@ -511,6 +549,10 @@ impl Engine {
         } else {
             boundary(self.clock, self.rate, p)
         };
+        if mode == Mode::Song {
+            self.step_start = self.frame;
+            self.automate(p);
+        }
     }
     pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
         self.mix_frame(p, mode, running, None)
@@ -520,7 +562,7 @@ impl Engine {
         p: &Project,
         mode: Mode,
         running: bool,
-        mut stems: Option<&mut [[f32; 2]; MAX_TRACKS + 1]>,
+        mut stems: Option<&mut [[f32; 2]; MAX_TRACKS + 3]>,
     ) -> [f32; 2] {
         if running {
             if self.frame >= self.next {
@@ -541,12 +583,29 @@ impl Engine {
         }
         let mut output = [0.; 2];
         let mut send = [0.; 2];
-        for (i, &sample) in samples.iter().enumerate().take(p.tracks.len()) {
-            let m = self.mix[i];
-            self.filter[i] += m.filter * (sample - self.filter[i]);
+        let mut reverb = [[0.; 2]; 2];
+        for (i, sample) in samples.iter_mut().enumerate().take(p.tracks.len()) {
+            let m = &self.mix[i];
+            self.filter[i] += m.filter * (*sample - self.filter[i]);
+            *sample = if m.audible {
+                self.strips[i].eq(self.filter[i])
+            } else {
+                0.
+            };
+        }
+        for (i, m) in self.mix.iter_mut().enumerate().take(p.tracks.len()) {
+            let signal = self.strips[i].compress(i, &samples);
             let (left, right) = self.controls[i].levels();
-            let l = self.filter[i] * m.left * left;
-            let r = self.filter[i] * m.right * right;
+            let l = signal * m.left * left;
+            let r = signal * m.right * right;
+            if running && mode == Mode::Song {
+                m.left += m.slope[0];
+                m.right += m.slope[1];
+            }
+            for (bus, amount) in reverb.iter_mut().zip(self.strips[i].sends) {
+                bus[0] += l * amount;
+                bus[1] += r * amount;
+            }
             if let Some(taps) = &mut stems {
                 taps[i] = [l, r];
             }
@@ -557,8 +616,12 @@ impl Engine {
             self.meters[i] = self.meters[i].max(l.abs()).max(r.abs())
         }
         let echo = self.delay[(self.head + self.delay.len() - self.spacing) % self.delay.len()];
+        let room = self.returns[0].process(reverb[0]);
+        let hall = self.returns[1].process(reverb[1]);
         if let Some(taps) = stems {
             taps[MAX_TRACKS] = echo;
+            taps[MAX_TRACKS + 1] = room;
+            taps[MAX_TRACKS + 2] = hall;
         }
         self.delay[self.head] = [send[0] + echo[1] * 0.33, send[1] + echo[0] * 0.33];
         self.head = (self.head + 1) % self.delay.len();
@@ -570,7 +633,9 @@ impl Engine {
             0.
         };
         for ch in 0..2 {
-            let v = ((output[ch] + echo[ch] + tick) * p.master as f32 * 0.0105).tanh();
+            let v =
+                ((output[ch] + echo[ch] + room[ch] + hall[ch] + tick) * p.master as f32 * 0.0105)
+                    .tanh();
             output[ch] = v;
             self.meters[MAX_TRACKS] = self.meters[MAX_TRACKS].max(v.abs());
         }

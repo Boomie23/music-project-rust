@@ -644,3 +644,61 @@ fn quick_add_search_preview_replace_undo_and_transport_shortcuts() {
         assert_eq!(a.project, original);
     }
 }
+
+#[test]
+fn mixer_fx_preview_cancel_lane_edit_and_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        a.goto(View::Mixer);
+        let original = a.project.clone();
+        let tap = |a: &mut Studio, pos: Pos2, button| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+        };
+        let x = 224. + (size[0] - 244.) / 6.;
+        frame(&mut a, &c, vec![], size);
+        tap(&mut a, pos2(x, 194.), PointerButton::Primary);
+        a.fx.as_mut().unwrap().draft.tracks[0].insert.ratio = 5;
+        frame(&mut a, &c, vec![], size);
+        assert_eq!(a.project, original);
+        press(&mut a, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.fx.is_none() && a.undo.is_empty());
+        frame(&mut a, &c, vec![], size);
+        tap(&mut a, pos2(x, 271.), PointerButton::Secondary);
+        assert!(a.fx.is_some());
+        for _ in 0..3 {
+            frame(&mut a, &c, vec![], size);
+        }
+        tap(
+            &mut a,
+            pos2(size[0] / 2., size[1] / 2.),
+            PointerButton::Primary,
+        );
+        assert_eq!(a.fx.as_ref().unwrap().draft.tracks[0].level_lane.0.len(), 1);
+        assert_eq!(a.project, original);
+        a.close_fx(true);
+        assert_eq!(a.project.tracks[0].level_lane.0.len(), 1);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, original);
+        press(&mut a, &c, egui::Key::F8, Modifiers::NONE);
+        frame(&mut a, &c, vec![Event::Text("compressor".into())], size);
+        press(&mut a, &c, egui::Key::Enter, Modifiers::NONE);
+        assert!(a.fx.is_some() && a.picker.is_none());
+    }
+}
