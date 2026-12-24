@@ -4,6 +4,7 @@ mod device;
 mod edit;
 mod live;
 mod recovery;
+mod takes;
 mod ui;
 use device::{Audition, Device, Transport};
 use eframe::egui;
@@ -80,6 +81,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    recorder: takes::Recorder,
     audio: ui::AudioPanel,
     live: live::Live,
     project: Project,
@@ -138,6 +140,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            recorder: takes::Recorder::default(),
             audio,
             live,
             project,
@@ -538,6 +541,10 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.recorder.open {
+            self.capture_keys(ctx);
+            return;
+        }
         if self.audio.open {
             if key(Escape) || key(F10) {
                 self.audio.open = false;
@@ -626,7 +633,11 @@ impl Studio {
             })
         }) && self.drag.is_none()
         {
-            self.record();
+            if ctx.input(|i| i.modifiers.shift) {
+                self.show_recorder();
+            } else {
+                self.record();
+            }
             return;
         }
         if key(Space) {
@@ -653,6 +664,7 @@ impl Studio {
         }
     }
     fn tick(&mut self, ctx: &egui::Context) {
+        self.check_capture();
         self.read_input();
         if let Some(rx) = &self.exporting {
             match rx.try_recv() {
@@ -676,7 +688,17 @@ impl Studio {
             self.live.dialog = false;
             self.audio.open = false;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
+        if ctx.input(|i| i.viewport().close_requested()) && self.recorder.open {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.end_capture();
+            self.stop_preview();
+            if self.recorder.review.is_some() {
+                self.recorder.message =
+                    "Keep or discard this take before closing the project.".into();
+            } else {
+                self.recorder.open = false;
+            }
+        } else if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.status = "Finishing export. Wait for it before closing.".into();
         } else if ctx.input(|i| i.viewport().close_requested()) && self.dirty {
@@ -685,6 +707,7 @@ impl Studio {
         }
         let mut sample = None;
         if self.confirm.is_none()
+            && !self.recorder.open
             && !self.audio.open
             && !self.live.dialog
             && !self.live.recording()
@@ -713,7 +736,7 @@ impl Studio {
         self.keys(ctx);
         let last_target = self.drop_target.take();
         self.paint(ctx);
-        if let Some(path) = sample.filter(|_| !self.live.recording()) {
+        if let Some(path) = sample.filter(|_| !self.live.recording() && !self.recorder.open) {
             let target = if ctx.pointer_hover_pos().is_some() {
                 self.drop_target
             } else {
@@ -735,7 +758,8 @@ impl Studio {
         if let Some(device) = &self.device {
             self.transport.track = self.track;
             let (position, levels, error) = device.update(
-                self.revision.then_some(&self.project),
+                self.revision
+                    .then_some(self.recorder.preview.as_ref().unwrap_or(&self.project)),
                 self.transport,
                 self.preview.take(),
             );
@@ -747,6 +771,9 @@ impl Studio {
                 *level = meter.max(*level * 0.86)
             }
             if let Some(msg) = error {
+                self.end_capture();
+                self.stop_preview();
+                self.recorder.message.clone_from(&msg);
                 self.finish_take();
                 self.audio.error.clone_from(&msg);
                 self.live.connected = None;

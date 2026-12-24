@@ -4,6 +4,9 @@ use crate::model::*;
 use std::f32::consts::TAU;
 use std::path::Path;
 
+mod recording;
+pub use recording::{CapturePlan, TakeEdits, Tape};
+
 pub const RATE: u32 = 48000;
 /// Linear conversion of a continuous mono input to the output sample clock.
 /// Integer phase preserves the fractional position between callback blocks.

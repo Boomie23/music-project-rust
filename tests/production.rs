@@ -394,3 +394,125 @@ fn input_rate_preserves_time_and_interpolates_in_both_directions() {
         assert_eq!(frames, target + 1);
     }
 }
+
+#[test]
+fn simulated_input_count_in_loopback_and_embedded_take_round_trip() {
+    let mut p = Project::empty();
+    p.tempo = 137;
+    p.swing = 65;
+    let rate = 44100;
+    let plan = CapturePlan::new(&p, 0, rate, true, 23).unwrap();
+    let mut engine = Engine::new(rate, &p);
+    let tape = Tape::new(rate);
+    tape.start(7);
+    let marker = boundary(3, rate, &p) as usize;
+    let stop = plan.lead + plan.offset + plan.length;
+    let mut heard_count = false;
+    for frame in 0..stop + 512 {
+        let signal = if frame == plan.lead + plan.offset + marker || frame == stop - 1 {
+            0.5
+        } else {
+            0.
+        };
+        let out = engine.capture_frame(&p, Mode::Pattern(0), plan, frame, signal, &tape);
+        if frame < plan.lead {
+            assert_eq!(engine.position(), 0);
+            heard_count |= out[0].abs() > 0.01;
+        } else {
+            assert_eq!(out, [0., 0.]);
+        }
+    }
+    assert!(heard_count);
+    assert_eq!(engine.position(), plan.length as u64);
+    assert_eq!(plan.beat(0), Some(1));
+    assert_eq!(plan.beat(plan.lead - 1), Some(4));
+    assert_eq!(plan.beat(plan.lead), None);
+    tape.publish(stop + 512);
+    assert_eq!(tape.progress(6), 0);
+    let pcm = tape.read(plan.captured(tape.progress(7)));
+    assert_eq!(pcm.len(), plan.length);
+    assert_eq!(pcm.iter().position(|&x| x != 0), Some(marker));
+    assert_eq!(pcm.last(), Some(&16384));
+    let take = Sample { rate, pcm };
+    let index = p.add_recording(0, take.clone()).unwrap();
+    p.add_recording(0, take).unwrap();
+    assert_eq!(p.patterns[0].notes.len(), 2);
+    p.arrangement[0][0] = Some(0);
+    let project = temp("input.music");
+    let audio = temp("input.wav");
+    p.save(&project).unwrap();
+    let loaded = Project::load(&project).unwrap();
+    assert_eq!(loaded, p);
+    assert_eq!(
+        loaded.tracks[index].sample.as_ref().unwrap().pcm[marker],
+        16384
+    );
+    export(&loaded, Mode::Song, &audio).unwrap();
+    let mut wav = hound::WavReader::open(&audio).unwrap();
+    assert_eq!(wav.duration() as u64, boundary(16, RATE, &p));
+    let onset = wav.samples::<i16>().position(|x| x.unwrap() != 0).unwrap() / 2;
+    assert!(onset.abs_diff(boundary(3, RATE, &p) as usize) <= 2);
+    drop(wav);
+    std::fs::remove_file(audio).unwrap();
+    std::fs::remove_file(project).unwrap();
+}
+
+#[test]
+fn trimming_keeps_synchronization_unless_moved_and_fades_do_not_mutate_source() {
+    let source = Sample {
+        rate: 48000,
+        pcm: vec![1000; 12],
+    };
+    let mut edits = TakeEdits {
+        start: 2,
+        end: 10,
+        fade_in: 2,
+        fade_out: 2,
+        align_start: false,
+    };
+    assert_eq!(
+        edits.render(&source).unwrap().pcm,
+        [0, 0, 0, 500, 1000, 1000, 1000, 1000, 500, 0]
+    );
+    edits.align_start = true;
+    assert_eq!(
+        edits.render(&source).unwrap().pcm,
+        [0, 500, 1000, 1000, 1000, 1000, 500, 0]
+    );
+    for end in [0, 2, 13] {
+        edits.end = end;
+        assert!(edits.render(&source).is_err());
+    }
+    assert_eq!(source.pcm, vec![1000; 12]);
+}
+
+#[test]
+fn invalid_takes_leave_the_project_unchanged() {
+    let mut p = Project::empty();
+    p.tempo = 40;
+    p.resize_pattern(0, 8).unwrap();
+    assert!(CapturePlan::new(&p, 0, 48000, false, 0).is_err());
+    let original = p.clone();
+    for sample in [
+        Sample {
+            rate: 8000,
+            pcm: vec![],
+        },
+        Sample {
+            rate: 8000,
+            pcm: vec![0; 240001],
+        },
+        Sample {
+            rate: 0,
+            pcm: vec![1],
+        },
+    ] {
+        assert!(p.add_recording(0, sample).is_err());
+        assert_eq!(p, original);
+    }
+    p.tracks.resize(MAX_TRACKS, Track::new(Sound::Keys));
+    assert!(p.can_record(0).is_err());
+    p.tracks.pop();
+    p.patterns[0].notes = vec![Note::new(0, 0, 60, 1); MAX_NOTES];
+    assert!(p.can_record(0).is_err());
+}

@@ -577,3 +577,33 @@ fn audio_panel_is_modal_and_preserves_music_at_both_sizes() {
         assert!(app.undo.is_empty() && !app.dirty);
     }
 }
+
+#[test]
+fn audio_review_is_modal_and_commits_as_one_undoable_overdub() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut app = Studio::new(Project::empty(), false);
+        let c = Context::default();
+        let initial = app.project.clone();
+        press(&mut app, &c, egui::Key::R, Modifiers::SHIFT);
+        assert!(app.recorder.open && !app.live.recording());
+        assert!(app.capture_plan().is_err());
+        app.recorder.review = Some(takes::Review::new(Sample {
+            rate: 48000,
+            pcm: vec![250; 5000],
+        }));
+        frame(&mut app, &c, vec![], size);
+        press(&mut app, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(app.recorder.review.is_some());
+        assert_eq!(app.project, initial);
+        app.commit_capture();
+        assert_eq!(app.project.tracks.len(), initial.tracks.len() + 1);
+        assert_eq!(app.track, initial.tracks.len());
+        assert!(app.dirty && app.undo.len() == 1 && !app.recorder.open);
+        assert_eq!(app.project.patterns[0].notes[0].track, app.track);
+        let kept = app.project.clone();
+        app.travel(false);
+        assert_eq!(app.project, initial);
+        app.travel(true);
+        assert_eq!(app.project, kept);
+    }
+}

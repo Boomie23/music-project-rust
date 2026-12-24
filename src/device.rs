@@ -1,7 +1,7 @@
 use crate::live::Input;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use music_project::{
-    engine::{Engine, Mode},
+    engine::{CapturePlan, Engine, Mode, Tape},
     model::*,
 };
 use std::sync::atomic::Ordering::Relaxed;
@@ -16,6 +16,7 @@ pub enum Audition {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub struct Transport {
+    pub capture: Option<CapturePlan>,
     pub track: usize,
     pub running: bool,
     pub mode: Mode,
@@ -27,6 +28,7 @@ pub struct Transport {
 impl Default for Transport {
     fn default() -> Self {
         Self {
+            capture: None,
             track: 0,
             running: false,
             mode: Mode::Pattern(0),
@@ -116,6 +118,8 @@ where
     let errors = io.stats.clone();
     let stats = io.stats.clone();
     let pipe = io.pipe.clone();
+    let tape = io.tape.clone();
+    let mut time = 0usize;
     let mut reader = io::Reader::default();
     let mut previous: Option<(cpal::StreamInstant, usize)> = None;
     let rate = config.sample_rate.0;
@@ -157,6 +161,12 @@ where
                         || transport.mode != bus.transport.mode
                     {
                         engine.reset(&p, bus.transport.start);
+                        time = 0;
+                        if let Some(tape) = &tape {
+                            if bus.transport.capture.is_some() {
+                                tape.start(bus.transport.generation);
+                            }
+                        }
                         audition.reset(&bank, 0);
                         remaining = 0;
                     } else if tempo_change {
@@ -188,7 +198,14 @@ where
                     input.process(&mut engine, &p, transport);
                 }
                 for out in output.chunks_exact_mut(channels) {
-                    let mut frame = engine.frame(&p, transport.mode, transport.running);
+                    let mic = pipe.as_ref().map_or(0., |pipe| reader.sample(pipe, &stats));
+                    let mut frame = if let (Some(plan), Some(tape)) = (transport.capture, &tape) {
+                        let frame = engine.capture_frame(&p, transport.mode, plan, time, mic, tape);
+                        time += 1;
+                        frame
+                    } else {
+                        engine.frame(&p, transport.mode, transport.running)
+                    };
                     if remaining > 0 {
                         let a = audition.frame(&bank, Mode::Pattern(0), false);
                         remaining -= 1;
@@ -196,8 +213,8 @@ where
                             frame[c] = (frame[c] + a[c]).clamp(-1., 1.)
                         }
                     }
-                    if let Some(pipe) = &pipe {
-                        let x = reader.sample(pipe, &stats) * gain;
+                    if gain > 0. {
+                        let x = mic * gain;
                         for sample in &mut frame {
                             *sample = (*sample + x).clamp(-1., 1.);
                         }
@@ -208,6 +225,11 @@ where
                     } else {
                         out[0] = T::from_sample(frame[0]);
                         out[1] = T::from_sample(frame[1])
+                    }
+                }
+                if let Some(tape) = &tape {
+                    if transport.capture.is_some() {
+                        tape.publish(time);
                     }
                 }
             },

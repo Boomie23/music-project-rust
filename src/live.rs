@@ -261,6 +261,8 @@ impl Studio {
             }
             drop(input);
             if overflow {
+                self.end_capture();
+                self.stop_preview();
                 self.stop();
             }
         }

@@ -32,6 +32,7 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F8 | Choose, refresh or disconnect a MIDI input |
 | F10 | Choose audio devices, request an output buffer and adjust input monitoring |
+| Shift+R | Record a microphone or line input onto a new channel |
 | R | Start or finish a pattern take |
 | F1 | Help and reload demo |
 
@@ -42,6 +43,16 @@ Press **F10** or click **Audio** at bottom left. Choose the output and request *
 The active output shows its sample rate and the latest callback size in frames and milliseconds. Windows may adjust the buffer request. The duration shown covers one callback. Total round-trip latency also includes driver, input and monitoring delays. **Estimated underruns** counts gaps between callbacks longer than one block plus 50% or 2 ms of tolerance, whichever is greater. This estimate can miss glitches or count scheduling delays. Reset counts clears the counters.
 
 Input starts off. To listen through headphones, select a microphone or line input and choose a single channel or a mono mix. Apply the devices, check the meter, then gradually raise **Monitor**. **Mute** silences monitoring immediately. To close the input stream, select **Off** and apply. The input is converted to the output rate. Gaps count times the monitor queue ran dry and overflows count incoming blocks that could not fit. Monitoring never enters a project or export.
+
+## Record an audio take
+
+1. Select the destination pattern. In **F10**, choose a microphone or line input and apply it. Check the level and use headphones if you turn on monitoring.
+2. Click **Audio take** or press **Shift+R**. Choose whether to count in one bar. If you have measured your round-trip delay, enter up to 500 ms of compensation. The recorder skips that much incoming audio at the start and collects the same amount after playback ends.
+3. Press **Space** to start a single pass through the pattern. Press **Space** again to stop early. The recorder takes dry mono audio at the output rate, independent of monitor volume. The count-in and backing mix stay out of the recording.
+4. Review the waveform and adjust trims and fades. By default trimming the start leaves silence so the rest stays in sync. Enable **Move trimmed audio to the pattern start** to remove that gap. **Preview mix** loops the edit alongside the existing channels.
+5. **Keep take** adds a sample channel and one trigger at the pattern start. Each Playlist placement of this pattern plays it. **Ctrl+Z** removes the entire take. Repeat to overdub on another channel, then save the project to embed the audio.
+
+Takes require a free channel and a free pattern note. A pass can span up to eight bars or 30 seconds, whichever comes first. Choose a shorter pattern if it exceeds the limit. Unaccepted takes exist only in the review window. Input stays active until disabled in F10 or the application closes.
 
 ## Record a pattern
 
@@ -80,7 +91,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Audio recording, plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

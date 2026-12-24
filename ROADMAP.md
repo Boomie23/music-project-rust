@@ -2,11 +2,11 @@
 
 The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. LYNX SHARE is a workflow reference. The code here is an independent Rust implementation.
 
-## Progress checkpoint · December 23, 2026
+## Progress checkpoint · December 24, 2026
 
-14 of 25 implementation items across 0.1–0.5 are complete (56%). Recording and interchange is at 4 of 7 (57%). These counts weight each bullet equally. Hardware validation and the release gate remain open.
+15 of 25 implementation items across 0.1–0.5 are complete (60%). Recording and interchange is at 5 of 7 (71%). These counts weight each bullet equally. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 37 automated tests, including recording through a loop, stopping with held notes, undo, reopening and rendering. Device panel tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 41 automated tests. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -36,7 +36,7 @@ Automated acceptance test passes. A four-bar melody and separate drum pattern sp
 - [x] Round-trip the six built-in pitched voices through MIDI program changes. Keep held notes on their original voice.
 - [ ] Extend interchange beyond the initial fixed 4/4, single-tempo grid. Preserve controllers, additional sound assignments and sustained notes across pattern boundaries.
 - [x] Add an F10 audio panel with buffer requests, an estimated underrun counter and opt-in input monitoring.
-- Add microphone and line-in recording, count-in, trimming, fades and overdubs.
+- [x] Add pattern-length microphone and line-in recording, count-in, trimming, fades and separate-channel overdubs.
 - Add a one-way importer for earlier Sway browser projects.
 
 Acceptance test: record a vocal over a loop, check timing against a loopback signal, export stems, and reopen without the original source files.

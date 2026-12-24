@@ -1,5 +1,6 @@
 mod audio;
 mod piano;
+mod takes;
 pub(super) use audio::AudioPanel;
 mod playlist;
 use super::*;
@@ -239,6 +240,7 @@ impl Studio {
                         || self.help
                         || self.live.dialog
                         || self.audio.open
+                        || self.recorder.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
                 );
@@ -264,6 +266,7 @@ impl Studio {
                 }
                 s.fill(rect(0., bottom, w, 30.), DARK, 0.);
                 let info = match &self.device {
+                    Some(d) if d.io.source.is_some() => "Input active    /    F10".into(),
                     Some(d) => format!("Audio  F10   /   {:.1} kHz", d.rate as f32 / 1000.),
                     None => "Audio offline    F10".into(),
                 };
@@ -284,7 +287,7 @@ impl Studio {
                         16 / self.roll.snap
                     )
                 } else {
-                    short(&self.status, ((w - LEFT - 200.) / 7.6) as usize)
+                    short(&self.status, ((w - LEFT - 306.) / 7.6) as usize)
                 };
                 s.text(
                     LEFT,
@@ -293,6 +296,16 @@ impl Studio {
                     13.,
                     if recording { ORANGE } else { DIM },
                 );
+                if !recording
+                    && s.button(
+                        rect(w - 294., bottom + 3., 102., 24.),
+                        "Audio take",
+                        RAISED,
+                        FG,
+                    )
+                {
+                    self.show_recorder();
+                }
                 if !recording
                     && s.small(
                         rect(w - 186., bottom + 3., 80., 24.),
@@ -430,6 +443,8 @@ impl Studio {
                     self.rename = None
                 }
             });
+        } else if self.recorder.open {
+            pop("Audio take").show(ctx, |ui| self.take_panel(ui));
         } else if self.audio.open {
             pop("Audio devices").show(ctx, |ui| self.audio_panel(ui));
         } else if self.live.dialog {
@@ -470,7 +485,10 @@ impl Studio {
                 ui.set_width(455.);
                 for (key, help) in [
                     ("Space / Home", "Play or pause / Stop and rewind"),
-                    ("F10", "Audio devices, buffer and input monitoring"),
+                    (
+                        "F10 / Shift R",
+                        "Audio devices / Record a microphone or line input",
+                    ),
                     (
                         "F8 / R",
                         "Choose MIDI input / Record a pattern. Space keeps the take.",

@@ -84,6 +84,17 @@ pub struct Sample {
     pub rate: u32,
     pub pcm: Vec<i16>,
 }
+impl Sample {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.pcm.is_empty()
+            || !(8000..=192000).contains(&self.rate)
+            || self.pcm.len() > 30 * self.rate as usize
+        {
+            return Err("Samples must be 8–192 kHz and up to 30 seconds long.");
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub name: String,
@@ -205,6 +216,38 @@ fn default_lanes() -> Vec<String> {
     (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
 impl Project {
+    pub fn can_record(&self, pattern: usize) -> Result<(), String> {
+        let part = self
+            .patterns
+            .get(pattern)
+            .ok_or("Unknown recording pattern")?;
+        if self.tracks.len() >= MAX_TRACKS {
+            return Err("Recording needs a free channel. All 16 are in use.".into());
+        }
+        if part.notes.len() >= MAX_NOTES {
+            return Err("Recording needs one free note in the pattern.".into());
+        }
+        Ok(())
+    }
+
+    /// A take is an embedded sample and one trigger, so older version 2
+    /// readers, linked clips, recovery and offline renders share its timing.
+    pub fn add_recording(&mut self, pattern: usize, sample: Sample) -> Result<usize, String> {
+        self.can_record(pattern)?;
+        sample.validate()?;
+        let index = self.tracks.len();
+        let mut t = Track::new(Sound::Sample);
+        t.name = format!("Take {}", index + 1);
+        t.custom_name = true;
+        t.sample = Some(Arc::new(sample));
+        t.cutoff = 100;
+        let part = &mut self.patterns[pattern];
+        let mut n = Note::new(index, 0, Sound::Sample.root(), part.steps());
+        n.velocity = 127;
+        self.tracks.push(t);
+        part.notes.push(n);
+        Ok(index)
+    }
     pub fn empty() -> Self {
         let tracks = [
             Sound::Kick,
@@ -427,11 +470,7 @@ impl Project {
                 || !(-100..=100).contains(&t.pan)
                 || !(-24..=24).contains(&t.tune)
                 || (t.sound == Sound::Sample) != t.sample.is_some()
-                || t.sample.as_ref().is_some_and(|s| {
-                    s.pcm.is_empty()
-                        || !(8000..=192000).contains(&s.rate)
-                        || s.pcm.len() > 30 * s.rate as usize
-                })
+                || t.sample.as_ref().is_some_and(|s| s.validate().is_err())
             {
                 return Err("Invalid track or sample".into());
             }

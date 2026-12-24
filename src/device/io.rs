@@ -153,6 +153,7 @@ impl Pipe {
 }
 
 pub struct AudioIo {
+    pub tape: Option<Arc<Tape>>,
     pub stats: Arc<Stats>,
     pub(super) pipe: Option<Arc<Pipe>>,
     pub stream: Option<cpal::Stream>,
@@ -163,6 +164,7 @@ impl AudioIo {
         let stats = Arc::new(Stats::default());
         let Some(endpoint) = &settings.input else {
             return Ok(Self {
+                tape: None,
                 stats,
                 pipe: None,
                 stream: None,
@@ -201,6 +203,7 @@ impl AudioIo {
             config.channels,
         ));
         Ok(Self {
+            tape: Some(Arc::new(Tape::new(rate))),
             stats,
             pipe: Some(pipe),
             stream: Some(stream),
