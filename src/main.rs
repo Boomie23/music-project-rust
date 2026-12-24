@@ -86,6 +86,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
     picker: Option<ui::Picker>,
     recorder: takes::Recorder,
@@ -149,6 +150,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            plugins: ui::Plugins::default(),
             fx: None,
             picker: None,
             recorder: takes::Recorder::default(),
@@ -529,7 +531,7 @@ impl Studio {
                     self.status = "Choose a pattern or add clips before exporting stems.".into();
                     return;
                 }
-                if let Some(parent) = choose_folder() {
+                if let Some(parent) = choose_folder("Choose a parent folder for the new stem set") {
                     self.render_stems(parent, mode);
                 }
             }
@@ -582,6 +584,12 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.plugins.open {
+            if key(Escape) || key(F11) {
+                self.plugins.open = false;
+            }
+            return;
+        }
         if self.fx.is_some() {
             if key(Escape) {
                 self.close_fx(false);
@@ -676,6 +684,10 @@ impl Studio {
             }
             return;
         }
+        if key(F11) && self.drag.is_none() {
+            self.plugins.open = true;
+            return;
+        }
         if key(F10) && self.drag.is_none() {
             self.audio.show();
             return;
@@ -766,6 +778,7 @@ impl Studio {
             self.audio.open = false;
             self.picker = None;
             self.close_fx(false);
+            self.plugins.open = false;
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.recorder.open {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -790,6 +803,7 @@ impl Studio {
             && !self.audio.open
             && self.picker.is_none()
             && self.fx.is_none()
+            && !self.plugins.open
             && !self.live.dialog
             && !self.live.recording()
             && self.rename.is_none()
@@ -878,13 +892,11 @@ impl Studio {
     }
 }
 #[cfg(windows)]
-fn choose_folder() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title("Choose a parent folder for the new stem set")
-        .pick_folder()
+fn choose_folder(title: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(title).pick_folder()
 }
 #[cfg(not(windows))]
-fn choose_folder() -> Option<PathBuf> {
+fn choose_folder(_title: &str) -> Option<PathBuf> {
     let output = std::process::Command::new("zenity")
         .args(["--file-selection", "--directory"])
         .output()
@@ -942,6 +954,13 @@ impl eframe::App for Studio {
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let input = args.next();
+    if input.as_deref() == Some(std::ffi::OsStr::new("--scan-plugins")) {
+        let report = music_project::plugins::discover(args.map(PathBuf::from).collect());
+        if serde_json::to_writer(std::io::stdout().lock(), &report).is_err() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if input.as_deref() == Some(std::ffi::OsStr::new("--render-demo")) {
         let path = args
             .next()

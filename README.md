@@ -43,9 +43,16 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+F8 | Choose, refresh or disconnect a MIDI input |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
 | F10 | Choose audio devices, request an output buffer and adjust input monitoring |
+| F11 | Open the Windows CLAP and VST3 browser |
 | Shift+R | Record a microphone or line input onto a new channel |
 | R | Start or finish a pattern take |
 | F1 | Help and reload demo |
+
+## Plug-in discovery
+
+Press **F11** to scan the standard Windows folders or pick a custom folder. Search results by path or format. Results last until the next successful scan or application exit. The separate scanner reads Windows x64 DLL headers and checks for a named CLAP or VST3 entry point. It also recognizes VST3 bundle folders. The scanner never loads libraries. A candidate still needs testing in a host before it can be used. This build cannot run external plug-ins.
+
+The scan skips linked paths and stops at 16 directory levels, 50,000 directory entries, 4,096 candidates or 30 seconds. A timeout or cancelled scan leaves the previous list in place. The command-line form `music-project.exe --scan-plugins "folder"` emits JSON on redirected standard output.
 
 ## Mixer inserts and automation
 

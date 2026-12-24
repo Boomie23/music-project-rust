@@ -8,10 +8,12 @@ pub(super) use picker::Picker;
 mod takes;
 pub(super) use audio::AudioPanel;
 mod playlist;
+mod plugins;
 use super::*;
 use egui::{
     pos2, vec2, Align2, Color32 as Col, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke,
 };
+pub(super) use plugins::Plugins;
 use std::f32::consts::PI;
 
 const fn hex(v: u32) -> Col {
@@ -247,6 +249,7 @@ impl Studio {
                         || self.audio.open
                         || self.picker.is_some()
                         || self.fx.is_some()
+                        || self.plugins.open
                         || self.recorder.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
@@ -452,6 +455,8 @@ impl Studio {
             });
         } else if self.recorder.open {
             pop("Audio take").show(ctx, |ui| self.take_panel(ui));
+        } else if self.plugins.open {
+            pop("Plug-in browser").show(ctx, |ui| self.plugins.panel(ui));
         } else if self.fx.is_some() {
             pop("Mixer insert").show(ctx, |ui| self.fx_panel(ui));
         } else if self.picker.is_some() {
@@ -499,7 +504,10 @@ impl Studio {
                         "Space / Home / L",
                         "Play or pause / Rewind / Switch PAT and SONG",
                     ),
-                    ("F8 / Ctrl F", "Search instruments and project samples"),
+                    (
+                        "F8 / Ctrl F / F11",
+                        "Search sounds and effects / F11 scans plug-ins",
+                    ),
                     (
                         "F10 / Shift R",
                         "Audio devices / Record a microphone or line input",
@@ -740,10 +748,13 @@ impl Studio {
     fn library(&mut self, s: &Surface, bottom: f32) {
         s.fill(rect(0., HEADER, SIDEBAR, bottom - HEADER), PANEL, 0.);
         s.text(20., 101., "Browser", 18., FG);
-        if s.button(rect(104., 87., 42., 29.), "F8", RAISED, FG) {
+        if s.button(rect(96., 87., 30., 29.), "F8", RAISED, FG) {
             self.picker = Some(Picker::default());
         }
-        if s.button(rect(152., 87., 34., 29.), "?", RAISED, DIM) {
+        if s.button(rect(129., 87., 36., 29.), "F11", RAISED, FG) {
+            self.plugins.open = true;
+        }
+        if s.button(rect(168., 87., 24., 29.), "?", RAISED, DIM) {
             self.help = true
         }
         let dy = ((bottom - 300.) / 12.).clamp(28., 45.);

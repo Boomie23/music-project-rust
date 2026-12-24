@@ -755,3 +755,19 @@ fn sound_editor_and_selected_note_slides_are_undoable() {
         assert_eq!(a.project, original);
     }
 }
+
+#[test]
+fn plugin_browser_blocks_edits_and_preserves_selection() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        a.select(4);
+        press(&mut a, &c, egui::Key::F11, Modifiers::NONE);
+        assert!(a.plugins.open);
+        frame(&mut a, &c, vec![], size);
+        press(&mut a, &c, egui::Key::F5, Modifiers::NONE);
+        assert!(a.view == View::Rack);
+        press(&mut a, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(!a.plugins.open && a.track == 4 && !a.dirty);
+    }
+}
