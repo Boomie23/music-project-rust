@@ -6,9 +6,9 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 22 of 24 local implementation items across 0.1–0.5 are complete (92% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 3 of 4 (75%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 66 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 69 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
-The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
+The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The pre-host lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
 ## 0.1 · Playable first build
 
@@ -54,6 +54,8 @@ The silent Windows test ran the demo with processing enabled and master at zero 
 
 - [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
 - [ ] Implement plug-in hosting and test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
+
+Windows milestone in progress. One CLAP or VST3 stereo master processor runs in an isolated worker with bounded queues and a watchdog. The F11 panel connects trusted effects, controls wet mix and bypass, and retries failed hosts. Four opt-in integration tests passed with the vst3-rs gain example and a purpose-built CLAP delay. Coverage includes state recall, live and offline alignment, exact reference mixes, failed export preservation, child exit and timeout. Native plug-in editors and broader third-party testing remain open.
 - [x] Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created fixtures. The review shows unsupported plug-ins and omitted material before importing muted placeholders. Test real user-authored files before claiming broad compatibility.
 - [x] Review licensing before integrating third-party code or redistributing any plug-in. See the [engineering review](LICENSE-REVIEW.md) and offline inventory script. No SDK or plug-in is bundled. Final notices and package review remain open.
 

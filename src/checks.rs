@@ -798,3 +798,32 @@ fn flp_review_cancel_and_accept_preserve_source_and_request_save_as() {
         assert_eq!(a.project, Project::empty());
     }
 }
+
+#[test]
+fn reopened_master_is_disconnected_even_during_recovery_and_undo() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        let mut p = Project::empty();
+        p.master_fx = Some(MasterEffect {
+            id: "VST3/test".into(),
+            name: "Local effect".into(),
+            state: vec![0, 1].into(),
+            wet: 80,
+            bypass: false,
+        });
+        a.reset(p.clone(), None);
+        a.plugins.open = true;
+        for _ in 0..2 {
+            frame(&mut a, &c, vec![], size);
+        }
+        assert!(!a.master.busy() && a.master.exporter(&a.project).is_none());
+        assert_eq!(a.project, p);
+        a.before();
+        a.project.master_fx = None;
+        a.travel(false);
+        frame(&mut a, &c, vec![], size);
+        assert!(a.master.exporter(&a.project).is_none());
+        assert_eq!(a.project, p);
+    }
+}

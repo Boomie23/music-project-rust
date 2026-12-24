@@ -29,7 +29,8 @@ impl Plugins {
             let _ = tx.send(result);
         });
     }
-    pub(super) fn panel(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn panel(&mut self, ui: &mut egui::Ui) -> Option<PathBuf> {
+        let mut selected = None;
         if let Some(rx) = &self.task {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
@@ -62,7 +63,9 @@ impl Plugins {
         }
         ui.set_width(540.);
         ui.label("CLAP and VST3    /    Windows x64");
-        ui.small("Checks file headers and entry points. Plug-ins cannot yet be loaded or played.");
+        ui.small(
+            "Scanning never loads a library. Select an effect to review its path before loading.",
+        );
         ui.horizontal(|ui| {
             if self.task.is_some() {
                 if ui.button("Cancel scan").clicked() {
@@ -103,7 +106,7 @@ impl Plugins {
         );
         let query = self.search.to_lowercase();
         egui::ScrollArea::vertical()
-            .max_height(285.)
+            .max_height(205.)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let mut shown = 0;
@@ -119,6 +122,9 @@ impl Plugins {
                         .unwrap_or_default()
                         .to_string_lossy();
                     ui.horizontal(|ui| {
+                        if entry.issue.is_none() && ui.small_button("Select").clicked() {
+                            selected = Some(PathBuf::from(&entry.path));
+                        }
                         ui.colored_label(
                             if entry.issue.is_some() { ORANGE } else { GREEN },
                             &entry.format,
@@ -134,6 +140,7 @@ impl Plugins {
                     ui.small("No matching modules.");
                 }
             });
+        selected
     }
 }
 impl Drop for Plugins {

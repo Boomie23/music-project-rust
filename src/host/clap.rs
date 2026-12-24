@@ -1,0 +1,342 @@
+use super::*;
+use crate::model::STATE_LIMIT;
+use clap_sys::{
+    audio_buffer::*,
+    entry::*,
+    events::*,
+    ext::{audio_ports::*, latency::*, state::*},
+    factory::plugin_factory::*,
+    host::*,
+    plugin::*,
+    process::*,
+    stream::*,
+    version::*,
+};
+use libloading::Library;
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::ptr::{null, null_mut};
+use std::sync::atomic::AtomicBool;
+
+struct Flags {
+    callback: AtomicBool,
+    restart: AtomicBool,
+}
+unsafe extern "C" fn extension(_: *const clap_host, _: *const c_char) -> *const c_void {
+    null()
+}
+unsafe extern "C" fn wake(_: *const clap_host) {}
+unsafe extern "C" fn callback(h: *const clap_host) {
+    (*((*h).host_data as *const Flags))
+        .callback
+        .store(true, Release);
+}
+unsafe extern "C" fn restart(h: *const clap_host) {
+    (*((*h).host_data as *const Flags))
+        .restart
+        .store(true, Release);
+}
+unsafe extern "C" fn size(_: *const clap_input_events) -> u32 {
+    0
+}
+unsafe extern "C" fn event(_: *const clap_input_events, _: u32) -> *const clap_event_header {
+    null()
+}
+unsafe extern "C" fn push(_: *const clap_output_events, _: *const clap_event_header) -> bool {
+    false
+}
+unsafe extern "C" fn write(stream: *const clap_ostream, data: *const c_void, n: u64) -> i64 {
+    let dst = &mut *((*stream).ctx as *mut Vec<u8>);
+    if n == 0 {
+        return 0;
+    }
+    if data.is_null() || n > (STATE_LIMIT - dst.len()) as u64 {
+        return -1;
+    }
+    dst.extend_from_slice(std::slice::from_raw_parts(data.cast(), n as usize));
+    n as i64
+}
+unsafe extern "C" fn read(stream: *const clap_istream, data: *mut c_void, n: u64) -> i64 {
+    let src = &mut *((*stream).ctx as *mut &[u8]);
+    let count = src.len().min(n as usize);
+    if count == 0 {
+        return 0;
+    }
+    if data.is_null() {
+        return -1;
+    }
+    std::ptr::copy_nonoverlapping(src.as_ptr(), data.cast(), count);
+    *src = &src[count..];
+    count as i64
+}
+
+struct Instance {
+    plugin: *const clap_plugin,
+    entry: *const clap_plugin_entry,
+    _host: Box<clap_host>,
+    flags: Box<Flags>,
+    info: Info,
+    frames: i64,
+    active: bool,
+    started: bool,
+    _library: Library,
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(p) = self.plugin.as_ref() {
+                if self.started {
+                    if let Some(f) = p.stop_processing {
+                        f(p);
+                    }
+                }
+                if self.active {
+                    if let Some(f) = p.deactivate {
+                        f(p);
+                    }
+                }
+                if let Some(f) = p.destroy {
+                    f(p);
+                }
+            }
+            if let Some(f) = (*self.entry).deinit {
+                f();
+            }
+        }
+    }
+}
+
+pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
+    let location =
+        CString::new(path.to_str().ok_or("CLAP requires a Unicode path")?).map_err(err)?;
+    let flags = Box::new(Flags {
+        callback: false.into(),
+        restart: false.into(),
+    });
+    let host = Box::new(clap_host {
+        clap_version: CLAP_VERSION,
+        host_data: std::ptr::from_ref(&*flags).cast_mut().cast(),
+        name: c"Music Project".as_ptr(),
+        vendor: c"Music Project".as_ptr(),
+        url: c"https://localhost".as_ptr(),
+        version: c"0.2.1".as_ptr(),
+        get_extension: Some(extension),
+        request_restart: Some(restart),
+        request_process: Some(wake),
+        request_callback: Some(callback),
+    });
+    // All foreign pointers remain in this child. The library and host live
+    // through stop, deactivate, destroy and entry deinitialization.
+    unsafe {
+        let library = Library::new(path).map_err(err)?;
+        let entry = (*library
+            .get::<*const clap_plugin_entry>(b"clap_entry\0")
+            .map_err(err)?)
+        .as_ref()
+        .ok_or("Missing CLAP entry")?;
+        if !clap_version_is_compatible(entry.clap_version)
+            || !entry.init.ok_or("Missing CLAP init")?(location.as_ptr())
+        {
+            return Err("CLAP initialization failed".into());
+        }
+        let mut instance = Instance {
+            plugin: null(),
+            entry,
+            _host: host,
+            flags,
+            info: Info {
+                effect: MasterEffect {
+                    id: String::new(),
+                    name: String::new(),
+                    wet: 100,
+                    bypass: false,
+                    state: Arc::default(),
+                },
+                latency: 0,
+            },
+            active: false,
+            started: false,
+            frames: 0,
+            _library: library,
+        };
+        let factory =
+            (entry.get_factory.ok_or("Missing CLAP factory")?(CLAP_PLUGIN_FACTORY_ID.as_ptr())
+                as *const clap_plugin_factory)
+                .as_ref()
+                .ok_or("Missing CLAP factory")?;
+        let count = factory.get_plugin_count.ok_or("Missing plug-in count")?(factory);
+        let mut selected = None;
+        for i in 0..count.min(1024) {
+            let Some(desc) = factory
+                .get_plugin_descriptor
+                .ok_or("Missing descriptor function")?(factory, i)
+            .as_ref() else {
+                continue;
+            };
+            if desc.id.is_null() || desc.name.is_null() {
+                continue;
+            }
+            let id = format!("CLAP/{}", CStr::from_ptr(desc.id).to_string_lossy());
+            if request.effect.as_ref().is_some_and(|e| e.id != id) {
+                continue;
+            }
+            if request.effect.is_none() && !desc.features.is_null() {
+                let mut instrument = false;
+                for j in 0..128 {
+                    let feature = *desc.features.add(j);
+                    if feature.is_null() {
+                        break;
+                    }
+                    if CStr::from_ptr(feature) == c"instrument" {
+                        instrument = true;
+                        break;
+                    }
+                }
+                if instrument {
+                    continue;
+                }
+            }
+            selected = Some((desc, id));
+            break;
+        }
+        let (desc, id) = selected.ok_or("No matching CLAP effect")?;
+        let name = CStr::from_ptr(desc.name).to_string_lossy().to_string();
+        let p = factory.create_plugin.ok_or("Missing create_plugin")?(
+            factory,
+            &*instance._host,
+            desc.id,
+        )
+        .as_ref()
+        .ok_or("CLAP creation failed")?;
+        instance.plugin = p;
+        if !p.init.ok_or("Missing plug-in init")?(p) {
+            return Err("CLAP plug-in rejected initialization".into());
+        }
+        let ext = p.get_extension.ok_or("Missing extension API")?;
+        let state = ext(p, CLAP_EXT_STATE.as_ptr())
+            .cast::<clap_plugin_state>()
+            .as_ref();
+        let mut bytes = Vec::new();
+        if let Some(saved) = &request.effect {
+            if !saved.state.is_empty() {
+                let mut src = saved.state.as_slice();
+                let stream = clap_istream {
+                    ctx: std::ptr::from_mut(&mut src).cast(),
+                    read: Some(read),
+                };
+                if !state.and_then(|s| s.load).ok_or("CLAP state unavailable")?(p, &stream) {
+                    return Err("CLAP state rejected".into());
+                }
+            }
+        }
+        if let Some(save) = state.and_then(|s| s.save) {
+            let stream = clap_ostream {
+                ctx: std::ptr::from_mut(&mut bytes).cast(),
+                write: Some(write),
+            };
+            if !save(p, &stream) {
+                return Err("Could not save CLAP state".into());
+            }
+        }
+        let ports = ext(p, CLAP_EXT_AUDIO_PORTS.as_ptr())
+            .cast::<clap_plugin_audio_ports>()
+            .as_ref()
+            .ok_or("CLAP has no audio ports")?;
+        for input in [true, false] {
+            let mut bus: clap_audio_port_info = std::mem::zeroed();
+            if ports.count.ok_or("Missing port count")?(p, input) != 1
+                || !ports.get.ok_or("No port info")?(p, 0, input, &mut bus)
+                || bus.channel_count != 2
+            {
+                return Err("Requires a single stereo input and output".into());
+            }
+        }
+        if !p.activate.ok_or("Missing activate")?(p, request.rate as f64, 1, BLOCK as u32) {
+            return Err("CLAP activation failed".into());
+        }
+        instance.active = true;
+        let latency = ext(p, CLAP_EXT_LATENCY.as_ptr())
+            .cast::<clap_plugin_latency>()
+            .as_ref()
+            .and_then(|s| s.get)
+            .map_or(0, |f| f(p));
+        instance.info = Info {
+            effect: MasterEffect {
+                id,
+                name,
+                state: Arc::new(bytes),
+                wet: 100,
+                bypass: false,
+            },
+            latency,
+        };
+        instance.info.check()?;
+        if !p.start_processing.ok_or("Missing start_processing")?(p) {
+            return Err("CLAP refused processing".into());
+        }
+        instance.started = true;
+        Ok(Box::new(instance))
+    }
+}
+impl Processor for Instance {
+    fn info(&self) -> &Info {
+        &self.info
+    }
+    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
+        unsafe {
+            let p = &*self.plugin;
+            if self.flags.restart.swap(false, AcqRel) {
+                return Err("Restart requested".into());
+            }
+            if self.flags.callback.swap(false, AcqRel) {
+                if let Some(f) = p.on_main_thread {
+                    f(p);
+                }
+            }
+            if reset {
+                if let Some(f) = p.reset {
+                    f(p);
+                }
+                self.frames = 0;
+            }
+            let mut src = [input.map(|a| a[0]), input.map(|a| a[1])];
+            let mut dst = [[0f32; BLOCK]; 2];
+            let mut a = src.each_mut().map(|ch| ch.as_mut_ptr());
+            let mut b = dst.each_mut().map(|ch| ch.as_mut_ptr());
+            let bus = |data32| clap_audio_buffer {
+                data32,
+                data64: null_mut(),
+                channel_count: 2,
+                latency: 0,
+                constant_mask: 0,
+            };
+            let in_events = clap_input_events {
+                ctx: null_mut(),
+                size: Some(size),
+                get: Some(event),
+            };
+            let out_events = clap_output_events {
+                ctx: null_mut(),
+                try_push: Some(push),
+            };
+            let input = bus(a.as_mut_ptr());
+            let mut output = bus(b.as_mut_ptr());
+            let block = clap_process {
+                steady_time: self.frames,
+                frames_count: BLOCK as u32,
+                transport: null(),
+                audio_inputs: &input,
+                audio_outputs: &mut output,
+                audio_inputs_count: 1,
+                audio_outputs_count: 1,
+                in_events: &in_events,
+                out_events: &out_events,
+            };
+            if p.process.ok_or("Missing process")?(p, &block) == CLAP_PROCESS_ERROR {
+                return Err("CLAP processing error".into());
+            }
+            self.frames += BLOCK as i64;
+            Ok(std::array::from_fn(|i| [dst[0][i], dst[1][i]]))
+        }
+    }
+}

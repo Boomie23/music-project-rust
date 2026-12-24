@@ -1184,3 +1184,30 @@ fn flp_truncation_unknown_versions_and_invalid_lengths_fail_safely() {
         assert!(flp::parse(&bad).is_err());
     }
 }
+
+#[test]
+fn master_effect_is_data_only_on_reopen_and_requires_explicit_bypass_or_reconnect() {
+    let mut project = Project::empty();
+    project.master_fx = Some(MasterEffect {
+        id: "CLAP/local.fixture".into(),
+        name: "Fixture".into(),
+        state: vec![0, 255, 1].into(),
+        wet: 100,
+        bypass: false,
+    });
+    let path = temp("master.music");
+    let output = temp("master.wav");
+    project.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
+    assert!(export(&project, Mode::Pattern(0), &output).is_err());
+    assert!(!output.exists());
+    project.master_fx.as_mut().unwrap().bypass = true;
+    export(&project, Mode::Pattern(0), &output).unwrap();
+    project.master_fx.as_mut().unwrap().wet = 101;
+    assert!(project.validate().is_err());
+    project.master_fx.as_mut().unwrap().wet = 0;
+    project.master_fx.as_mut().unwrap().state = vec![0; STATE_LIMIT + 1].into();
+    assert!(project.save(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(output).unwrap();
+}

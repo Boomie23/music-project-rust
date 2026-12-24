@@ -371,8 +371,35 @@ impl Pattern {
             .any(|n| n.track == track && n.step == step)
     }
 }
+pub const STATE_LIMIT: usize = 4 * 1024 * 1024;
+/// Describes the desired effect. A path is never a project property.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MasterEffect {
+    pub id: String,
+    pub name: String,
+    pub state: Arc<Vec<u8>>,
+    pub wet: u8,
+    pub bypass: bool,
+}
+impl MasterEffect {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.is_empty()
+            || self.id.len() > 512
+            || self.name.is_empty()
+            || self.name.len() > 512
+            || self.wet > 100
+            || self.state.len() > STATE_LIMIT
+            || !(self.id.starts_with("CLAP/") || self.id.starts_with("VST3/"))
+        {
+            return Err("Invalid master plug-in or state size".into());
+        }
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_fx: Option<MasterEffect>,
     pub version: u8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tempos: Vec<Tempo>,
@@ -392,6 +419,9 @@ fn default_lanes() -> Vec<String> {
     (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
 impl Project {
+    pub fn active_effect(&self) -> Option<&MasterEffect> {
+        self.master_fx.as_ref().filter(|e| !e.bypass && e.wet > 0)
+    }
     pub fn tempo_at(&self, step: usize) -> u16 {
         let n = self.tempos.partition_point(|t| t.step <= step);
         self.tempos[..n].last().map_or(self.tempo, |t| t.bpm)
@@ -448,6 +478,7 @@ impl Project {
         .collect();
         Self {
             version: VERSION,
+            master_fx: None,
             tempos: vec![],
             meters: vec![],
             title: "Untitled".into(),
@@ -641,6 +672,9 @@ impl Project {
         }
     }
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(fx) = &self.master_fx {
+            fx.validate()?;
+        }
         if self.version != VERSION
             || !(40..=240).contains(&self.tempo)
             || self.swing > 100

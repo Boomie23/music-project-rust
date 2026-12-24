@@ -9,7 +9,8 @@ mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
 mod stretch;
-pub use stems::export_stems;
+use crate::host::{Session, BLOCK};
+pub use stems::{export_stems, export_stems_with_effect};
 pub use stretch::stretch;
 mod song;
 pub use song::song_boundary;
@@ -742,6 +743,55 @@ fn render_frames(p: &Project, mode: Mode) -> Result<u64, String> {
     })
 }
 pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
+    export_with_effect(p, mode, path, None)
+}
+
+/// Run the master effect on the render worker. Prime and drain its
+/// reported delay, pairing dry samples with their time-aligned wet output.
+fn render_mix(
+    p: &Project,
+    frames: u64,
+    session: Option<Session>,
+    mut next: impl FnMut(u64) -> Result<[f32; 2], String>,
+    mut emit: impl FnMut([f32; 2]) -> Result<(), String>,
+) -> Result<(), String> {
+    let Some(fx) = p.active_effect() else {
+        for i in 0..frames {
+            emit(next(i)?)?;
+        }
+        return Ok(());
+    };
+    let mut host = session
+        .filter(|s| s.info.effect.id == fx.id && s.rate == RATE)
+        .ok_or("Reconnect the master effect in F11 or explicitly bypass it before exporting.")?;
+    let lag = host.info.latency as u64;
+    let mut delay = std::collections::VecDeque::with_capacity(lag as usize + BLOCK);
+    for start in (0..frames + lag).step_by(BLOCK) {
+        let mut input = [[0.; 2]; BLOCK];
+        for (i, sample) in input.iter_mut().enumerate() {
+            let at = start + i as u64;
+            if at < frames {
+                *sample = next(at)?;
+                delay.push_back(*sample);
+            }
+        }
+        let output = host.process(&input, false)?;
+        for (i, wet) in output.into_iter().enumerate() {
+            let at = start + i as u64;
+            if (lag..frames + lag).contains(&at) {
+                let dry = delay.pop_front().ok_or("Effect timing mismatch")?;
+                emit(crate::host::blend(dry, wet, fx.wet))?;
+            }
+        }
+    }
+    Ok(())
+}
+pub fn export_with_effect(
+    p: &Project,
+    mode: Mode,
+    path: &Path,
+    session: Option<Session>,
+) -> Result<(), String> {
     let frames = render_frames(p, mode)?;
     atomic_write(path, |out| {
         let spec = hound::WavSpec {
@@ -752,13 +802,20 @@ pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
         };
         let mut writer = hound::WavWriter::new(out, spec).map_err(err)?;
         let mut engine = Engine::new(RATE, p);
-        for _ in 0..frames {
-            for value in engine.frame(p, mode, true) {
-                writer
-                    .write_sample((value * 32760.).round() as i16)
-                    .map_err(err)?
-            }
-        }
+        render_mix(
+            p,
+            frames,
+            session,
+            |_| Ok(engine.frame(p, mode, true)),
+            |output| {
+                for value in output {
+                    writer
+                        .write_sample((value * 32760.).round() as i16)
+                        .map_err(err)?
+                }
+                Ok(())
+            },
+        )?;
         writer.finalize().map_err(err)
     })
 }

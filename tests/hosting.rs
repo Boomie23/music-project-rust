@@ -1,0 +1,146 @@
+#![cfg(windows)]
+use music_project::{host::*, model::*};
+use std::path::{Path, PathBuf};
+fn app() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_music-project"))
+}
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/host-fixtures")
+        .join(name)
+}
+fn run(name: &str, fx: Option<MasterEffect>) -> Session {
+    Session::spawn(app(), &fixture(name), 48000, fx).unwrap()
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn external_stereo_processors_and_clap_state() {
+    let mut block = [[0.; 2]; BLOCK];
+    block[0] = [0.75, -0.25];
+    let mut vst = run("gain.vst3", None);
+    assert_eq!(vst.process(&block, false).unwrap(), block);
+    let mut clap = run("probe.clap", None);
+    assert_eq!(clap.info.latency, 2);
+    assert_eq!(&*clap.info.effect.state, &[50]);
+    let output = clap.process(&block, false).unwrap();
+    assert_eq!(output[2], [0.375, -0.125]);
+    let mut effect = clap.info.effect.clone();
+    effect.state = vec![25].into();
+    let mut restored = run("probe.clap", Some(effect.clone()));
+    assert_eq!(
+        restored.process(&block, false).unwrap()[2],
+        [0.1875, -0.0625]
+    );
+    assert!(Session::spawn(app(), &fixture("gain.vst3"), 48000, Some(effect)).is_err());
+}
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn crash_and_timeout_leave_daw_alive_and_recovery_works() {
+    let block = [[0.25; 2]; BLOCK];
+    for module in ["exit.clap", "stall.clap"] {
+        let start = std::time::Instant::now();
+        let mut plugin = run(module, None);
+        assert!(plugin.process(&block, false).is_err());
+        assert!(start.elapsed().as_secs() < 15);
+        let mut recovered = run("probe.clap", Some(plugin.info.effect.clone()));
+        assert_eq!(recovered.process(&block, false).unwrap()[2], [0.125; 2]);
+    }
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn bounce_preserves_timing_and_a_crash_never_replaces_the_destination() {
+    use music_project::engine::{self, Engine, Mode, RATE};
+    let mut project = Project::empty();
+    project.tempo = 240;
+    project.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    let mut config = run("probe.clap", None).info.effect.clone();
+    config.wet = 50;
+    config.state = vec![25].into();
+    project.master_fx = Some(config.clone());
+    let file = fixture("insert.music");
+    project.save(&file).unwrap();
+    let project = Project::load(&file).unwrap();
+    let path = fixture("processed.wav");
+    let mode = Mode::Pattern(0);
+    let load = |name| Some(run(name, project.master_fx.clone()));
+    engine::export_with_effect(&project, mode, &path, load("probe.clap")).unwrap();
+    let mut rendered = hound::WavReader::open(&path).unwrap();
+    assert_eq!(rendered.duration(), RATE);
+    let mut e = Engine::new(RATE, &project);
+    let mut values = rendered.samples::<i16>();
+    for _ in 0..RATE {
+        for x in e.frame(&project, mode, true) {
+            let want = (x * 0.625 * 32760.).round() as i16;
+            assert!(values.next().unwrap().unwrap().abs_diff(want) <= 1);
+        }
+    }
+    drop(rendered);
+    let reference = std::fs::read(&path).unwrap();
+    let folder = engine::export_stems_with_effect(
+        &project,
+        mode,
+        path.parent().unwrap(),
+        load("probe.clap"),
+        |_| true,
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(folder.join("00 Mix.wav")).unwrap(), reference);
+    for file in ["00 Mix.wav", "01 Deep Kick.wav", "FX Echo.wav"] {
+        std::fs::remove_file(folder.join(file)).unwrap();
+    }
+    std::fs::remove_dir(folder).unwrap();
+    assert!(engine::export_with_effect(&project, mode, &path, load("exit.clap")).is_err());
+    assert_eq!(reference, std::fs::read(&path).unwrap());
+    assert!(engine::export(&project, mode, &path).is_err());
+    assert_eq!(reference, std::fs::read(&path).unwrap());
+    let mut vst = project.clone();
+    let host = run("gain.vst3", None);
+    vst.master_fx = Some(host.info.effect.clone());
+    engine::export_with_effect(&vst, mode, &path, Some(host)).unwrap();
+    let dry = fixture("dry.wav");
+    vst.master_fx = None;
+    engine::export(&vst, mode, &dry).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(&dry).unwrap());
+    for name in [file, path, dry] {
+        std::fs::remove_file(name).unwrap();
+    }
+}
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn live_bridge_aligns_wet_and_dry_resets_and_falls_back_on_failure() {
+    use std::{thread, time::Duration};
+    let (mut bridge, meter) = Live::new(run("probe.clap", None), 512);
+    for _ in 0..2 {
+        bridge.reset();
+        for i in 0..meter.latency + 128 {
+            if i % BLOCK == 0 {
+                thread::sleep(Duration::from_millis(12));
+            }
+            let sample = if i == 0 { [0.75, -0.5] } else { [0.; 2] };
+            let value = bridge.process(sample, 50);
+            if i == meter.latency {
+                assert_eq!(value, [0.5625, -0.375]);
+            } else {
+                assert_eq!(value, [0.; 2]);
+            }
+        }
+        assert!(!meter.failed());
+    }
+    let (mut dead, status) = Live::new(run("exit.clap", None), 512);
+    for _ in 0..BLOCK {
+        dead.process([0.25; 2], 100);
+    }
+    for _ in 0..100 {
+        if status.failed() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(status.failed());
+    for _ in 0..status.latency {
+        dead.process([0.25; 2], 100);
+    }
+    assert_eq!(dead.process([0.; 2], 100), [0.25; 2]);
+}

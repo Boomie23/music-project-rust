@@ -1,5 +1,6 @@
 use crate::live::Input;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use music_project::host::Live;
 use music_project::{
     engine::{CapturePlan, Engine, Mode, Tape},
     model::*,
@@ -41,6 +42,8 @@ impl Default for Transport {
 }
 #[derive(Default)]
 struct Mailbox {
+    route: Option<Option<Live>>,
+    old_route: Option<Live>,
     pending: Option<Arc<Project>>,
     retired: Option<Arc<Project>>,
     transport: Transport,
@@ -49,6 +52,7 @@ struct Mailbox {
     levels: [f32; MAX_TRACKS + 1],
 }
 pub struct Device {
+    pub instance: usize,
     bus: Arc<Mutex<Mailbox>>,
     _stream: cpal::Stream,
     pub rate: u32,
@@ -58,6 +62,7 @@ pub struct Device {
 }
 impl Device {
     pub fn open(project: &Project, input: &Input, settings: &Settings) -> Result<Self, String> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let (device, config, format) = settings.output_config()?;
         let rate = config.sample_rate.0;
         let io = io::AudioIo::new(settings, rate)?;
@@ -74,6 +79,7 @@ impl Device {
         }
         stream.play().map_err(err)?;
         Ok(Self {
+            instance: NEXT.fetch_add(1, Relaxed),
             io,
             output: device.name().unwrap_or_else(|_| settings.output.label()),
             channels: config.channels,
@@ -81,6 +87,11 @@ impl Device {
             _stream: stream,
             rate,
         })
+    }
+    pub fn route(&self, effect: Option<Live>) {
+        let mut bus = self.bus.lock().unwrap();
+        bus.old_route.take();
+        bus.route = Some(effect);
     }
     pub fn update(
         &self,
@@ -91,6 +102,7 @@ impl Device {
         let snapshot = p.map(|s| Arc::new(s.clone()));
         let mut bus = self.bus.lock().unwrap();
         bus.retired.take();
+        bus.old_route.take();
         if snapshot.is_some() {
             bus.pending = snapshot
         }
@@ -126,6 +138,7 @@ where
     let channels = config.channels as usize;
     let mut p = Arc::new(initial.clone());
     let mut engine = Engine::new(rate, &p);
+    let mut effect: Option<Live> = None;
     let mut transport = Transport::default();
     let mut bank = Project::empty();
     bank.tracks = BANK.iter().map(|s| Track::new(*s)).collect();
@@ -152,6 +165,9 @@ where
                 }
                 // Skip a UI handoff rather than waiting on a lock in the device callback.
                 if let Ok(mut bus) = events.try_lock() {
+                    if let Some(route) = bus.route.take() {
+                        bus.old_route = std::mem::replace(&mut effect, route);
+                    }
                     let mut tempo_change = false;
                     if let Some(new) = bus.pending.take() {
                         tempo_change =
@@ -163,6 +179,9 @@ where
                         || transport.mode != bus.transport.mode
                     {
                         engine.reset(&p, bus.transport.start);
+                        if let Some(fx) = &mut effect {
+                            fx.reset();
+                        }
                         time = 0;
                         if let Some(tape) = &tape {
                             if bus.transport.capture.is_some() {
@@ -173,6 +192,9 @@ where
                         remaining = 0;
                     } else if tempo_change {
                         engine.reset(&p, engine.step);
+                        if let Some(fx) = &mut effect {
+                            fx.reset();
+                        }
                     }
                     transport = bus.transport;
                     engine.click = transport.metro;
@@ -208,6 +230,13 @@ where
                     } else {
                         engine.frame(&p, transport.mode, transport.running)
                     };
+                    // Keep hardware monitoring and browser auditions out of
+                    // the master effect and its processing latency.
+                    if let (Some(fx), Some(config)) = (&mut effect, p.active_effect()) {
+                        if transport.capture.is_none() {
+                            frame = fx.process(frame, config.wet);
+                        }
+                    }
                     if remaining > 0 {
                         let a = audition.frame(&bank, Mode::Pattern(0), false);
                         remaining -= 1;

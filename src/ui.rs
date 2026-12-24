@@ -9,6 +9,10 @@ mod takes;
 pub(super) use audio::AudioPanel;
 mod playlist;
 mod plugins;
+pub(crate) const MASTER_COLOR: Col = ORANGE;
+pub(crate) fn abbreviate(name: &str, n: usize) -> String {
+    short(name, n)
+}
 use super::*;
 use egui::{
     pos2, vec2, Align2, Color32 as Col, CursorIcon, FontId, Painter, Pos2, Rect, Shape, Stroke,
@@ -488,7 +492,7 @@ impl Studio {
                 self.accept_flp();
             }
         } else if self.plugins.open {
-            pop("Plug-in browser").show(ctx, |ui| self.plugins.panel(ui));
+            pop("Plug-in browser").show(ctx, |ui| self.master_panel(ui));
         } else if self.fx.is_some() {
             pop("Mixer insert").show(ctx, |ui| self.fx_panel(ui));
         } else if self.picker.is_some() {

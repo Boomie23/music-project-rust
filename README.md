@@ -52,7 +52,13 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 
 The [dependency and plug-in review](LICENSE-REVIEW.md) records licensing decisions and how to regenerate the Windows inventory.
 
-Press **F11** to scan the standard Windows folders or pick a custom folder. Search results by path or format. Results last until the next successful scan or application exit. The separate scanner reads Windows x64 DLL headers and checks for a named CLAP or VST3 entry point. It also recognizes VST3 bundle folders. The scanner never loads libraries. A candidate still needs testing in a host before it can be used. This build cannot run external plug-ins.
+Press **F11** to scan standard Windows folders or pick a folder. Search results by path or format. Scanning checks Windows x64 exports without loading any library. **Select** a trusted module, check the path and choose **Load defaults**. This starts a separate process with your Windows permissions. Process isolation helps with crashes and hangs. It provides no security sandbox.
+
+One stereo CLAP or VST3 master effect can process playback and offline renders after the internal master stage. The first compatible class must support 32-bit samples and a single stereo input and output. Instruments, sidechains to external effects and multi-bus configurations are unsupported. **Wet** blends time-aligned dry and processed signals. **Bypass** switches to direct playback. Browser auditions, hardware monitoring and audio take capture exclude the effect.
+
+The project stores the plug-in ID, state up to 4 MiB, bypass and mix. Module paths are session-only. On reopen, playback starts dry. Use **F11**, select the trusted file again and choose **Restore saved effect**. If the helper exits or hangs, the DAW falls back to dry playback. **Retry** starts a fresh process with the saved state. Exports require a connected effect or explicit bypass. WAV and the reference mix compensate reported latency. Individual stems stay pre-master.
+
+Live processing uses 256-frame packets with at least 2,048 frames of buffering plus the reported effect latency. Late blocks use delayed dry audio. For low-latency tracking, bypass the effect. F11 shows the added delay and late-block count. Run `./scripts/test-host.ps1` on Windows for opt-in integration checks using local fixtures. Generated test DLLs stay under target.
 
 The scan skips linked paths and stops at 16 directory levels, 50,000 directory entries, 4,096 candidates or 30 seconds. A timeout or cancelled scan leaves the previous list in place. The command-line form `music-project.exe --scan-plugins "folder"` emits JSON on redirected standard output.
 
@@ -145,7 +151,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. Plug-in scanning is available and hosting remains in development. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

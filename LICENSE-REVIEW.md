@@ -15,6 +15,11 @@ The Windows target uses the following direct dependencies from Cargo.lock. The e
 | rfd | 0.15.4 | MIT |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| clap-sys | 0.6.0 | MIT / Apache-2.0 |
+| vst3 | 0.3.0 | MIT OR Apache-2.0 |
+| libloading | 0.8.9 | ISC |
+
+The Windows child host uses [clap-sys](https://github.com/micahrj/clap-sys), [vst3-rs](https://github.com/coupler-rs/vst3-rs) with com-scrape-types 0.1.1 (MIT OR Apache-2.0) and [libloading](https://github.com/nagisa/rust_libloading). These declarations were checked against the installed manifests. Include applicable notices and check the provenance of the generated VST3 bindings before distribution. The opt-in test script builds the upstream gain example locally from Cargo's cache. Its code and the resulting binary are excluded from the package.
 
 Run `powershell -NoProfile -File .\scripts\review-licenses.ps1` from the repository after restoring Cargo dependencies. This offline script filters the resolved graph for Windows GNU and writes `target/windows-license-review.csv`. The output includes build dependencies and candidate notice files. It does not determine which objects ship in the executable.
 

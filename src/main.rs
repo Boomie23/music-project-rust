@@ -3,6 +3,7 @@
 mod device;
 mod edit;
 mod live;
+mod master;
 mod recovery;
 mod takes;
 mod ui;
@@ -86,6 +87,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    master: master::Master,
     flp: Option<music_project::flp::Import>,
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
@@ -151,6 +153,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            master: master::Master::default(),
             flp: None,
             plugins: ui::Plugins::default(),
             fx: None,
@@ -373,6 +376,7 @@ impl Studio {
         self.seek(self.step)
     }
     fn reset(&mut self, p: Project, path: Option<PathBuf>) {
+        self.forget_master();
         self.project = p;
         self.rename = None;
         self.drop_target = None;
@@ -514,6 +518,7 @@ impl Studio {
                     choose_file(&format!("{} - {tag}", self.project.title), ext, true)
                 {
                     let p = self.project.clone();
+                    let binding = self.master.exporter(&p);
                     let (tx, rx) = mpsc::channel();
                     self.exporting = Some(rx);
                     self.status = if midi {
@@ -525,7 +530,8 @@ impl Studio {
                         let result = if midi {
                             music_project::midi::export(&p, mode, &path)
                         } else {
-                            engine::export(&p, mode, &path)
+                            master::for_render(binding, &p)
+                                .and_then(|host| engine::export_with_effect(&p, mode, &path, host))
                         }
                         .map(|_| format!("Exported {}", path.display()));
                         let _ = tx.send(result);
@@ -559,16 +565,20 @@ impl Studio {
     }
     fn render_stems(&mut self, parent: PathBuf, mode: Mode) {
         let project = self.project.clone();
+        let binding = self.master.exporter(&project);
         let (tx, rx) = mpsc::channel();
         let progress = Arc::new(AtomicU8::new(0));
         self.exporting = Some(rx);
         self.stem_progress = Some(progress.clone());
         self.status = "Rendering stems. Click Cancel to stop.".into();
         std::thread::spawn(move || {
-            let result = engine::export_stems(&project, mode, &parent, |percent| {
-                progress.fetch_max(percent, Relaxed) != u8::MAX
-            })
-            .map(|folder| format!("Exported {}", folder.display()));
+            let result = master::for_render(binding, &project)
+                .and_then(|host| {
+                    engine::export_stems_with_effect(&project, mode, &parent, host, |percent| {
+                        progress.fetch_max(percent, Relaxed) != u8::MAX
+                    })
+                })
+                .map(|folder| format!("Exported {}", folder.display()));
             let _ = tx.send(result);
         });
     }
@@ -771,6 +781,7 @@ impl Studio {
         }
     }
     fn tick(&mut self, ctx: &egui::Context) {
+        self.poll_master();
         self.check_capture();
         self.read_input();
         if let Some(rx) = &self.exporting {
@@ -987,6 +998,13 @@ impl eframe::App for Studio {
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let input = args.next();
+    if input.as_deref() == Some(std::ffi::OsStr::new("--host-effect")) {
+        let Some(path) = args.next() else {
+            std::process::exit(2)
+        };
+        music_project::host::run_child(PathBuf::from(path));
+        return Ok(());
+    }
     if input.as_deref() == Some(std::ffi::OsStr::new("--scan-plugins")) {
         let report = music_project::plugins::discover(args.map(PathBuf::from).collect());
         if serde_json::to_writer(std::io::stdout().lock(), &report).is_err() {

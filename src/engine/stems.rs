@@ -92,6 +92,15 @@ pub fn export_stems(
     p: &Project,
     mode: Mode,
     parent: &Path,
+    progress: impl FnMut(u8) -> bool,
+) -> Result<PathBuf, String> {
+    export_stems_with_effect(p, mode, parent, None, progress)
+}
+pub fn export_stems_with_effect(
+    p: &Project,
+    mode: Mode,
+    parent: &Path,
+    session: Option<Session>,
     mut progress: impl FnMut(u8) -> bool,
 ) -> Result<PathBuf, String> {
     let frames = render_frames(p, mode)?;
@@ -138,20 +147,29 @@ pub fn export_stems(
     }
     let mut engine = Engine::new(RATE, p);
     let mut taps = [[0.; 2]; MAX_TRACKS + 3];
-    for frame in 0..frames {
-        if frame.is_multiple_of(4096) && !progress((frame * 100 / frames) as u8) {
-            return Err("Stem export cancelled.".into());
-        }
-        let output = engine.mix_frame(p, mode, true, Some(&mut taps));
-        for x in output {
-            mix.write_sample((x * 32760.).round() as i16).map_err(err)?;
-        }
-        for (i, writer) in &mut stems {
-            for x in taps[*i] {
-                writer.write_sample(x).map_err(err)?;
+    render_mix(
+        p,
+        frames,
+        session,
+        |frame| {
+            if frame.is_multiple_of(4096) && !progress((frame * 100 / frames) as u8) {
+                return Err("Stem export cancelled.".into());
             }
-        }
-    }
+            let output = engine.mix_frame(p, mode, true, Some(&mut taps));
+            for (i, writer) in &mut stems {
+                for x in taps[*i] {
+                    writer.write_sample(x).map_err(err)?;
+                }
+            }
+            Ok(output)
+        },
+        |output| {
+            for x in output {
+                mix.write_sample((x * 32760.).round() as i16).map_err(err)?;
+            }
+            Ok(())
+        },
+    )?;
     mix.finalize().map_err(err)?;
     for (_, writer) in stems {
         writer.finalize().map_err(err)?;

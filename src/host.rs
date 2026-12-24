@@ -1,0 +1,255 @@
+//! A single trusted stereo master effect runs in a disposable process.
+//! The real-time callback never talks to a pipe or waits for the child.
+use crate::model::{err, MasterEffect};
+mod live;
+pub use live::{Live, Monitor};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{
+    atomic::{AtomicU64, Ordering::*},
+    Arc,
+};
+use std::time::Duration;
+
+#[cfg(windows)]
+mod clap;
+#[cfg(windows)]
+mod vst;
+pub const BLOCK: usize = 256;
+pub type Audio = [[f32; 2]; BLOCK];
+const SILENCE: Audio = [[0.; 2]; BLOCK];
+const BYTES: usize = 8 * BLOCK;
+const BROKEN: &str = "Plug-in stopped responding or crashed. Dry audio restored.";
+const LIMIT: usize = 18 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct Request {
+    rate: u32,
+    effect: Option<MasterEffect>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Info {
+    pub effect: MasterEffect,
+    pub latency: u32,
+}
+impl Info {
+    fn check(&self) -> Result<(), String> {
+        self.effect.validate()?;
+        if self.latency > 192000 {
+            return Err("Plug-in reports excessive latency.".into());
+        }
+        Ok(())
+    }
+}
+
+fn send(w: &mut impl Write, body: &impl Serialize) -> Result<(), String> {
+    let data = serde_json::to_vec(body).map_err(err)?;
+    if data.len() > LIMIT {
+        return Err("Effect state too large".into());
+    }
+    w.write_all(&(data.len() as u32).to_le_bytes())
+        .and_then(|_| w.write_all(&data))
+        .and_then(|_| w.flush())
+        .map_err(err)
+}
+fn recv<T: serde::de::DeserializeOwned>(r: &mut impl Read) -> Result<T, String> {
+    let mut size = [0; 4];
+    r.read_exact(&mut size).map_err(|_| BROKEN)?;
+    let len = u32::from_le_bytes(size) as usize;
+    if len > LIMIT {
+        return Err("Invalid host reply size".into());
+    }
+    let mut data = vec![0; len];
+    r.read_exact(&mut data).map_err(|_| BROKEN)?;
+    serde_json::from_slice(&data).map_err(|_| "Invalid host reply".into())
+}
+fn encode(audio: &Audio) -> [u8; BYTES] {
+    let mut buffer = [0; BYTES];
+    for (sample, bytes) in audio.iter().flatten().zip(buffer.as_chunks_mut::<4>().0) {
+        *bytes = sample.to_le_bytes();
+    }
+    buffer
+}
+fn decode(bytes: &[u8; BYTES]) -> Audio {
+    let mut data = SILENCE;
+    for (dst, s) in data.iter_mut().flatten().zip(bytes.as_chunks::<4>().0) {
+        *dst = f32::from_le_bytes(*s);
+    }
+    data
+}
+
+pub struct Session {
+    pub(crate) rate: u32,
+    pub info: Info,
+    input: ChildStdin,
+    output: ChildStdout,
+    progress: Arc<AtomicU64>,
+}
+impl Session {
+    /// Call from a worker. The executable and module must both come from
+    /// the running application or an explicit local selection.
+    pub fn spawn(
+        exe: &Path,
+        module: &Path,
+        rate: u32,
+        effect: Option<MasterEffect>,
+    ) -> Result<Self, String> {
+        if let Some(e) = &effect {
+            e.validate()?;
+        }
+        if !module.is_absolute() || !(8000..=192000).contains(&rate) {
+            return Err("Invalid module path or rate".into());
+        }
+        let mut cmd = Command::new(exe);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd
+            .arg("--host-effect")
+            .arg(module)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(err)?;
+        let mut input = child.stdin.take().unwrap();
+        let mut output = child.stdout.take().unwrap();
+        let progress = Arc::new(AtomicU64::new(1));
+        let heartbeat = progress.clone();
+        // Keep ownership of the child outside any blocking read or write.
+        // Odd values mean that the worker is waiting for a response.
+        std::thread::spawn(move || {
+            let mut last = 0;
+            let mut stalled = 0;
+            loop {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                let tick = heartbeat.load(Acquire);
+                if tick == last && tick & 1 == 1 {
+                    stalled += 1;
+                } else {
+                    stalled = 0;
+                }
+                if stalled >= 100 || Arc::strong_count(&heartbeat) == 1 {
+                    if stalled < 100 {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+                last = tick;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let request = Request { rate, effect };
+        send(&mut input, &request)?;
+        let info = recv::<Result<Info, String>>(&mut output)??;
+        info.check()?;
+        if request
+            .effect
+            .as_ref()
+            .is_some_and(|e| e.id != info.effect.id)
+        {
+            return Err("Wrong plug-in ID".into());
+        }
+        progress.store(2, Release);
+        Ok(Self {
+            rate,
+            input,
+            output,
+            info,
+            progress,
+        })
+    }
+    pub fn process(&mut self, block: &Audio, reset: bool) -> Result<Audio, String> {
+        self.progress.fetch_add(1, Release);
+        let mut bytes = [0; BYTES];
+        self.input
+            .write_all(&[if reset { 2 } else { 1 }])
+            .and_then(|_| self.input.write_all(&encode(block)))
+            .and_then(|_| self.input.flush())
+            .and_then(|_| self.output.read_exact(&mut bytes))
+            .map_err(|_| BROKEN)?;
+        self.progress.fetch_add(1, Release);
+        let audio = decode(&bytes);
+        if audio
+            .iter()
+            .flatten()
+            .any(|s| !s.is_finite() || s.abs() > 64.)
+        {
+            return Err("Unsafe plug-in output. Bypassed.".into());
+        }
+        Ok(audio)
+    }
+}
+
+#[cfg(windows)]
+trait Processor {
+    fn info(&self) -> &Info;
+    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String>;
+}
+#[cfg(windows)]
+fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    if !path.is_absolute() || !(8000..=192000).contains(&request.rate) {
+        return Err("Invalid host request".into());
+    }
+    if let Some(effect) = &request.effect {
+        effect.validate()?;
+    }
+    if ext.eq_ignore_ascii_case("clap") {
+        clap::load(path, request)
+    } else if ext.eq_ignore_ascii_case("vst3") {
+        vst::load(path, request)
+    } else {
+        Err("Choose a CLAP or VST3 module".into())
+    }
+}
+#[cfg(windows)]
+pub fn run_child(path: PathBuf) {
+    let mut stdin = std::io::stdin().lock();
+    let mut stdout = std::io::stdout().lock();
+    let plugin = recv::<Request>(&mut stdin).and_then(|req| load(&path, &req));
+    let reply: Result<_, String> = plugin.as_ref().map(|p| p.info()).map_err(Clone::clone);
+    if send(&mut stdout, &reply).is_err() {
+        return;
+    }
+    let Ok(mut plugin) = plugin else {
+        return;
+    };
+    let mut cmd = [0];
+    let mut bytes = [0; BYTES];
+    while stdin.read_exact(&mut cmd).is_ok() && matches!(cmd[0], 1 | 2) {
+        if stdin.read_exact(&mut bytes).is_err() {
+            break;
+        }
+        let Ok(block) = plugin.process(&decode(&bytes), cmd[0] == 2) else {
+            break;
+        };
+        if stdout
+            .write_all(&encode(&block))
+            .and_then(|_| stdout.flush())
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+#[cfg(not(windows))]
+pub fn run_child(_: PathBuf) {
+    let _ = send(
+        &mut std::io::stdout(),
+        &Result::<Info, String>::Err("Requires Windows x64.".into()),
+    );
+}
+
+pub(crate) fn blend(dry: [f32; 2], wet: [f32; 2], mix: u8) -> [f32; 2] {
+    let a = mix as f32 * 0.01;
+    std::array::from_fn(|i| (dry[i] * (1. - a) + wet[i] * a).clamp(-1., 1.))
+}
