@@ -279,6 +279,69 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
     }
 }
 impl Processor for Instance {
+    fn edit(
+        &mut self,
+        hidden: bool,
+        tick: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
+        use clap_sys::ext::gui::*;
+        unsafe {
+            let p = &*self.plugin;
+            let ext = p.get_extension.ok_or("Missing CLAP extensions")?;
+            let gui = ext(p, CLAP_EXT_GUI.as_ptr())
+                .cast::<clap_plugin_gui>()
+                .as_ref()
+                .ok_or("No CLAP editor")?;
+            let save = ext(p, CLAP_EXT_STATE.as_ptr())
+                .cast::<clap_plugin_state>()
+                .as_ref()
+                .and_then(|s| s.save)
+                .ok_or("Editor needs CLAP state support")?;
+            let api = CLAP_WINDOW_API_WIN32.as_ptr();
+            let destroy = gui.destroy.ok_or("No GUI destructor")?;
+            if !gui.is_api_supported.ok_or("No GUI API")?(p, api, false)
+                || !gui.create.ok_or("No GUI factory")?(p, api, false)
+            {
+                return Err("No embedded Win32 editor".into());
+            }
+            let mut parent = None;
+            let result = (|| -> Result<(), String> {
+                let (mut width, mut height) = (0, 0);
+                if !gui.get_size.ok_or("No editor size")?(p, &mut width, &mut height) {
+                    return Err("Could not read editor size".into());
+                }
+                let window = parent.insert(editor::Window::new(width, height)?);
+                let target = clap_window {
+                    api,
+                    specific: clap_window_handle { win32: window.0 },
+                };
+                if !gui.set_parent.ok_or("No parent support")?(p, &target)
+                    || !gui.show.ok_or("No editor window")?(p)
+                {
+                    return Err("Could not attach CLAP editor".into());
+                }
+                window.pump(hidden, || {
+                    tick()?;
+                    self.process(&SILENCE, false)?;
+                    Ok(())
+                })
+            })();
+            if let Some(hide) = gui.hide {
+                hide(p);
+            }
+            destroy(p);
+            result?;
+            let mut bytes = Vec::new();
+            let stream = clap_ostream {
+                ctx: std::ptr::from_mut(&mut bytes).cast(),
+                write: Some(write),
+            };
+            if !save(p, &stream) {
+                return Err("Could not capture edited CLAP state".into());
+            }
+            Ok(bytes)
+        }
+    }
     fn info(&self) -> &Info {
         &self.info
     }

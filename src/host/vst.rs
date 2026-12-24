@@ -301,6 +301,48 @@ fn processing_ok(value: i32) -> bool {
     value == kResultOk || value == kNotImplemented
 }
 impl Processor for Instance {
+    fn edit(
+        &mut self,
+        hidden: bool,
+        tick: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
+        unsafe {
+            // Only a unified component/controller can share edited state
+            // directly. Do not claim to save a detached controller's edits.
+            let controller = self
+                .component
+                .cast::<IEditController>()
+                .ok_or("Separate VST3 controller not supported yet")?;
+            let view = ComPtr::from_raw(controller.createView(c"editor".as_ptr()))
+                .ok_or("No VST3 editor")?;
+            let mut rect: ViewRect = std::mem::zeroed();
+            if view.isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
+                || view.getSize(&mut rect) != kResultOk
+            {
+                return Err("VST3 editor requires an embedded Win32 view".into());
+            }
+            let window = editor::Window::new(
+                rect.right.saturating_sub(rect.left) as u32,
+                rect.bottom.saturating_sub(rect.top) as u32,
+            )?;
+            if view.attached(window.0, kPlatformTypeHWND) != kResultOk {
+                return Err("VST3 editor failed to attach".into());
+            }
+            let result = window.pump(hidden, tick);
+            view.removed();
+            result?;
+            let writer = ComWrapper::new(Stream(Mutex::new(Cursor::new(Vec::new()))));
+            if self
+                .component
+                .getState(writer.as_com_ref::<IBStream>().unwrap().as_ptr())
+                != kResultOk
+            {
+                return Err("VST3 preset unavailable".into());
+            }
+            let data = writer.0.lock().map_err(err)?.get_ref().clone();
+            Ok(data)
+        }
+    }
     fn info(&self) -> &Info {
         &self.info
     }

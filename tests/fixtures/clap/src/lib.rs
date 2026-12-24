@@ -162,7 +162,9 @@ static STATE: clap_plugin_state = clap_plugin_state {
 };
 unsafe extern "C" fn ext(_: *const clap_plugin, id: *const c_char) -> *const c_void {
     let id = CStr::from_ptr(id);
-    if id == CLAP_EXT_AUDIO_PORTS {
+    if id == CLAP_EXT_GUI {
+        std::ptr::addr_of!(GUI).cast()
+    } else if id == CLAP_EXT_AUDIO_PORTS {
         std::ptr::addr_of!(PORTS).cast()
     } else if id == CLAP_EXT_STATE {
         std::ptr::addr_of!(STATE).cast()
@@ -172,3 +174,59 @@ unsafe extern "C" fn ext(_: *const clap_plugin, id: *const c_char) -> *const c_v
         null()
     }
 }
+
+use clap_sys::ext::gui::*;
+unsafe extern "C" fn api(_: *const clap_plugin, id: *const c_char, floating: bool) -> bool {
+    !floating && CStr::from_ptr(id) == CLAP_WINDOW_API_WIN32
+}
+unsafe extern "C" fn gui_size(_: *const clap_plugin, w: *mut u32, h: *mut u32) -> bool {
+    *w = 200;
+    *h = 100;
+    true
+}
+unsafe extern "C" fn parent(p: *const clap_plugin, w: *const clap_window) -> bool {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let hwnd = (*w).specific.win32;
+    if IsWindow(hwnd) == 0 {
+        return false;
+    }
+    let class: Vec<_> = "STATIC\0".encode_utf16().collect();
+    let label: Vec<_> = "Test gain 75%\0".encode_utf16().collect();
+    let child = CreateWindowExW(
+        0,
+        class.as_ptr(),
+        label.as_ptr(),
+        WS_CHILD | WS_VISIBLE,
+        0,
+        0,
+        180,
+        60,
+        hwnd,
+        null_mut(),
+        null_mut(),
+        null_mut(),
+    );
+    if child.is_null() || GetParent(child) != hwnd {
+        return false;
+    }
+    effect(p).gain = 75;
+    true
+}
+static GUI: clap_plugin_gui = clap_plugin_gui {
+    is_api_supported: Some(api),
+    create: Some(api),
+    destroy: Some(noop),
+    set_scale: None,
+    get_size: Some(gui_size),
+    can_resize: None,
+    get_resize_hints: None,
+    adjust_size: None,
+    set_size: None,
+    set_parent: Some(parent),
+    set_transient: None,
+    suggest_title: None,
+    show: Some(ok),
+    hide: Some(ok),
+    get_preferred_api: None,
+};

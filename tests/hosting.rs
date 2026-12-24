@@ -144,3 +144,17 @@ fn live_bridge_aligns_wet_and_dry_resets_and_falls_back_on_failure() {
     }
     assert_eq!(dead.process([0.; 2], 100), [0.25; 2]);
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn win32_parent_opens_an_embedded_clap_editor_and_recalls_edited_gain() {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let preset = run("probe.clap", None).edit(true, &cancel).unwrap();
+    assert_eq!(&*preset.state, &[75]);
+    let mut session = run("probe.clap", Some(preset));
+    assert_eq!(
+        session.process(&[[1., -1.]; BLOCK], false).unwrap()[2],
+        [0.75, -0.75]
+    );
+    assert!(run("gain.vst3", None).edit(true, &cancel).is_err());
+}

@@ -16,6 +16,8 @@ use std::time::Duration;
 #[cfg(windows)]
 mod clap;
 #[cfg(windows)]
+mod editor;
+#[cfg(windows)]
 mod vst;
 pub const BLOCK: usize = 256;
 pub type Audio = [[f32; 2]; BLOCK];
@@ -167,6 +169,42 @@ impl Session {
             progress,
         })
     }
+    /// Edit a temporary instance. Dropping this session kills a stalled
+    /// editor without interrupting the independent playback instance.
+    pub fn edit(
+        mut self,
+        hidden: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<MasterEffect, String> {
+        self.progress.fetch_add(1, Release);
+        self.input
+            .write_all(&[if hidden { 4 } else { 3 }])
+            .and_then(|_| self.input.flush())
+            .map_err(err)?;
+        loop {
+            let mut tag = [0];
+            self.output
+                .read_exact(&mut tag)
+                .map_err(|_| "Editor stopped responding")?;
+            if cancel.load(Acquire) {
+                return Err("Editor cancelled.".into());
+            }
+            match tag[0] {
+                0 => {
+                    self.progress.fetch_add(2, Release);
+                }
+                1 => break,
+                _ => return Err("Invalid editor reply".into()),
+            }
+        }
+        let state = recv::<Result<Vec<u8>, String>>(&mut self.output)??;
+        if state.is_empty() {
+            return Err("Editor did not return a preset".into());
+        }
+        self.info.effect.state = Arc::new(state);
+        self.info.effect.validate()?;
+        Ok(self.info.effect.clone())
+    }
     pub fn process(&mut self, block: &Audio, reset: bool) -> Result<Audio, String> {
         self.progress.fetch_add(1, Release);
         let mut bytes = [0; BYTES];
@@ -192,6 +230,11 @@ impl Session {
 #[cfg(windows)]
 trait Processor {
     fn info(&self) -> &Info;
+    fn edit(
+        &mut self,
+        hidden: bool,
+        tick: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<Vec<u8>, String>;
     fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String>;
 }
 #[cfg(windows)]
@@ -225,7 +268,22 @@ pub fn run_child(path: PathBuf) {
     };
     let mut cmd = [0];
     let mut bytes = [0; BYTES];
-    while stdin.read_exact(&mut cmd).is_ok() && matches!(cmd[0], 1 | 2) {
+    while stdin.read_exact(&mut cmd).is_ok() {
+        if matches!(cmd[0], 3 | 4) {
+            let result = plugin.edit(cmd[0] == 4, &mut || {
+                stdout
+                    .write_all(&[0])
+                    .and_then(|_| stdout.flush())
+                    .map_err(err)
+            });
+            if stdout.write_all(&[1]).is_ok() {
+                let _ = send(&mut stdout, &result);
+            }
+            break;
+        }
+        if !matches!(cmd[0], 1 | 2) {
+            break;
+        }
         if stdin.read_exact(&mut bytes).is_err() {
             break;
         }

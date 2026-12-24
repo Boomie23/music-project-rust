@@ -4,11 +4,19 @@ use super::*;
 use music_project::host::{Live, Monitor, Session};
 
 struct Pending {
+    _cancel: CancelOnDrop,
+    editing: bool,
     rx: mpsc::Receiver<Result<Session, String>>,
     path: PathBuf,
     expected: Option<MasterEffect>,
     restore: bool,
     device: Option<usize>,
+}
+struct CancelOnDrop(Arc<std::sync::atomic::AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
 }
 struct Binding {
     path: PathBuf,
@@ -60,6 +68,9 @@ impl Studio {
         self.master = Master::default();
     }
     fn connect_master(&mut self, path: PathBuf, restore: bool) {
+        self.start_master(path, restore, false)
+    }
+    fn start_master(&mut self, path: PathBuf, restore: bool, editing: bool) {
         if self.master.busy() {
             return;
         }
@@ -67,19 +78,34 @@ impl Studio {
         let rate = self.device.as_ref().map_or(engine::RATE, |d| d.rate);
         let expected = self.project.master_fx.clone();
         let config = if restore { expected.clone() } else { None };
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.master.pending = Some(Pending {
+            _cancel: CancelOnDrop(cancel.clone()),
+            editing,
             rx,
             path: path.clone(),
             expected,
             restore,
             device: self.device.as_ref().map(|d| d.instance),
         });
-        self.master.notice = "Starting isolated host…".into();
+        self.master.notice = if editing {
+            "Close the plug-in window to apply changes."
+        } else {
+            "Starting isolated host…"
+        }
+        .into();
         self.master.selection = None;
         std::thread::spawn(move || {
             let session = std::env::current_exe()
                 .map_err(err)
-                .and_then(|exe| Session::spawn(&exe, &path, rate, config))
+                .and_then(|exe| {
+                    let mut session = Session::spawn(&exe, &path, rate, config)?;
+                    if editing {
+                        let preset = session.edit(false, &cancel)?;
+                        session = Session::spawn(&exe, &path, rate, Some(preset))?;
+                    }
+                    Ok(session)
+                })
                 .and_then(|mut s| {
                     // Test one silent block before replacing a working insert.
                     s.process(&[[0.; 2]; music_project::host::BLOCK], false)?;
@@ -140,10 +166,16 @@ impl Studio {
             }
         };
         let latency = session.info.latency;
-        let effect = if request.restore {
+        let effect = if request.restore && !request.editing {
             request.expected.unwrap()
         } else {
-            let fx = session.info.effect.clone();
+            let mut fx = session.info.effect.clone();
+            if request.editing {
+                if let Some(old) = request.expected {
+                    fx.wet = old.wet;
+                    fx.bypass = old.bypass;
+                }
+            }
             self.before();
             self.project.master_fx = Some(fx.clone());
             fx
@@ -225,6 +257,9 @@ impl Studio {
                         self.seek(self.step);
                     }
                     if let Some(path) = retry {
+                        if ui.button("Editor").clicked() {
+                            self.start_master(path.clone(), true, true);
+                        }
                         if ui.button("Retry").clicked() {
                             self.connect_master(path, true);
                         }
@@ -243,7 +278,7 @@ impl Studio {
             ui.label(ui::abbreviate(&self.master.notice, 80));
         }
         if busy {
-            if ui.button("Cancel load").clicked() {
+            if ui.button("Cancel operation").clicked() {
                 self.master.pending = None;
                 self.master.notice.clear();
             }
