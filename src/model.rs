@@ -9,7 +9,42 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
+pub const SONG_STEPS: usize = BARS * STEPS as usize;
+pub const MAX_CONTROLS: usize = 32768;
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Tempo {
+    pub step: usize,
+    pub bpm: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Meter {
+    pub step: usize,
+    pub beats: u8,
+    pub unit: u8,
+}
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            step: 0,
+            beats: 4,
+            unit: 4,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Control {
+    pub step: usize,
+    pub message: ControlMessage,
+}
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum ControlMessage {
+    Cc(u8, u8),
+    Bend(u16),
+}
 pub const MAX_PATTERNS: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +132,10 @@ impl Sample {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_program: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<Control>,
     pub name: String,
     #[serde(default)]
     pub custom_name: bool,
@@ -116,6 +155,8 @@ pub struct Track {
 impl Track {
     pub fn new(sound: Sound) -> Self {
         Self {
+            midi_program: None,
+            controls: vec![],
             name: sound.name().into(),
             custom_name: false,
             sound,
@@ -143,6 +184,8 @@ impl Track {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie: Option<u32>,
     pub track: usize,
     pub step: u8,
     pub key: u8,
@@ -152,6 +195,7 @@ pub struct Note {
 impl Note {
     pub fn new(track: usize, step: u8, key: u8, len: u8) -> Self {
         Self {
+            tie: None,
             track,
             step,
             key,
@@ -202,6 +246,10 @@ impl Pattern {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tempos: Vec<Tempo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meters: Vec<Meter>,
     pub title: String,
     pub tempo: u16,
     pub swing: u8,
@@ -216,6 +264,14 @@ fn default_lanes() -> Vec<String> {
     (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
 impl Project {
+    pub fn tempo_at(&self, step: usize) -> u16 {
+        let n = self.tempos.partition_point(|t| t.step <= step);
+        self.tempos[..n].last().map_or(self.tempo, |t| t.bpm)
+    }
+    pub fn meter_at(&self, step: usize) -> Meter {
+        let n = self.meters.partition_point(|m| m.step <= step);
+        self.meters[..n].last().copied().unwrap_or_default()
+    }
     pub fn can_record(&self, pattern: usize) -> Result<(), String> {
         let part = self
             .patterns
@@ -230,8 +286,8 @@ impl Project {
         Ok(())
     }
 
-    /// A take is an embedded sample and one trigger, so older version 2
-    /// readers, linked clips, recovery and offline renders share its timing.
+    /// An embedded sample and one trigger share timing across linked clips,
+    /// recovery and offline renders.
     pub fn add_recording(&mut self, pattern: usize, sample: Sample) -> Result<usize, String> {
         self.can_record(pattern)?;
         sample.validate()?;
@@ -264,6 +320,8 @@ impl Project {
         .collect();
         Self {
             version: VERSION,
+            tempos: vec![],
+            meters: vec![],
             title: "Untitled".into(),
             tempo: 140,
             swing: 0,
@@ -430,6 +488,7 @@ impl Project {
             old.name = t.name;
         }
         old.sample = t.sample;
+        old.midi_program = t.midi_program;
         old.sound = t.sound;
     }
     pub fn remove_track(&mut self, index: usize) {
@@ -460,7 +519,36 @@ impl Project {
         {
             return Err("Invalid project settings".into());
         }
+        if self.tempos.len() > SONG_STEPS
+            || self.meters.len() > SONG_STEPS + 1
+            || self.tempos.windows(2).any(|w| w[0].step >= w[1].step)
+            || self.meters.windows(2).any(|w| w[0].step >= w[1].step)
+            || self
+                .tempos
+                .iter()
+                .any(|t| !(1..=SONG_STEPS).contains(&t.step) || !(40..=240).contains(&t.bpm))
+            || self.meters.iter().any(|m| {
+                m.step > SONG_STEPS || m.beats == 0 || !matches!(m.unit, 1 | 2 | 4 | 8 | 16)
+            })
+        {
+            return Err("Invalid tempo or meter map".into());
+        }
+        let mut controls = 0;
         for t in &self.tracks {
+            controls += t.controls.len();
+            if controls > MAX_CONTROLS
+                || t.midi_program.is_some_and(|program| program > 127)
+                || !t.controls.is_sorted_by_key(|e| e.step)
+                || t.controls.iter().any(|e| {
+                    e.step > SONG_STEPS
+                        || match e.message {
+                            ControlMessage::Cc(cc, value) => cc > 127 || value > 127,
+                            ControlMessage::Bend(value) => value > 16383,
+                        }
+                })
+            {
+                return Err("Invalid MIDI program or controller data".into());
+            }
             if t.name.len() > 512
                 || t.level > 100
                 || t.choke > 8
@@ -523,6 +611,9 @@ impl Project {
             if p.patterns.iter().any(|part| part.bars != 1) {
                 return Err("Version 1 supports only one-bar patterns".into());
             }
+            p.version = 2;
+        }
+        if p.version == 2 {
             p.version = VERSION;
         }
         p.validate()?;

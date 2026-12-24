@@ -7,7 +7,7 @@ use std::path::Path;
 const PPQ: u32 = 480;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const MAX_EVENTS: usize = 300_000;
-const LIMIT: usize = BARS * STEPS as usize;
+const LIMIT: usize = SONG_STEPS;
 const PART: usize = MAX_BARS as usize * STEPS as usize;
 type Result<T> = std::result::Result<T, String>;
 
@@ -66,25 +66,38 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
     let end = tick(bars * STEPS as usize);
     let mut events = vec![Vec::new(); project.tracks.len()];
     let mut total = 0;
-    let mut append = |id: usize, bar: usize| -> Result<()> {
+    let mut ties = BTreeMap::new();
+    let mut append = |id: usize, bar: usize, lane: usize| -> Result<()> {
         for n in &project.patterns[id].notes {
             total += 2;
             if total > MAX_EVENTS {
                 return Err("Too many MIDI events. Export one pattern at a time.".into());
             }
             let start = bar * STEPS as usize + n.step as usize;
+            let stop = start + n.len as usize;
+            if let Some(tie) = n.tie {
+                let id = (lane, tie, n.track, n.key);
+                if let Some(&(last, off)) = ties.get(&id) {
+                    if n.step == 0 && last == start {
+                        events[n.track][off] = (tick(stop), 0x80, n.key, 0);
+                        ties.insert(id, (stop, off));
+                        continue;
+                    }
+                }
+                ties.insert(id, (stop, events[n.track].len() + 1));
+            }
             events[n.track].push((tick(start), 0x90u8, n.key, n.velocity));
-            events[n.track].push((tick(start + n.len as usize), 0x80, n.key, 0));
+            events[n.track].push((tick(stop), 0x80, n.key, 0));
         }
         Ok(())
     };
     match mode {
-        Mode::Pattern(id) => append(id, 0)?,
+        Mode::Pattern(id) => append(id, 0, 0)?,
         Mode::Song => {
-            for lane in &project.arrangement {
+            for (lane_id, lane) in project.arrangement.iter().enumerate() {
                 for (bar, id) in lane.iter().enumerate() {
                     if let Some(id) = id {
-                        append(*id, bar)?
+                        append(*id, bar, lane_id)?
                     }
                 }
             }
@@ -97,11 +110,41 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
     let mut file = b"MThd\0\0\0\x06\0\x01".to_vec();
     file.extend_from_slice(&(count as u16).to_be_bytes());
     file.extend_from_slice(&(PPQ as u16).to_be_bytes());
-    let mut tempo = vec![0, 0xff, 0x51, 3];
-    let micros = (60_000_000_f64 / project.tempo as f64).round() as u32;
-    tempo.extend_from_slice(&micros.to_be_bytes()[1..]);
-    tempo.extend_from_slice(&[0, 0xff, 0x58, 4, 4, 2, 24, 8]);
-    finish(&mut tempo, end);
+    let mut tempo = vec![];
+    let mut markers = vec![0];
+    if mode == Mode::Song {
+        markers.extend(project.tempos.iter().map(|t| t.step));
+        markers.extend(project.meters.iter().map(|m| m.step));
+        markers.sort_unstable();
+        markers.dedup();
+    }
+    let mut last = 0;
+    for step in markers.into_iter().take_while(|&s| tick(s) <= end) {
+        let time = tick(step);
+        if step == 0
+            || project
+                .tempos
+                .binary_search_by_key(&step, |t| t.step)
+                .is_ok()
+        {
+            let micros = (60_000_000_f64 / project.tempo_at(step) as f64).round() as u32;
+            variable(time - last, &mut tempo);
+            tempo.extend_from_slice(&[0xff, 0x51, 3]);
+            tempo.extend_from_slice(&micros.to_be_bytes()[1..]);
+            last = time;
+        }
+        let meter = if mode == Mode::Song {
+            project.meter_at(step)
+        } else {
+            Meter::default()
+        };
+        if meter.step == step {
+            variable(time - last, &mut tempo);
+            tempo.extend_from_slice(&[0xff, 0x58, 4, meter.beats, meter.unit.ilog2() as u8, 24, 8]);
+            last = time;
+        }
+    }
+    finish(&mut tempo, end - last);
     chunk(&mut file, &tempo);
     let mut melodic = 0;
     for (t, mut line) in project.tracks.iter().zip(events) {
@@ -123,10 +166,35 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
         let mut track = vec![0, 0xff, 3];
         variable(t.name.len() as u32, &mut track);
         track.extend_from_slice(t.name.as_bytes());
-        if let Some(&(_, program)) = PROGRAMS.iter().find(|&&(sound, _)| sound == t.sound) {
+        if let Some(program) = t.midi_program.or_else(|| {
+            PROGRAMS
+                .iter()
+                .find(|&&(sound, _)| sound == t.sound)
+                .map(|&(_, program)| program)
+        }) {
             track.extend_from_slice(&[0, 0xc0 | channel, program]);
         }
-        line.sort_unstable(); // note-off before a new note at the same tick
+        if mode == Mode::Song {
+            for c in t.controls.iter().take_while(|c| tick(c.step) <= end) {
+                let (kind, a, b) = match c.message {
+                    ControlMessage::Cc(id, value) => (0xb0, id, value),
+                    ControlMessage::Bend(v) => (0xe0, (v & 127) as u8, (v >> 7) as u8),
+                };
+                line.push((tick(c.step), kind, a, b));
+                total += 1;
+            }
+        }
+        // Stable ordering preserves simultaneous controller messages.
+        line.sort_by_key(|&(time, status, _, _)| {
+            (
+                time,
+                match status {
+                    0x80 => 0,
+                    0x90 => 2,
+                    _ => 1,
+                },
+            )
+        });
         let mut last = 0;
         for (time, status, key, velocity) in line {
             variable(time - last, &mut track);
@@ -135,6 +203,9 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
         }
         finish(&mut track, end - last);
         chunk(&mut file, &track);
+    }
+    if total + project.tempos.len() + project.meters.len() > MAX_EVENTS {
+        return Err("Too many MIDI events. Export one pattern at a time.".into());
     }
     atomic_write(path, |out| out.write_all(&file).map_err(err))
 }
@@ -181,7 +252,9 @@ impl<'a> Reader<'a> {
 
 #[derive(Default)]
 struct Score {
-    tempo: Option<u32>,
+    tempos: BTreeMap<usize, u16>,
+    meters: BTreeMap<usize, Meter>,
+    controls: usize,
     end: usize,
     tracks: Vec<Track>,
     notes: Vec<(usize, usize, usize, u8, u8)>,
@@ -203,6 +276,7 @@ impl Score {
         let mut running = None;
         let mut slots = BTreeMap::new();
         let mut programs = [0; 16];
+        let mut controls: [Vec<Control>; 16] = std::array::from_fn(|_| vec![]);
         let mut pending = BTreeMap::new();
         let mut name = String::new();
         loop {
@@ -245,16 +319,29 @@ impl Score {
                             return Err("Malformed MIDI tempo".into());
                         };
                         let us = u32::from_be_bytes([0, a, b, c]);
-                        if us == 0
-                            || self.tempo.is_some_and(|old| old != us)
-                            || self.tempo.is_none() && clock > 0
-                        {
-                            return Err("MIDI import requires a constant tempo.".into());
+                        let bpm = (60_000_000_f64 / us as f64).round() as u16;
+                        if !(40..=240).contains(&bpm) {
+                            return Err("MIDI tempo must be 40–240 BPM.".into());
                         }
-                        self.tempo = Some(us);
+                        self.tempos.insert(position, bpm);
                     }
-                    Some(0x58) if !data.starts_with(&[4, 2]) => {
-                        return Err("Only 4/4 MIDI files are supported.".into())
+                    Some(0x58) => {
+                        let &[beats, exp, _, _] = data else {
+                            return Err("Malformed MIDI meter".into());
+                        };
+                        if beats == 0 || exp > 4 {
+                            return Err(
+                                "Use a MIDI meter with a denominator of 1, 2, 4, 8 or 16.".into()
+                            );
+                        }
+                        self.meters.insert(
+                            position,
+                            Meter {
+                                step: position,
+                                beats,
+                                unit: 1 << exp,
+                            },
+                        );
                     }
                     _ => {}
                 }
@@ -278,6 +365,18 @@ impl Score {
                 continue;
             }
             let value = input.data()?;
+            if matches!(kind, 0xb0 | 0xe0) {
+                let message = if kind == 0xb0 {
+                    ControlMessage::Cc(key, value)
+                } else {
+                    ControlMessage::Bend(key as u16 | ((value as u16) << 7))
+                };
+                controls[ch as usize].push(Control {
+                    step: position,
+                    message,
+                });
+                continue;
+            }
             if !matches!(kind, 0x80 | 0x90) {
                 continue;
             }
@@ -303,7 +402,7 @@ impl Score {
                 .iter()
                 .position(|&(_, p)| p == program)
                 .unwrap_or(0);
-            let slot = (ch, if percussion { key as usize } else { voice });
+            let slot = (ch, if percussion { key } else { program });
             let track = if let Some(&id) = slots.get(&slot) {
                 id
             } else {
@@ -316,6 +415,9 @@ impl Score {
                     PROGRAMS[voice].0
                 });
                 t.echo = 0;
+                if !percussion {
+                    t.midi_program = Some(program);
+                }
                 if !name.is_empty() {
                     t.name = if percussion {
                         format!("{name} {key}")
@@ -334,6 +436,14 @@ impl Score {
         if pending.values().any(|q| !q.is_empty()) {
             return Err("MIDI contains notes without note-offs.".into());
         }
+        for ((channel, _), track) in slots {
+            let events = &controls[channel as usize];
+            self.controls += events.len();
+            if self.controls > MAX_CONTROLS {
+                return Err("Too many MIDI controller events.".into());
+            }
+            self.tracks[track].controls.clone_from(events);
+        }
         Ok(())
     }
     fn build(self, title: String) -> Result<Project> {
@@ -342,10 +452,14 @@ impl Score {
         }
         let mut p = Project::empty();
         p.title = title;
-        p.tempo = (60_000_000_f64 / self.tempo.unwrap_or(500000) as f64).round() as u16;
-        if !(40..=240).contains(&p.tempo) {
-            return Err("MIDI tempo must be 40–240 BPM.".into());
-        }
+        p.tempo = self.tempos.get(&0).copied().unwrap_or(120);
+        p.tempos = self
+            .tempos
+            .into_iter()
+            .filter(|(step, _)| *step != 0)
+            .map(|(step, bpm)| Tempo { step, bpm })
+            .collect();
+        p.meters = self.meters.into_values().collect();
         p.tracks = self.tracks;
         p.patterns.clear();
         let bars = self.end.div_ceil(STEPS as usize);
@@ -356,7 +470,8 @@ impl Score {
                 notes: vec![],
             });
         }
-        for (mut start, end, track, key, velocity) in self.notes {
+        for (i, (mut start, end, track, key, velocity)) in self.notes.into_iter().enumerate() {
+            let tie = (start / PART != (end - 1) / PART).then_some(i as u32);
             while start < end {
                 let pattern = &mut p.patterns[start / PART];
                 let stop = end.min((start / PART + 1) * PART);
@@ -364,6 +479,7 @@ impl Score {
                     return Err("MIDI exceeds 4096 notes per pattern.".into());
                 }
                 pattern.notes.push(Note {
+                    tie,
                     track,
                     step: (start % PART) as u8,
                     key,

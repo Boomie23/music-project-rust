@@ -138,9 +138,12 @@ fn split_sustained_notes_and_reject_truncated_or_unsupported_midi() {
     fs::write(&file, &bytes).unwrap();
     let p = midi::import(&file).unwrap();
     assert_eq!(p.bars(), 9);
+    let tie = p.patterns[0].notes[0].tie;
+    assert!(tie.is_some());
     assert_eq!(
         p.patterns[0].notes[0],
         Note {
+            tie,
             velocity: 77,
             ..Note::new(0, 127, 64, 1)
         }
@@ -148,10 +151,14 @@ fn split_sustained_notes_and_reject_truncated_or_unsupported_midi() {
     assert_eq!(
         p.patterns[1].notes[0],
         Note {
+            tie,
             velocity: 77,
             ..Note::new(0, 0, 64, 1)
         }
     );
+    midi::export(&p, Mode::Song, &file).unwrap();
+    let roundtrip = midi::import(&file).unwrap();
+    assert_eq!(roundtrip.patterns, p.patterns);
     for n in 0..bytes.len() {
         fs::write(&file, &bytes[..n]).unwrap();
         assert!(midi::import(&file).is_err());
@@ -170,5 +177,80 @@ fn split_sustained_notes_and_reject_truncated_or_unsupported_midi() {
     let previous = fs::read(&file).unwrap();
     assert!(midi::export(&Project::empty(), Mode::Song, &file).is_err());
     assert_eq!(fs::read(&file).unwrap(), previous);
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn meter_tempo_controls_and_unmapped_program_survive_project_and_song_export() {
+    let midi_file = path("conductor");
+    let project = midi_file.with_extension("music");
+    fs::write(
+        &midi_file,
+        format0(&[
+            0, 0xff, 0x58, 4, 3, 2, 24, 8, 0, 0xc0, 73, 0, 0xb0, 7, 111, 0, 10, 64, 0, 0x90, 60,
+            99, 0x83, 0x60, 0xff, 0x51, 3, 15, 66, 64, 0, 0xff, 0x58, 4, 6, 3, 24, 8, 0, 0xe0, 0,
+            96, 0, 0xb0, 64, 127, 120, 0x80, 60, 80, 120, 0xb0, 64, 0, 0, 0xff, 0x2f, 0,
+        ]),
+    )
+    .unwrap();
+    let p = midi::import(&midi_file).unwrap();
+    assert_eq!(p.tempo, 120);
+    assert_eq!(p.tempos, [Tempo { step: 4, bpm: 60 }]);
+    assert_eq!(
+        p.meter_at(0),
+        Meter {
+            step: 0,
+            beats: 3,
+            unit: 4
+        }
+    );
+    assert_eq!(
+        p.meter_at(4),
+        Meter {
+            step: 4,
+            beats: 6,
+            unit: 8
+        }
+    );
+    assert_eq!(p.tracks[0].midi_program, Some(73));
+    assert_eq!(p.tracks[0].sound, Sound::Keys);
+    assert_eq!(p.tracks[0].controls.len(), 5);
+    assert_eq!(
+        p.tracks[0].controls[2],
+        Control {
+            step: 4,
+            message: ControlMessage::Bend(12288)
+        }
+    );
+    p.save(&project).unwrap();
+    let saved = Project::load(&project).unwrap();
+    assert_eq!(p, saved);
+    midi::export(&saved, Mode::Song, &midi_file).unwrap();
+    let q = midi::import(&midi_file).unwrap();
+    assert_eq!(p.tempos, q.tempos);
+    assert_eq!(p.meters, q.meters);
+    assert_eq!(p.tracks[0].controls, q.tracks[0].controls);
+    assert_eq!(q.tracks[0].midi_program, Some(73));
+    midi::export(&saved, Mode::Pattern(0), &midi_file).unwrap();
+    let single = midi::import(&midi_file).unwrap();
+    assert!(single.tempos.is_empty() && single.tracks[0].controls.is_empty());
+    assert_eq!(single.meter_at(0), Meter::default());
+    fs::remove_file(project).unwrap();
+    fs::remove_file(midi_file).unwrap();
+}
+
+#[test]
+fn bad_meter_or_tempo_rejected_even_with_playable_notes() {
+    let file = path("invalid-conductor");
+    for event in [
+        &[0, 0xff, 0x58, 4, 3, 5, 24, 8][..],
+        &[0, 0xff, 0x58, 4, 0, 2, 24, 8],
+        &[0, 0xff, 0x51, 3, 0, 1, 1],
+    ] {
+        let mut bytes = event.to_vec();
+        bytes.extend_from_slice(&[0, 0x90, 60, 100, 120, 0x80, 60, 0, 0, 0xff, 0x2f, 0]);
+        fs::write(&file, format0(&bytes)).unwrap();
+        assert!(midi::import(&file).is_err());
+    }
     fs::remove_file(file).unwrap();
 }

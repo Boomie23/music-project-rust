@@ -72,6 +72,20 @@ impl Studio {
                 self.transport.song_loop = None;
                 self.seek(self.step);
             }
+        } else if !self.project.tempos.is_empty() || !self.project.meters.is_empty() {
+            let meter = self.project.meter_at(self.step);
+            s.text(
+                LEFT + 135.,
+                y + 14.,
+                &format!(
+                    "Song    {} BPM    •    {}/{}    /    16-step grid",
+                    self.project.tempo_at(self.step),
+                    meter.beats,
+                    meter.unit
+                ),
+                14.,
+                GREEN,
+            );
         } else {
             s.text(
                 LEFT + 135.,

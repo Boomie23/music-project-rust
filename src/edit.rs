@@ -114,6 +114,7 @@ impl Studio {
         }
         let mut inserted = vec![];
         for mut n in notes {
+            n.tie = None;
             n.step = start + (n.step - first);
             n.track = self.track;
             if !occupied.insert((n.step, n.key)) {

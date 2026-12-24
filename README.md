@@ -1,6 +1,6 @@
 # Music Project
 
-A native Windows beat studio built in Rust. This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+A native Windows beat studio and independent Rust rewrite of [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE). This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
 ## First beat
 
@@ -74,7 +74,13 @@ All MIDI channels play the selected instrument. The recorder accepts notes C0–
 
 Click **Open MIDI** or drop a .mid or .midi file to start an unsaved project. **Export MIDI** writes the active PAT or SONG as a format 1 file with tempo, names, notes, swing timing and velocities. All parts are included, even muted ones. MIDI carries no samples, mixer processing or instrument audio. Use **Save** for the editable project and **Export WAV** for the mix.
 
-Import accepts format 0 and 1 files up to 8 MB, with PPQ timing, 4/4 and one constant tempo of 40–240 BPM. It rounds notes to sixteenths, rounds tempo to whole BPM and divides the timeline into patterns of up to eight bars. Notes crossing those boundaries retrigger. Export and import map Keys, Bass, Pluck, Pad, Saw and Bell to zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Other programs fall back to Keys. Within each track and channel, switching sounds creates separate parts and affects only new notes. Channel 10 splits percussion by key. Pedal, pitch bends and other controllers are ignored.
+Import accepts format 0 and 1 files up to 8 MB with PPQ timing. Notes and MIDI events are quantized to sixteenths. SONG preserves tempo changes at 40–240 BPM rounded to whole BPM, and meters with denominators 1, 2, 4, 8 or 16. The Playlist reports the current tempo and meter. The metronome follows meter changes while the editor keeps a 16-step grid. The header BPM sets the starting tempo. PAT uses that tempo and 4/4.
+
+Long notes remain editable in pieces of up to eight bars. Contiguous pieces on the same lane stay tied during SONG playback and MIDI export. Each pattern plays independently in PAT. Copied and pasted notes start new attacks.
+
+SONG retains controller changes and pitch bends per imported part at their absolute song positions. Playback applies MIDI volume, expression, pan, sustain and melodic pitch bend (±2 semitones). Other CC numbers pass through to MIDI export. The file limit is 32,768 controller messages after splitting parts. Moving a clip leaves its song-level controls and tempo markers in place. PAT excludes song-level events.
+
+Keys, Bass, Pluck, Pad, Saw and Bell use zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Other imported programs use Keys for playback and keep their original program number for export until you replace the sound. Program changes create separate parts for new notes within each track and MIDI channel. Channel 10 separates percussion by key.
 
 The project limits apply after separating parts, including 16 channels, pitches C0–B7, 4,096 notes per pattern and 128 bars. Export reserves channel 10 for percussion, leaving 15 pitched channels. Overlapping copies of the same pitch on one channel can have ambiguous durations in MIDI. The importer pairs them in onset order.
 
@@ -98,7 +104,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 projects open with their original timing. Saves use version 2, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Plug-in hosting, FLP and Sway file import are future work. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Plug-in hosting and FLP import are future work. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

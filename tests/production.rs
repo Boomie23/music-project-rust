@@ -609,3 +609,134 @@ fn cancelled_or_invalid_stem_export_leaves_existing_files_intact() {
     fs::remove_file(marker).unwrap();
     fs::remove_dir(parent).unwrap();
 }
+
+#[test]
+fn version_two_migrates_and_malformed_automation_cannot_replace_it() {
+    let file = temp("v2.music");
+    let p = Project::demo();
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy["version"] = 2.into();
+    std::fs::write(&file, legacy.to_string()).unwrap();
+    let mut loaded = Project::load(&file).unwrap();
+    assert_eq!(loaded, p);
+    loaded.meters = vec![Meter {
+        step: 0,
+        beats: 3,
+        unit: 0,
+    }];
+    assert!(loaded.save(&file).is_err());
+    loaded = p.clone();
+    loaded.tempos = vec![Tempo { step: 3, bpm: 140 }, Tempo { step: 1, bpm: 120 }];
+    assert!(loaded.save(&file).is_err());
+    loaded = p.clone();
+    loaded.tracks[0].controls.push(Control {
+        step: 0,
+        message: ControlMessage::Cc(7, 128),
+    });
+    assert!(loaded.save(&file).is_err());
+    assert_eq!(Project::load(&file).unwrap(), p);
+    std::fs::remove_file(file).unwrap();
+}
+#[test]
+fn tempo_map_tracks_song_clock_across_loops_and_wav() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    p.tempos.push(Tempo { step: 4, bpm: 60 });
+    p.arrangement[0][0] = Some(0);
+    assert_eq!(song_boundary(16, RATE, &p), RATE as u64 * 7 / 2);
+    let mut e = Engine::new(RATE, &p);
+    for pass in 0..2 {
+        for step in 0..16 {
+            let time = pass * song_boundary(16, RATE, &p) + song_boundary(step, RATE, &p);
+            while e.position() < time {
+                e.frame(&p, Mode::Song, true);
+            }
+            e.frame(&p, Mode::Song, true);
+            assert_eq!(e.step, step);
+        }
+    }
+    let file = temp("tempo.wav");
+    for (mode, frames) in [(Mode::Song, RATE * 7 / 2), (Mode::Pattern(0), RATE * 2)] {
+        export(&p, mode, &file).unwrap();
+        assert_eq!(hound::WavReader::open(&file).unwrap().duration(), frames);
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn linked_sustain_matches_an_unsplit_note_across_clip_boundary() {
+    let mut p = Project::empty();
+    p.tempo = 200;
+    p.tracks[6].sound = Sound::Saw;
+    p.arrangement[0][0] = Some(0);
+    p.arrangement[0][1] = Some(1);
+    p.patterns.push(Pattern::default());
+    p.patterns[0].notes.push(Note {
+        tie: Some(3),
+        ..Note::new(6, 14, 60, 2)
+    });
+    p.patterns[1].notes.push(Note {
+        tie: Some(3),
+        ..Note::new(6, 0, 60, 4)
+    });
+    let mut one = p.clone();
+    one.arrangement[0][1] = None;
+    one.patterns[0].bars = 2;
+    one.patterns[0].notes[0] = Note::new(6, 14, 60, 6);
+    let mut a = Engine::new(8000, &p);
+    let mut b = Engine::new(8000, &one);
+    for frame in 0..boundary(32, 8000, &p) {
+        if frame == boundary(15, 8000, &p) {
+            a.sync(&p);
+        }
+        assert_eq!(
+            a.frame(&p, Mode::Song, true),
+            b.frame(&one, Mode::Song, true)
+        );
+    }
+}
+
+#[test]
+fn song_controllers_hold_release_pan_and_mute_a_note() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    p.tracks[6].sound = Sound::Saw;
+    p.tracks[6].echo = 0;
+    p.tracks[6].controls = vec![
+        Control {
+            step: 0,
+            message: ControlMessage::Cc(64, 127),
+        },
+        Control {
+            step: 0,
+            message: ControlMessage::Cc(10, 0),
+        },
+        Control {
+            step: 6,
+            message: ControlMessage::Cc(7, 0),
+        },
+        Control {
+            step: 7,
+            message: ControlMessage::Cc(64, 0),
+        },
+        Control {
+            step: 12,
+            message: ControlMessage::Cc(7, 127),
+        },
+    ];
+    p.patterns[0].notes.push(Note::new(6, 0, 60, 1));
+    p.arrangement[0][0] = Some(0);
+    let mut e = Engine::new(8000, &p);
+    let mut audible = false;
+    for i in 0..16000 {
+        let [l, r] = e.frame(&p, Mode::Song, true);
+        assert_eq!(r, 0.);
+        if (5000..6000).contains(&i) {
+            audible |= l.abs() > 0.01;
+        }
+        if i >= 6000 {
+            assert!(l.abs() < 0.0001);
+        }
+    }
+    assert!(audible);
+}

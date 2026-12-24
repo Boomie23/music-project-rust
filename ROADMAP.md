@@ -1,10 +1,10 @@
 # Music Project roadmap
 
-The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. LYNX SHARE is a workflow reference. The code here is an independent Rust implementation.
+The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. Use [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE) as the sole upstream reference for the Rust rewrite. Track behavior against its [status](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/STATUS.md) and [workflow notes](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/WORKFLOW_FL.md). The implementation here is original Rust.
 
 ## Progress checkpoint · December 24, 2026
 
-15 of 25 implementation items across 0.1–0.5 are complete (60%). Recording and interchange is at 5 of 7 (71%). These counts weight each bullet equally. Hardware validation and the release gate remain open.
+16 of 24 local implementation items across 0.1–0.5 are complete (67%). Recording and interchange is at 6 of 6 (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
 Windows GNU verification covers 43 automated tests. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
@@ -34,12 +34,11 @@ Automated acceptance test passes. A four-bar melody and separate drum pattern sp
 - [x] Ship initial MIDI file exchange in 0.2.1. Open formats 0/1 into a fresh quantized project and export PAT or SONG as format 1. Tests cover swung ticks, running status, note lengths, empty bars and invalid input.
 - [x] Add live MIDI and keyboard input with quantized pattern overdubs. Split held notes at the loop boundary and undo each take in one step.
 - [x] Round-trip the six built-in pitched voices through MIDI program changes. Keep held notes on their original voice.
-- [ ] Extend interchange beyond the initial fixed 4/4, single-tempo grid. Preserve controllers, additional sound assignments and sustained notes across pattern boundaries.
+- [x] Preserve MIDI tempo and meter maps, controllers, program assignments and tied notes across pattern boundaries. Keep the 16-step editing grid and support earlier saves.
 - [x] Add an F10 audio panel with buffer requests, an estimated underrun counter and opt-in input monitoring.
 - [x] Add pattern-length microphone and line-in recording, count-in, trimming, fades and separate-channel overdubs.
-- Add a one-way importer for earlier Sway browser projects.
 
-For acceptance, record a vocal over a loop, check timing against a loopback signal, export stems, and reopen without the original source files. Stem export passes automated alignment, recombination, cancellation and repeated-export checks. The Sway importer still needs an original export or format specification.
+For acceptance, record a vocal over a loop, check timing against a loopback signal, export stems, and reopen without the original source files. Stem export passes automated alignment, recombination, cancellation and repeated-export checks.
 
 ## 0.4 · Mixing and sound design
 

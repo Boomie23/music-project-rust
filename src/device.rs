@@ -153,7 +153,8 @@ where
                 if let Ok(mut bus) = events.try_lock() {
                     let mut tempo_change = false;
                     if let Some(new) = bus.pending.take() {
-                        tempo_change = p.tempo != new.tempo || p.swing != new.swing;
+                        tempo_change =
+                            p.tempo != new.tempo || p.swing != new.swing || p.tempos != new.tempos;
                         bus.retired = Some(std::mem::replace(&mut p, new));
                         engine.sync(&p);
                     }

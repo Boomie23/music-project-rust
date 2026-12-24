@@ -453,7 +453,8 @@ impl Studio {
                                 self.reset(p, None);
                                 self.touch();
                                 self.goto(View::Playlist);
-                                self.status="Imported MIDI on a 1/16 grid. Check instrument assignments and save as .music.".into();
+                                self.status =
+                                    "MIDI imported on a 1/16 grid. Save as .music.".into();
                             }
                             Err(e) => self.status = format!("MIDI import failed • {e}"),
                         }

@@ -8,6 +8,9 @@ mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
 pub use stems::export_stems;
+mod song;
+pub use song::song_boundary;
+use song::Performance;
 
 pub const RATE: u32 = 48000;
 /// Linear conversion of a continuous mono input to the output sample clock.
@@ -76,6 +79,8 @@ pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
 }
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    link: Option<(usize, u32, u8, usize)>,
+    bend_offset: f64,
     live: Option<(u8, u8)>,
     track: usize,
     age: u32,
@@ -108,6 +113,8 @@ impl Voice {
             * seconds
             * decay.min(if t.sound == Sound::Sample { 1. } else { 2. })) as u32;
         Self {
+            link: None,
+            bend_offset: 0.,
             live: None,
             track: note.track,
             age: 0,
@@ -124,13 +131,23 @@ impl Voice {
             prev: 0.,
         }
     }
-    fn tick(&mut self, track: &Track, rate: f32) -> f32 {
+    fn tick(&mut self, track: &Track, rate: f32, controls: Performance) -> f32 {
         if self.age >= self.length.min(self.cut) {
             return 0.;
         }
         let s = track.sound;
         let time = self.age as f32 / rate;
-        let x = time * self.pitch;
+        if s.melodic() && self.live.is_none() && self.age == self.gate && controls.pedal {
+            self.gate += 1;
+            self.length += 1;
+        }
+        let x = if s.melodic() {
+            let phase = (self.age as f64 + self.bend_offset) as f32 / rate * self.pitch;
+            self.bend_offset += (controls.bend - 1.) as f64;
+            phase
+        } else {
+            time * self.pitch
+        };
         let env = (self.age as f32 / self.length as f32).min(1.);
         self.age += 1;
         let result = if s.melodic() {
@@ -240,6 +257,9 @@ struct Mix {
     send: f32,
 }
 pub struct Engine {
+    song_times: Box<[u64]>,
+    controls: [Performance; MAX_TRACKS],
+    prior_step: Option<usize>,
     rate: u32,
     voices: [Voice; POLYPHONY],
     mix: [Mix; MAX_TRACKS],
@@ -262,6 +282,9 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
+            song_times: vec![0; SONG_STEPS + 1].into_boxed_slice(),
+            controls: [Performance::default(); MAX_TRACKS],
+            prior_step: None,
             rate,
             voices: [Voice::default(); POLYPHONY],
             mix: [Mix::default(); MAX_TRACKS],
@@ -288,6 +311,7 @@ impl Engine {
         self.filter.fill(0.);
         self.delay.fill([0.; 2]);
         self.click_samples = 0;
+        self.prior_step = None;
         self.meters.fill(0.);
         self.clock = start;
         self.step = start;
@@ -296,7 +320,17 @@ impl Engine {
         self.sync(p)
     }
     pub fn sync(&mut self, p: &Project) {
+        // Refresh controls without breaking a held tie on a mixer edit.
+        self.controls.fill(Performance::default());
+        if let Some(step) = self.prior_step {
+            for (i, t) in p.tracks.iter().enumerate() {
+                self.controls[i].advance(step, &t.controls);
+            }
+        }
         self.song_steps = p.bars().max(1) * STEPS as usize;
+        if !p.tempos.is_empty() {
+            song::fill_times(&mut self.song_times[..=self.song_steps], p, self.rate);
+        }
         for (i, t) in p.tracks.iter().enumerate() {
             let v = if p.audible(i) {
                 t.level as f32 * 0.01
@@ -351,7 +385,7 @@ impl Engine {
             self.trigger(p, note);
         }
     }
-    fn start_voice(&mut self, p: &Project, n: Note, gate: u32, live: Option<(u8, u8)>) {
+    fn start_voice(&mut self, p: &Project, n: Note, gate: u32, live: Option<(u8, u8)>) -> usize {
         let track = &p.tracks[n.track];
         // Fade competing voices over 3 ms without changing their synthesis envelopes.
         if track.choke != 0 && p.audible(n.track) {
@@ -381,6 +415,35 @@ impl Engine {
             });
         self.voices[idx] = Voice::trigger(n, track, self.rate, gate);
         self.voices[idx].live = live;
+        idx
+    }
+    fn song_note(&mut self, p: &Project, lane: usize, pos: usize, n: Note) {
+        let end = pos + n.len as usize;
+        let gate = if p.tempos.is_empty() {
+            boundary(end, self.rate, p) - boundary(pos, self.rate, p)
+        } else {
+            self.song_times[end] - self.song_times[pos]
+        } as u32;
+        let link = n.tie.map(|id| (lane, id, n.key, end));
+        if let Some(id) = n.tie {
+            if n.step == 0 && pos != 0 {
+                if let Some(v) = self
+                    .voices
+                    .iter_mut()
+                    .find(|v| v.track == n.track && v.link == Some((lane, id, n.key, pos)))
+                {
+                    if p.tracks[n.track].sound.melodic() && v.age < v.length.min(v.cut) {
+                        let tail = v.length - v.gate;
+                        v.gate = v.age + gate;
+                        v.length = v.gate + tail;
+                    }
+                    v.link = link;
+                    return;
+                }
+            }
+        }
+        let i = self.start_voice(p, n, gate, None);
+        self.voices[i].link = link;
     }
     fn sequence(&mut self, p: &Project, mode: Mode) {
         let len = match mode {
@@ -400,31 +463,54 @@ impl Engine {
         };
         let pos = self.step;
         let bar = pos / STEPS as usize;
-        if self.click && pos.is_multiple_of(4) {
+        let meter = if mode == Mode::Song {
+            p.meter_at(pos)
+        } else {
+            Meter::default()
+        };
+        let beat = 16 / meter.unit as usize;
+        if self.click && (pos - meter.step).is_multiple_of(beat) {
             self.click_samples = self.rate / 25;
-            self.accent = pos.is_multiple_of(STEPS as usize);
+            self.accent = (pos - meter.step).is_multiple_of(beat * meter.beats as usize);
         }
-        let mut pattern = |i: usize, step: usize| {
-            if let Some(part) = p.patterns.get(i) {
-                for &n in &part.notes {
-                    if n.step as usize == step {
-                        self.trigger(p, n)
+        match mode {
+            Mode::Pattern(i) => {
+                if let Some(part) = p.patterns.get(i) {
+                    for &n in &part.notes {
+                        if n.step as usize == pos {
+                            self.trigger(p, n);
+                        }
                     }
                 }
             }
-        };
-        match mode {
-            Mode::Pattern(i) => pattern(i, pos),
             Mode::Song => {
+                if self.prior_step != pos.checked_sub(1) || pos == 0 {
+                    self.controls.fill(Performance::default());
+                    for v in &mut self.voices {
+                        v.link = None;
+                    }
+                }
+                self.prior_step = Some(pos);
+                for (i, t) in p.tracks.iter().enumerate() {
+                    self.controls[i].advance(pos, &t.controls);
+                }
                 for lane in 0..LANES {
                     if let Some((start, i)) = p.clip_at(lane, bar) {
-                        pattern(i, pos - start * STEPS as usize)
+                        for &n in &p.patterns[i].notes {
+                            if n.step as usize == pos - start * STEPS as usize {
+                                self.song_note(p, lane, pos, n);
+                            }
+                        }
                     }
                 }
             }
         }
         self.clock += 1;
-        self.next = boundary(self.clock, self.rate, p);
+        self.next = if mode == Mode::Song && !p.tempos.is_empty() {
+            self.frame + (self.song_times[pos + 1] - self.song_times[pos])
+        } else {
+            boundary(self.clock, self.rate, p)
+        };
     }
     pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
         self.mix_frame(p, mode, running, None)
@@ -447,7 +533,7 @@ impl Engine {
         for v in &mut self.voices {
             if v.age < v.length.min(v.cut) {
                 if let Some(t) = p.tracks.get(v.track) {
-                    samples[v.track] += v.tick(t, rate)
+                    samples[v.track] += v.tick(t, rate, self.controls[v.track])
                 } else {
                     v.length = 0;
                 }
@@ -458,8 +544,9 @@ impl Engine {
         for (i, &sample) in samples.iter().enumerate().take(p.tracks.len()) {
             let m = self.mix[i];
             self.filter[i] += m.filter * (sample - self.filter[i]);
-            let l = self.filter[i] * m.left;
-            let r = self.filter[i] * m.right;
+            let (left, right) = self.controls[i].levels();
+            let l = self.filter[i] * m.left * left;
+            let r = self.filter[i] * m.right * right;
             if let Some(taps) = &mut stems {
                 taps[i] = [l, r];
             }
@@ -496,7 +583,7 @@ pub fn peaks(t: &Track) -> Vec<f32> {
     let mut result = vec![0.0f32; 320];
     for i in 0..v.length {
         let col = i as usize * 320 / v.length as usize;
-        result[col] = result[col].max(v.tick(t, 24000.).abs());
+        result[col] = result[col].max(v.tick(t, 24000., Performance::default()).abs());
     }
     result
 }
@@ -511,7 +598,12 @@ fn render_frames(p: &Project, mode: Mode) -> Result<u64, String> {
     if bars == 0 {
         return Err("The Playlist is empty".into());
     }
-    Ok(boundary(STEPS as usize * bars, RATE, p))
+    let end = STEPS as usize * bars;
+    Ok(if mode == Mode::Song {
+        song_boundary(end, RATE, p)
+    } else {
+        boundary(end, RATE, p)
+    })
 }
 pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
     let frames = render_frames(p, mode)?;
