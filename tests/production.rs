@@ -1190,6 +1190,7 @@ fn master_effect_is_data_only_on_reopen_and_requires_explicit_bypass_or_reconnec
     let mut project = Project::empty();
     project.master_fx = Some(MasterEffect {
         id: "CLAP/local.fixture".into(),
+        parameters: Default::default(),
         name: "Fixture".into(),
         state: vec![0, 255, 1].into(),
         wet: 100,
@@ -1210,4 +1211,52 @@ fn master_effect_is_data_only_on_reopen_and_requires_explicit_bypass_or_reconnec
     assert!(project.save(&path).is_err());
     std::fs::remove_file(path).unwrap();
     std::fs::remove_file(output).unwrap();
+}
+
+#[test]
+fn older_effects_have_no_overrides_and_invalid_parameter_lists_are_rejected() {
+    let mut fx: MasterEffect = serde_json::from_str(
+        r#"{"id":"VST3/old","name":"Example","wet":90,"bypass":false,"state":[10]}"#,
+    )
+    .unwrap();
+    assert!(fx.parameters.is_empty());
+    assert!(fx.validate().is_ok());
+    assert!(!serde_json::to_string(&fx).unwrap().contains("parameters"));
+    let value = EffectValue {
+        id: 1,
+        normalized: 0.25,
+    };
+    for values in [
+        vec![value, value],
+        vec![EffectValue {
+            id: u32::MAX,
+            ..value
+        }],
+        vec![EffectValue {
+            normalized: 1.5,
+            ..value
+        }],
+        vec![EffectValue {
+            normalized: -0.1,
+            ..value
+        }],
+        vec![EffectValue {
+            normalized: f64::NAN,
+            ..value
+        }],
+        (0..=CONTROL_LIMIT)
+            .map(|id| EffectValue {
+                id: id as u32,
+                ..value
+            })
+            .collect(),
+    ] {
+        fx.parameters = values.into();
+        assert!(fx.validate().is_err());
+    }
+    fx.parameters = vec![value].into();
+    assert_eq!(
+        serde_json::from_slice::<MasterEffect>(&serde_json::to_vec(&fx).unwrap()).unwrap(),
+        fx
+    );
 }

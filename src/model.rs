@@ -372,17 +372,33 @@ impl Pattern {
     }
 }
 pub const STATE_LIMIT: usize = 4 * 1024 * 1024;
+pub const CONTROL_LIMIT: usize = 512;
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectValue {
+    pub id: u32,
+    pub normalized: f64,
+}
 /// Describes the desired effect. A path is never a project property.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MasterEffect {
     pub id: String,
     pub name: String,
     pub state: Arc<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Arc<Vec<EffectValue>>,
     pub wet: u8,
     pub bypass: bool,
 }
 impl MasterEffect {
     pub fn validate(&self) -> Result<(), String> {
+        let mut ids = std::collections::BTreeSet::new();
+        if self.parameters.len() > CONTROL_LIMIT
+            || self.parameters.iter().any(|p| {
+                p.id == u32::MAX || !(0.0..=1.0).contains(&p.normalized) || !ids.insert(p.id)
+            })
+        {
+            return Err("Invalid or duplicate effect parameter".into());
+        }
         if self.id.is_empty()
             || self.id.len() > 512
             || self.name.is_empty()

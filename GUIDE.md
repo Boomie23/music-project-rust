@@ -1,0 +1,165 @@
+# Music Project · Windows guide
+
+## First project
+
+**Start here** A project holds your sounds, patterns, arrangement and mix. A channel plays one sound. A pattern holds notes for all channels. A clip places that pattern on the song timeline.
+
+**1. Start clean** Save anything you want to keep with Ctrl+S. Choose New or press Ctrl+N. The empty project already has channels. Click its title to rename it.
+
+**2. Choose a sound** Press F6 for the Channel Rack. Click a channel name to select it. Press F8 to search for another sound. Enter adds a channel and Shift+Enter replaces the current sound.
+
+**3. Enter notes** In the Rack, click cells to turn steps on and right-click to erase. Each row is a channel. Each group of four cells is a beat on the standard grid. Use F7 to edit pitch, length and strength.
+
+**4. Check the pattern** Choose PAT and press Space. The current pattern repeats. Adjust BPM to change the speed. Press Home to stop and rewind. Use Ctrl+Z to undo an edit.
+
+**5. Arrange** Press F5 and click an empty Playlist lane to place the pattern. Click another empty bar for a linked copy. Use Clone before editing a variation. Place that new pattern where the song should change.
+
+**6. Check the mix** Choose SONG and play from the beginning. Press F9. Adjust channel faders so the parts balance. Use the master fader to set the overall level.
+
+**7. Keep an editable copy** Press Ctrl+S to save a .music project. Reopen it with Ctrl+O. Save As writes a new copy and makes that copy the current project.
+
+**8. Export** Check PAT or SONG, then press Ctrl+E. WAV gives you one audio file. Ctrl+Alt+E gives you separate tracks for mixing. Keep your .music file for future editing.
+
+## Shortcuts
+
+**F1 or ?** Open this guide from the main workspace. Within the guide, Ctrl+F focuses the search box. Type a control, task or key. Esc closes the guide.
+
+**Space / Home** Play or pause / Stop and rewind. While recording, Space finishes the take.
+
+**L** Switch between PAT and SONG without changing editor. Right-click PAT or SONG to jump to the Rack or Playlist.
+
+**F5 / F6 / F7 / F9** Playlist / Channel Rack / Piano Roll / Mixer.
+
+**F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
+
+**F10 / F11** Audio devices / Plug-in browser and master effect.
+
+**Ctrl+F8 / R / Shift+R** MIDI input / Record notes / Record a microphone or line input.
+
+**Z S X D C V G B H N J M ,** Play the selected sound from its root through the next octave. The last key is comma.
+
+**Ctrl+N / Ctrl+O** New project / Open a project or review an FLP import.
+
+**Ctrl+S / Ctrl+Shift+S** Save / Save As.
+
+**Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z** Undo / Redo.
+
+**Ctrl+I / Ctrl+E** Import a WAV sample / Export WAV.
+
+**Ctrl+Shift+I / Ctrl+Shift+E** Open a MIDI file / Export MIDI.
+
+**Ctrl+Alt+E** Export stems and a separate listening reference.
+
+**Ctrl+A / Ctrl+drag / Shift+click** In the Piano Roll, select all notes on this channel / select a box / toggle individual notes.
+
+**Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+B** Copy / Cut / Paste at the ruler marker / Duplicate after the selection.
+
+**Arrows / Ctrl+Up or Ctrl+Down** Nudge selected notes by one snap division or one semitone. Hold Ctrl for octaves.
+
+**Delete or Backspace / Esc** Erase selected notes / Clear the selection in the Piano Roll.
+
+**Ctrl+wheel** Zoom the Playlist. Drag the ruler to loop a range. Shift-click selects a bar. Right-click the ruler to clear the loop.
+
+## Rack and sounds
+
+**Browser** Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
+
+**Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.
+
+**Channel controls** Click the green light to mute or unmute. Right-click it to solo. Right-click a channel name to rename it. Scroll over the Rack to reach more channels.
+
+**Pattern controls** The arrows beside the pattern name select a pattern. The adjacent + creates an empty one. Clone makes an independent copy. Use the bar count to change length from one to eight bars.
+
+**Bar / Fill every 4** Each Rack page holds 16 steps. Change the page with the Bar arrows. Fill every 4 places regularly spaced steps on this page. Clear channel removes this channel’s notes in the current pattern.
+
+**Swing / Click** Swing delays alternating sixteenth steps to change the feel. Click turns on a metronome for playback and recording.
+
+**Volume / Pan / Pitch** Adjust loudness, left-to-right position and tuning. Drag knobs vertically and double-click to reset them.
+
+**Decay / Cutoff / Delay** Decay controls how quickly a voice fades. Lower cutoff softens the highs. Delay sends signal to a shared echo.
+
+**Choke** Channels with the same choke number cut each other off. Use this for sounds that should never overlap. Choose Off to let them ring.
+
+**Sound** Turn on the envelope to shape onset and release. Attack sets the rise time, decay moves to the sustain level, and release sets the fade after a note ends. A short sample can finish sooner.
+
+**Presets / Stretch** Save preset writes a portable .sound file. Open preset previews it while keeping mixer settings. Stretch sample changes length while approximately preserving pitch. Apply changes keeps the edit. Esc cancels the draft.
+
+## Notes and clips
+
+**Piano Roll · F7** The horizontal axis is time. Higher rows play higher pitches. Drag across a row to draw a note. Drag a note to move it or its right edge to resize it. Right-click to erase. Scroll to other pitches.
+
+**Snap** Choose 1/16, 1/8 or 1/4 for fine or coarse editing. A smaller division gives more positions per bar. Add bars if a pasted group would run past the end.
+
+**Velocity** Adjust the strength of a note in the bottom lane. Notes starting together change together unless you select individual notes first.
+
+**Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. Slides are audible in WAV and omitted from MIDI export.
+
+**Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
+
+**Length and overlap** Clips cannot overlap on one lane. Use another lane for simultaneous patterns. Leave space after each linked copy before lengthening a pattern.
+
+**Loop or export** A ruler selection repeats a section for rehearsal. SONG export renders the whole arrangement, including empty bars. PAT export renders the selected pattern.
+
+## Mixer and effects
+
+**Mixer · F9** A channel fader sets its level. The master fader sets the overall output. Click FX on a channel to change its processing. Playback previews changes. Apply changes makes a single undo step.
+
+**EQ** Boost or cut low, middle and high frequencies. The equalizer runs before compression.
+
+**Compressor** Threshold sets where gain reduction starts. Ratio sets its strength above that level. Attack and release set how quickly it engages and recovers. Wet blends the processed signal with the original.
+
+**Sidechain from** Choose another channel to trigger gain reduction. Its detector uses the signal before that channel’s fader. Set its fader to zero for a silent trigger. Muting disables the trigger too.
+
+**Sends** Echo repeats the sound. Room and Hall add shared spaces of different lengths. Sends follow channel volume.
+
+**Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
+
+**Master plug-in · F11** Scan a folder and select a trusted Windows x64 stereo CLAP or VST3 effect. Load defaults starts a separate process with your Windows permissions. One effect processes the master mix. External instruments are unsupported.
+
+**Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. A crashed helper leaves dry playback. Retry reloads the last accepted settings. The added delay in F11 excludes device latency.
+
+**Editor** Opens a temporary native plug-in window where supported. Close it to apply settings after validation. Cancel operation discards the changes. Playback keeps the previous settings during editing.
+
+**Controls** Search the plug-in’s editable parameters even if it has no editor. Each slider uses a percentage of the available range. Reset sets one parameter to its default. Apply controls tests your settings in a fresh host and keeps the edit as one undo step.
+
+**Reopen an effect** Projects store settings without executable paths. Select the matching trusted module in F11 and choose Restore saved effect. Reconnect or bypass before exporting.
+
+## Devices and recording
+
+**Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Windows may adjust the request. Applying stops playback and mutes monitoring.
+
+**Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.
+
+**Input / Monitor** Choose a microphone or line input and channel, then apply. Check the meter. Use headphones and raise Monitor gradually. Mute silences monitoring. Choose Off and apply to close the input.
+
+**MIDI or keyboard notes** Select the sound and pattern. Choose a MIDI device with Ctrl+F8 or use the typing keys. Set Snap in the Piano Roll. Press R to record and Space to keep the take. Ctrl+Z removes the whole take.
+
+**Audio take · Shift+R** Select the pattern and enable input first. Choose a count-in if needed. Enter compensation only for a measured delay. Space starts the pass and can end it early. The recorder captures dry mono audio.
+
+**Review** Trim and fade the waveform. Trimming normally leaves a gap to preserve timing. Move trimmed audio to the pattern start removes the gap. Preview mix lets you check alignment. Keep take adds a new sample channel.
+
+## Files and recovery
+
+**.music** Save the editable project with embedded samples, mix and automation. Keep copies before major changes. External plug-in binaries stay on your computer.
+
+**.wav** Export a stereo 48 kHz, 16-bit listening copy. The render ends at the final bar, so allow room in your arrangement for effects to fade.
+
+**Stems** Choose a parent folder. Start all exported channel and shared FX files at the same time. Keep 00 Mix.wav muted when recombining stems. It is a separate listening reference with master processing.
+
+**.mid / .midi** Exchange notes and timing with other software. MIDI cannot carry the actual sound of your samples or effects. Opening MIDI creates a new project.
+
+**.flp** Review the read-only import before accepting it. Unsupported material may be omitted and missing instruments can appear as muted placeholders. Save the result as a new .music file.
+
+**Recovery** After an unexpected exit, reopen the DAW without a file. Choose Restore copy to open the snapshot, then Save As to keep it in your own folder. Later keeps the snapshot for another launch. The app schedules a snapshot 30 seconds after the first unsaved change. Save regularly to protect recent edits.
+
+## Troubleshooting
+
+**No sound** Press F10 and check the active output. Check master and channel levels, mute and solo. Try PAT with a pattern that has notes. SONG needs clips in the Playlist.
+
+**Unexpected repeats** Check the Playlist ruler loop and clear it with a right-click. Several linked clips can play the same pattern. Clone a pattern to change one occurrence independently.
+
+**Clicks or slow response** Check load and late blocks in F10 and F11. Try Auto or a larger audio buffer for glitches. Bypass the external effect for lower monitoring delay while recording.
+
+**Wrong export** Check PAT versus SONG before exporting. Use WAV for the sound of the mix, MIDI for editable note data and .music for the whole project.
+
+**Missing shortcut** Close the current dialog or text field first. Some panels reserve Space or Esc while recording, previewing or editing. F1 opens this guide from the main workspace.

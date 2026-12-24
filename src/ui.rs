@@ -1,4 +1,6 @@
 mod audio;
+mod guide;
+pub(super) use guide::Guide;
 mod fx;
 pub(super) use fx::FxEditor;
 use fx::Page;
@@ -533,60 +535,9 @@ impl Studio {
                 });
             });
         } else if self.help {
-            pop("Music Project     /     Quick guide").show(ctx, |ui| {
-                ui.set_width(455.);
-                for (key, help) in [
-                    (
-                        "Space / Home / L",
-                        "Play or pause / Rewind / Switch PAT and SONG",
-                    ),
-                    (
-                        "F8 / Ctrl F / F11",
-                        "Search sounds and effects / F11 scans plug-ins",
-                    ),
-                    (
-                        "F10 / Shift R",
-                        "Audio devices / Record a microphone or line input",
-                    ),
-                    (
-                        "Ctrl F8 / R",
-                        "Choose MIDI input / Record a pattern. Space keeps the take.",
-                    ),
-                    ("F5 / F6 / F7 / F9", "Playlist / Rack / Piano Roll / Mixer"),
-                    ("Ctrl S / Ctrl Shift S", "Save / Save As"),
-                    (
-                        "Ctrl O / N / E",
-                        "Open / New / Export PAT or SONG. Ctrl Alt E exports stems.",
-                    ),
-                    ("Ctrl Z / Y", "Undo / Redo"),
-                    (
-                        "Ctrl Shift I / E",
-                        "Open MIDI as a new project / Export MIDI",
-                    ),
-                    ("Z S X D C V G B H N J M", "Play the selected channel"),
-                    (
-                        "Browser",
-                        "Preview with a click, add with +, replace with right-click.",
-                    ),
-                    ("Rack", "Paint steps. Right-click to erase or solo a light."),
-                    (
-                        "Piano Roll",
-                        "Ctrl+drag selects. Ctrl+B duplicates. Arrows move or transpose.",
-                    ),
-                    (
-                        "Playlist",
-                        "Drag clips to move. Drag the ruler to loop. Ctrl+wheel zooms.",
-                    ),
-                    ("Knobs", "Drag up or down. Double-click to reset."),
-                    (
-                        "WAV",
-                        "Drop on a channel name to replace, elsewhere to add.",
-                    ),
-                ] {
-                    ui.add_space(6.);
-                    ui.colored_label(ORANGE, key);
-                    ui.label(help);
-                }
+            pop("Music Project     /     User guide").show(ctx, |ui| {
+                self.guide.show(ui);
+                ui.separator();
                 ui.add_space(12.);
                 ui.horizontal(|ui| {
                     if ui.button("Close").clicked() {

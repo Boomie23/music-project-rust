@@ -219,3 +219,58 @@ fn helper_ends_when_the_daw_exits_without_cleanup() {
         "orphan helper"
     );
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn editorless_vst3_gain_is_editable_portable_and_rendered() {
+    use music_project::engine::{self, Engine, Mode, RATE};
+    let plugin = run("gain.vst3", None);
+    let mut fx = plugin.info.effect.clone();
+    assert!(fx.state.is_empty());
+    let controls = plugin.controls().unwrap();
+    assert_eq!(controls.len(), 1);
+    let gain = &controls[0];
+    assert_eq!(gain.name, "Gain");
+    assert_eq!(gain.value, 1.);
+    fx.parameters = vec![EffectValue {
+        id: gain.id,
+        normalized: 0.25,
+    }]
+    .into();
+    let mut p = Project::empty();
+    p.tempo = 240;
+    p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    p.master_fx = Some(fx.clone());
+    let path = fixture("vst-gain.music");
+    p.save(&path).unwrap();
+    let p = Project::load(&path).unwrap();
+    assert_eq!(p.master_fx, Some(fx.clone()));
+    let load = || run("gain.vst3", p.master_fx.clone());
+    assert_eq!(load().controls().unwrap()[0].value, 0.25);
+    let mut restored = load();
+    for reset in [false, false, true, false] {
+        assert_eq!(
+            restored.process(&[[0.8, -0.5]; BLOCK], reset).unwrap(),
+            [[0.2, -0.125]; BLOCK]
+        );
+    }
+    let file = fixture("gain-reference.wav");
+    let mode = Mode::Pattern(0);
+    assert!(engine::export_with_effect(&p, mode, &file, Some(run("gain.vst3", None))).is_err());
+    engine::export_with_effect(&p, mode, &file, Some(load())).unwrap();
+    let mut reader = hound::WavReader::open(file).unwrap();
+    let mut pcm = reader.samples::<i16>();
+    let mut synth = Engine::new(RATE, &p);
+    for _ in 0..RATE {
+        for sample in synth.frame(&p, mode, true) {
+            let want = (sample * 0.25 * 32760.).round() as i16;
+            assert!(pcm.next().unwrap().unwrap().abs_diff(want) <= 1);
+        }
+    }
+    fx.parameters = vec![EffectValue {
+        id: 1234,
+        normalized: 0.1,
+    }]
+    .into();
+    assert!(Session::spawn(app(), &fixture("gain.vst3"), 48000, Some(fx)).is_err());
+}

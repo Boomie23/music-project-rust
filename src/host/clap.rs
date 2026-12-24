@@ -4,7 +4,7 @@ use clap_sys::{
     audio_buffer::*,
     entry::*,
     events::*,
-    ext::{audio_ports::*, gui::*, latency::*, state::*},
+    ext::{audio_ports::*, gui::*, latency::*, params::*, state::*},
     factory::plugin_factory::*,
     host::*,
     plugin::*,
@@ -67,11 +67,20 @@ unsafe extern "C" fn restart(h: *const clap_host) {
         .restart
         .store(true, Release);
 }
-unsafe extern "C" fn size(_: *const clap_input_events) -> u32 {
-    0
+unsafe extern "C" fn size(list: *const clap_input_events) -> u32 {
+    (*list)
+        .ctx
+        .cast::<Vec<clap_event_param_value>>()
+        .as_ref()
+        .map_or(0, |v| v.len() as u32)
 }
-unsafe extern "C" fn event(_: *const clap_input_events, _: u32) -> *const clap_event_header {
-    null()
+unsafe extern "C" fn event(list: *const clap_input_events, index: u32) -> *const clap_event_header {
+    (*list)
+        .ctx
+        .cast::<Vec<clap_event_param_value>>()
+        .as_ref()
+        .and_then(|v| v.get(index as usize))
+        .map_or(null(), |e| &e.header)
 }
 unsafe extern "C" fn push(_: *const clap_output_events, _: *const clap_event_header) -> bool {
     false
@@ -102,6 +111,8 @@ unsafe extern "C" fn read(stream: *const clap_istream, data: *mut c_void, n: u64
 }
 
 struct Instance {
+    values: Vec<clap_event_param_value>,
+    pending: bool,
     plugin: *const clap_plugin,
     entry: *const clap_plugin_entry,
     _host: Box<clap_host>,
@@ -175,6 +186,8 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             return Err("CLAP initialization failed".into());
         }
         let mut instance = Instance {
+            values: Vec::new(),
+            pending: false,
             plugin: null(),
             entry,
             _host: host,
@@ -182,6 +195,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             info: Info {
                 effect: MasterEffect {
                     id: String::new(),
+                    parameters: Arc::default(),
                     name: String::new(),
                     wet: 100,
                     bypass: false,
@@ -278,6 +292,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             effect: MasterEffect {
                 id,
                 name,
+                parameters: Arc::default(),
                 state: Arc::new(bytes),
                 wet: 100,
                 bypass: false,
@@ -336,6 +351,92 @@ impl Instance {
     }
 }
 impl Processor for Instance {
+    fn controls(&self) -> Result<Vec<Control>, String> {
+        unsafe {
+            let p = &*self.plugin;
+            let ext = p.get_extension.ok_or("Missing CLAP extensions")?;
+            let Some(params) = ext(p, CLAP_EXT_PARAMS.as_ptr())
+                .cast::<clap_plugin_params>()
+                .as_ref()
+            else {
+                return Ok(Vec::new());
+            };
+            let mut list = Vec::new();
+            for index in 0..params.count.ok_or("Missing CLAP parameter count")?(p).min(8192) {
+                let mut info: clap_param_info = std::mem::zeroed();
+                let mut current = 0.;
+                if !params.get_info.ok_or("Missing CLAP parameter info")?(p, index, &mut info)
+                    || info.flags
+                        & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_BYPASS)
+                        != 0
+                    || !params.get_value.ok_or("Missing CLAP parameter value")?(
+                        p,
+                        info.id,
+                        &mut current,
+                    )
+                {
+                    continue;
+                }
+                let span = info.max_value - info.min_value;
+                let name: Vec<u8> = info
+                    .name
+                    .iter()
+                    .take_while(|&&v| v != 0)
+                    .map(|&v| v as u8)
+                    .collect();
+                let c = Control {
+                    id: info.id,
+                    name: String::from_utf8_lossy(&name).into_owned(),
+                    value: (current - info.min_value) / span,
+                    default: (info.default_value - info.min_value) / span,
+                    min: info.min_value,
+                    max: info.max_value,
+                    steps: if info.flags & CLAP_PARAM_IS_STEPPED != 0 {
+                        span as u32
+                    } else {
+                        0
+                    },
+                };
+                if c.valid() {
+                    list.push(c);
+                }
+                if list.len() == CONTROL_LIMIT {
+                    break;
+                }
+            }
+            Ok(list)
+        }
+    }
+    fn configure(&mut self, values: Arc<Vec<EffectValue>>, controls: &[Control]) {
+        self.values = values
+            .iter()
+            .map(|v| {
+                let c = controls
+                    .iter()
+                    .find(|c| c.id == v.id)
+                    .expect("validated effect control");
+                let value = c.min + (c.max - c.min) * c.snap(v.normalized);
+                clap_event_param_value {
+                    header: clap_event_header {
+                        size: std::mem::size_of::<clap_event_param_value>() as u32,
+                        time: 0,
+                        space_id: CLAP_CORE_EVENT_SPACE_ID,
+                        type_: CLAP_EVENT_PARAM_VALUE,
+                        flags: 0,
+                    },
+                    param_id: v.id,
+                    cookie: null_mut(),
+                    note_id: -1,
+                    port_index: -1,
+                    channel: -1,
+                    key: -1,
+                    value: if c.steps > 0 { value.round() } else { value },
+                }
+            })
+            .collect();
+        self.info.effect.parameters = values;
+        self.pending = true;
+    }
     fn edit(
         &mut self,
         hidden: bool,
@@ -425,6 +526,7 @@ impl Processor for Instance {
             }
             if self.flags.restart.load(Acquire) {
                 self.activate(true)?;
+                self.pending = true;
             }
             let mut src = [input.map(|a| a[0]), input.map(|a| a[1])];
             let mut dst = [[0f32; BLOCK]; 2];
@@ -438,7 +540,12 @@ impl Processor for Instance {
                 constant_mask: 0,
             };
             let in_events = clap_input_events {
-                ctx: null_mut(),
+                ctx: if self.pending || reset {
+                    self.pending = false;
+                    std::ptr::from_ref(&self.values).cast_mut().cast()
+                } else {
+                    null_mut()
+                },
                 size: Some(size),
                 get: Some(event),
             };

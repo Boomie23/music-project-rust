@@ -1,6 +1,8 @@
 //! A single trusted stereo master effect runs in a disposable process.
 //! The real-time callback never talks to a pipe or waits for the child.
-use crate::model::{err, MasterEffect};
+#[cfg(windows)]
+use crate::model::EffectValue;
+use crate::model::{err, MasterEffect, CONTROL_LIMIT};
 mod live;
 pub use live::{Live, Monitor};
 use serde::{Deserialize, Serialize};
@@ -27,6 +29,46 @@ const SILENCE: Audio = [[0.; 2]; BLOCK];
 const BYTES: usize = 8 * BLOCK;
 const BROKEN: &str = "Plug-in stopped responding or crashed. Dry audio restored.";
 const LIMIT: usize = 18 * 1024 * 1024;
+
+/// Display metadata comes from a temporary trusted process. Only the
+/// parameter ID and normalized override are portable project properties.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Control {
+    pub id: u32,
+    pub name: String,
+    pub value: f64,
+    pub default: f64,
+    pub steps: u32,
+    pub min: f64,
+    pub max: f64,
+}
+impl Control {
+    fn valid(&self) -> bool {
+        self.id != u32::MAX
+            && !self.name.trim().is_empty()
+            && self.name.len() <= 1024
+            && (0.0..=1.0).contains(&self.value)
+            && (0.0..=1.0).contains(&self.default)
+            && self.max > self.min
+            && (self.max - self.min).is_finite()
+    }
+    pub fn snap(&self, value: f64) -> f64 {
+        let value = value.clamp(0., 1.);
+        if self.steps == 0 {
+            value
+        } else {
+            let steps = f64::from(self.steps);
+            (value * steps).round() / steps
+        }
+    }
+}
+fn check_controls(controls: &[Control]) -> Result<(), String> {
+    let mut ids = std::collections::BTreeSet::new();
+    if controls.len() > CONTROL_LIMIT || controls.iter().any(|c| !c.valid() || !ids.insert(c.id)) {
+        return Err("Invalid plug-in controls".into());
+    }
+    Ok(())
+}
 
 #[derive(Serialize, Deserialize)]
 struct Request {
@@ -191,6 +233,23 @@ impl Session {
             progress,
         })
     }
+    pub fn controls(mut self) -> Result<Vec<Control>, String> {
+        self.progress.fetch_add(1, Release);
+        self.input
+            .write_all(&[5])
+            .and_then(|_| self.input.flush())
+            .map_err(err)?;
+        let mut controls = recv::<Result<Vec<Control>, String>>(&mut self.output)??;
+        check_controls(&controls)?;
+        for value in self.info.effect.parameters.iter() {
+            let control = controls
+                .iter_mut()
+                .find(|c| c.id == value.id)
+                .ok_or("Missing saved parameter")?;
+            control.value = control.snap(value.normalized);
+        }
+        Ok(controls)
+    }
     /// Edit a temporary instance. Dropping this session kills a stalled
     /// editor without interrupting the independent playback instance.
     pub fn edit(
@@ -224,6 +283,9 @@ impl Session {
             return Err("Editor did not return a preset".into());
         }
         self.info.effect.state = Arc::new(state);
+        // The native editor started with the overrides applied. Its new
+        // preset replaces them, including any edits to the same parameters.
+        self.info.effect.parameters = Arc::default();
         self.info.effect.validate()?;
         Ok(self.info.effect.clone())
     }
@@ -252,6 +314,8 @@ impl Session {
 #[cfg(windows)]
 trait Processor {
     fn info(&self) -> &Info;
+    fn controls(&self) -> Result<Vec<Control>, String>;
+    fn configure(&mut self, values: Arc<Vec<EffectValue>>, controls: &[Control]);
     fn edit(
         &mut self,
         hidden: bool,
@@ -268,13 +332,28 @@ fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
     if let Some(effect) = &request.effect {
         effect.validate()?;
     }
-    if ext.eq_ignore_ascii_case("clap") {
-        clap::load(path, request)
+    let mut plugin = if ext.eq_ignore_ascii_case("clap") {
+        clap::load(path, request)?
     } else if ext.eq_ignore_ascii_case("vst3") {
-        vst::load(path, request)
+        vst::load(path, request)?
     } else {
-        Err("Choose a CLAP or VST3 module".into())
+        return Err("Choose a CLAP or VST3 module".into());
+    };
+    if let Some(fx) = request
+        .effect
+        .as_ref()
+        .filter(|fx| !fx.parameters.is_empty())
+    {
+        let controls = plugin.controls()?;
+        check_controls(&controls)?;
+        for value in fx.parameters.iter() {
+            if !controls.iter().any(|c| c.id == value.id) {
+                return Err("This plug-in version lacks a saved control".into());
+            }
+        }
+        plugin.configure(fx.parameters.clone(), &controls);
     }
+    Ok(plugin)
 }
 #[cfg(windows)]
 pub fn run_child(path: PathBuf) {
@@ -292,12 +371,23 @@ pub fn run_child(path: PathBuf) {
     let mut cmd = [0];
     let mut bytes = [0; BYTES];
     while stdin.read_exact(&mut cmd).is_ok() {
+        if cmd[0] == 5 {
+            let _ = send(&mut stdout, &plugin.controls());
+            break;
+        }
         if matches!(cmd[0], 3 | 4) {
-            let result = plugin.edit(cmd[0] == 4, &mut || {
-                stdout
-                    .write_all(&[0])
-                    .and_then(|_| stdout.flush())
-                    .map_err(err)
+            let prepare = if !plugin.info().effect.parameters.is_empty() {
+                plugin.process(&SILENCE, false).map(|_| ())
+            } else {
+                Ok(())
+            };
+            let result = prepare.and_then(|_| {
+                plugin.edit(cmd[0] == 4, &mut || {
+                    stdout
+                        .write_all(&[0])
+                        .and_then(|_| stdout.flush())
+                        .map_err(err)
+                })
             });
             if stdout.write_all(&[1]).is_ok() {
                 let _ = send(&mut stdout, &result);

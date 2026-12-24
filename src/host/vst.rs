@@ -140,6 +140,8 @@ impl Drop for Module {
 }
 struct Instance {
     info: Info,
+    changes: Option<ComWrapper<controller::Changes>>,
+    pending: bool,
     processor: ComPtr<IAudioProcessor>,
     component: ComPtr<IComponent>,
     _context: ComWrapper<Application>,
@@ -233,6 +235,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             effect: MasterEffect {
                 id,
                 name: text(&class.name),
+                parameters: Arc::default(),
                 state: Arc::default(),
                 wet: 100,
                 bypass: false,
@@ -241,6 +244,8 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
         };
         let mut plugin = Instance {
             info,
+            changes: None,
+            pending: false,
             processor,
             component,
             _context: context,
@@ -305,6 +310,14 @@ fn processing_ok(value: i32) -> bool {
     value == kResultOk || value == kNotImplemented
 }
 impl Processor for Instance {
+    fn controls(&self) -> Result<Vec<Control>, String> {
+        unsafe { controller::inspect(self) }
+    }
+    fn configure(&mut self, values: Arc<Vec<EffectValue>>, _: &[Control]) {
+        self.changes = Some(controller::Changes::preset(&values));
+        self.info.effect.parameters = values;
+        self.pending = true;
+    }
     fn edit(
         &mut self,
         hidden: bool,
@@ -328,7 +341,15 @@ impl Processor for Instance {
         &self.info
     }
     fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
-        self.run(input, reset, null_mut())
+        let changes = if reset || self.pending {
+            self.pending = false;
+            self.changes.as_ref().map_or(null_mut(), |c| {
+                c.as_com_ref::<IParameterChanges>().unwrap().as_ptr()
+            })
+        } else {
+            null_mut()
+        };
+        self.run(input, reset, changes)
     }
 }
 impl Instance {

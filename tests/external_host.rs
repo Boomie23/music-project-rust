@@ -122,3 +122,32 @@ fn mono_bus_rejected_without_downmixing() {
         assert!(message.contains("stereo"), "{name} returned {message}");
     }
 }
+
+#[test]
+#[ignore = "Build the DPF examples locally first"]
+fn generic_controls_reach_both_native_processors() {
+    for name in ["d_meters.vst3", "d_meters.clap"] {
+        let plugin = open(name, None).unwrap();
+        let mut fx = plugin.info.effect.clone();
+        let controls = plugin.controls().unwrap();
+        let color = controls
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case("color"))
+            .unwrap();
+        assert_eq!(color.steps, 1);
+        assert!(controls.iter().all(|c| !c.name.starts_with("out-")));
+        assert_eq!(color.snap(0.9), 1.);
+        fx.parameters = vec![EffectValue {
+            id: color.id,
+            normalized: 1.,
+        }]
+        .into();
+        let mut active = open(name, Some(fx.clone())).unwrap();
+        active.process(&[[0.; 2]; BLOCK], true).unwrap();
+        let preset = active.edit(true, &AtomicBool::new(false)).unwrap();
+        assert_ne!(fx.state, preset.state, "{name} lost the control override");
+        assert!(preset.parameters.is_empty());
+        let again = open(name, Some(preset)).unwrap().controls().unwrap();
+        assert_eq!(again.iter().find(|p| p.id == color.id).unwrap().value, 1.);
+    }
+}

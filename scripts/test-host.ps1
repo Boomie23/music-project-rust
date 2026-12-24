@@ -20,6 +20,10 @@ try {
     if ($Release) { $profile = @('--release') }
     cargo test --locked @profile --test hosting -- --ignored --nocapture
     if ($LASTEXITCODE) {throw 'Host tests failed.'}
+    cargo build --locked @profile
+    if ($LASTEXITCODE) {throw 'Could not build the helper executable.'}
+    cargo test --locked @profile --bin music-project master_control_history -- --ignored --nocapture
+    if ($LASTEXITCODE) {throw 'Host control history test failed.'}
 } finally {
     Pop-Location
 }

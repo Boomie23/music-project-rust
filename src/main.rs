@@ -124,6 +124,7 @@ struct Studio {
     waveforms: Vec<Vec<f32>>,
     custom: Vec<f32>,
     help: bool,
+    guide: ui::Guide,
     closing: bool,
     recovery: Option<recovery::Recovery>,
     recoverable: Vec<PathBuf>,
@@ -190,6 +191,7 @@ impl Studio {
             waveforms,
             custom: vec![],
             help: false,
+            guide: ui::Guide::default(),
             closing: false,
             recovery: None,
             recoverable: Vec::new(),
@@ -623,7 +625,11 @@ impl Studio {
             return;
         }
         if self.plugins.open {
+            if key(Escape) && self.master.discard_draft() {
+                return;
+            }
             if key(Escape) || key(F11) {
+                self.master.discard_draft();
                 self.plugins.open = false;
             }
             return;

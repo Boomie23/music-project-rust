@@ -1,15 +1,57 @@
 //! Session-only bindings. Opening a project, a recovery file or a preset
 //! never executes a DLL path supplied by a file.
 use super::*;
-use music_project::host::{Live, Monitor, Session};
+use music_project::host::{Control, Live, Monitor, Session};
+
+enum Operation {
+    Defaults,
+    Restore,
+    Editor,
+    Inspect,
+    Apply(Arc<Vec<EffectValue>>),
+}
+enum Reply {
+    Ready(Session),
+    Controls(Vec<Control>),
+}
+struct Draft {
+    controls: Vec<Control>,
+    original: Vec<f64>,
+    search: String,
+}
+impl Draft {
+    fn new(controls: Vec<Control>) -> Self {
+        Self {
+            original: controls.iter().map(|c| c.value).collect(),
+            controls,
+            search: String::new(),
+        }
+    }
+    fn values(&self, fx: &MasterEffect) -> Vec<EffectValue> {
+        let mut values = fx.parameters.as_ref().clone();
+        for (c, &original) in self.controls.iter().zip(&self.original) {
+            if c.value == original {
+                continue;
+            }
+            if let Some(value) = values.iter_mut().find(|p| p.id == c.id) {
+                value.normalized = c.snap(c.value);
+            } else {
+                values.push(EffectValue {
+                    id: c.id,
+                    normalized: c.snap(c.value),
+                });
+            }
+        }
+        values
+    }
+}
 
 struct Pending {
     _cancel: CancelOnDrop,
-    editing: bool,
-    rx: mpsc::Receiver<Result<Session, String>>,
+    op: Operation,
+    rx: mpsc::Receiver<Result<Reply, String>>,
     path: PathBuf,
     expected: Option<MasterEffect>,
-    restore: bool,
     device: Option<usize>,
 }
 struct CancelOnDrop(Arc<std::sync::atomic::AtomicBool>);
@@ -28,7 +70,9 @@ struct Binding {
 }
 impl Binding {
     fn matches(&self, fx: &MasterEffect) -> bool {
-        self.effect.id == fx.id && Arc::ptr_eq(&self.effect.state, &fx.state)
+        self.effect.id == fx.id
+            && Arc::ptr_eq(&self.effect.state, &fx.state)
+            && Arc::ptr_eq(&self.effect.parameters, &fx.parameters)
     }
 }
 #[derive(Default)]
@@ -38,8 +82,12 @@ pub(crate) struct Master {
     notice: String,
     selection: Option<PathBuf>,
     mix: Option<u8>,
+    draft: Option<Draft>,
 }
 impl Master {
+    pub fn discard_draft(&mut self) -> bool {
+        self.draft.take().is_some()
+    }
     pub fn exporter(&self, project: &Project) -> Option<PathBuf> {
         let fx = project.active_effect()?;
         self.binding
@@ -68,24 +116,40 @@ impl Studio {
         self.master = Master::default();
     }
     fn connect_master(&mut self, path: PathBuf, restore: bool) {
-        self.start_master(path, restore, false)
+        self.start_master(
+            path,
+            if restore {
+                Operation::Restore
+            } else {
+                Operation::Defaults
+            },
+        )
     }
-    fn start_master(&mut self, path: PathBuf, restore: bool, editing: bool) {
+    fn start_master(&mut self, path: PathBuf, op: Operation) {
         if self.master.busy() {
             return;
         }
         let (tx, rx) = mpsc::channel();
         let rate = self.device.as_ref().map_or(engine::RATE, |d| d.rate);
         let expected = self.project.master_fx.clone();
-        let config = if restore { expected.clone() } else { None };
+        let editing = matches!(op, Operation::Editor);
+        let inspect = matches!(op, Operation::Inspect);
+        let config = match &op {
+            Operation::Defaults => None,
+            Operation::Apply(values) => expected.clone().map(|mut fx| {
+                fx.parameters = values.clone();
+                fx
+            }),
+            _ => expected.clone(),
+        };
+        self.master.draft = None;
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.master.pending = Some(Pending {
             _cancel: CancelOnDrop(cancel.clone()),
-            editing,
+            op,
             rx,
             path: path.clone(),
             expected,
-            restore,
             device: self.device.as_ref().map(|d| d.instance),
         });
         self.master.notice = if editing {
@@ -109,21 +173,19 @@ impl Studio {
                     })
                     .join("music-project.exe"),
             );
-            let session = program
-                .map_err(err)
-                .and_then(|exe| {
-                    let mut session = Session::spawn(&exe, &path, rate, config)?;
-                    if editing {
-                        let preset = session.edit(false, &cancel)?;
-                        session = Session::spawn(&exe, &path, rate, Some(preset))?;
-                    }
-                    Ok(session)
-                })
-                .and_then(|mut s| {
-                    // Test one silent block before replacing a working insert.
-                    s.process(&[[0.; 2]; music_project::host::BLOCK], false)?;
-                    Ok(s)
-                });
+            let session = program.map_err(err).and_then(|exe| {
+                let mut session = Session::spawn(&exe, &path, rate, config)?;
+                if inspect {
+                    return session.controls().map(Reply::Controls);
+                }
+                if editing {
+                    let preset = session.edit(false, &cancel)?;
+                    session = Session::spawn(&exe, &path, rate, Some(preset))?;
+                }
+                // Test one silent block before replacing a working insert.
+                session.process(&[[0.; 2]; music_project::host::BLOCK], false)?;
+                Ok(Reply::Ready(session))
+            });
             let _ = tx.send(session);
         });
     }
@@ -136,7 +198,24 @@ impl Studio {
                 .as_ref()
                 .is_some_and(|fx| b.matches(fx))
             {
-                self.forget_master();
+                // Undoing a control edit preserves the original state Arc.
+                // Reopen only that same approved, still-working module. A
+                // deserialized project cannot supply this session identity.
+                if let Some(fx) = self.project.master_fx.as_ref().filter(|fx| {
+                    !b.failed && b.effect.id == fx.id && Arc::ptr_eq(&b.effect.state, &fx.state)
+                }) {
+                    let path = b.path.clone();
+                    b.effect = fx.clone();
+                    b.monitor = None;
+                    b.failed = true;
+                    if let Some(device) = &self.device {
+                        device.route(None);
+                    }
+                    self.master.pending = None;
+                    self.connect_master(path, true);
+                } else {
+                    self.forget_master();
+                }
                 return;
             }
             if !b.failed && b.monitor.as_ref().is_some_and(Monitor::failed) {
@@ -171,7 +250,16 @@ impl Studio {
             return;
         }
         let session = match result {
-            Ok(s) => s,
+            Ok(Reply::Ready(s)) => s,
+            Ok(Reply::Controls(controls)) => {
+                if controls.is_empty() {
+                    self.master.notice = "This plug-in exposes no editable controls.".into();
+                } else {
+                    self.master.notice.clear();
+                    self.master.draft = Some(Draft::new(controls));
+                }
+                return;
+            }
             Err(msg) => {
                 self.master.notice = msg.clone();
                 self.status = msg;
@@ -179,17 +267,22 @@ impl Studio {
             }
         };
         let latency = session.info.latency;
-        let effect = if request.restore && !request.editing {
+        let effect = if matches!(request.op, Operation::Restore) {
             request.expected.unwrap()
         } else {
             let mut fx = session.info.effect.clone();
-            if request.editing {
+            if matches!(request.op, Operation::Editor | Operation::Apply(_)) {
                 if let Some(old) = request.expected {
                     fx.wet = old.wet;
                     fx.bypass = old.bypass;
+                    if matches!(request.op, Operation::Apply(_)) {
+                        fx.state = old.state;
+                    }
                 }
             }
-            self.before();
+            if self.project.master_fx.as_ref() != Some(&fx) {
+                self.before();
+            }
             self.project.master_fx = Some(fx.clone());
             fx
         };
@@ -211,6 +304,82 @@ impl Studio {
         self.status = "Master effect ready    /    F11 for settings".into();
     }
 
+    fn control_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(fx) = self.project.master_fx.clone() else {
+            self.master.draft = None;
+            return;
+        };
+        let Some(draft) = &mut self.master.draft else {
+            return;
+        };
+        ui.label(format!("{}    /    Controls", ui::abbreviate(&fx.name, 42)));
+        ui.small("Values are percentages of each control's range. Apply to update playback.");
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.search)
+                .hint_text("Find a parameter")
+                .char_limit(90),
+        );
+        let search = draft.search.trim().to_lowercase();
+        let mut count = 0;
+        egui::ScrollArea::vertical()
+            .id_salt("master_controls")
+            .max_height(310.)
+            .show(ui, |ui| {
+                for c in draft
+                    .controls
+                    .iter_mut()
+                    .filter(|c| c.name.to_lowercase().contains(&search))
+                {
+                    count += 1;
+                    ui.push_id(c.id, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([220., 24.], egui::Label::new(&c.name).truncate())
+                                .on_hover_text(&c.name);
+                            let mut percent = c.value * 100.;
+                            let mut slider = egui::Slider::new(&mut percent, 0.0..=100.0)
+                                .suffix("%")
+                                .max_decimals(3);
+                            if c.steps > 0 {
+                                slider = slider.step_by(100. / f64::from(c.steps));
+                            }
+                            if ui.add(slider).changed() {
+                                c.value = c.snap(percent / 100.);
+                            }
+                            if ui.small_button("Reset").clicked() {
+                                c.value = c.snap(c.default);
+                            }
+                        });
+                    });
+                }
+                if count == 0 {
+                    ui.label("No matching controls.");
+                }
+            });
+        ui.separator();
+        let changed = draft
+            .controls
+            .iter()
+            .zip(&draft.original)
+            .any(|(c, old)| c.value != *old);
+        let (apply, cancel) = ui
+            .horizontal(|ui| {
+                (
+                    ui.add_enabled(changed, egui::Button::new("Apply controls"))
+                        .clicked(),
+                    ui.button("Cancel").clicked(),
+                )
+            })
+            .inner;
+        if apply {
+            let values = draft.values(&fx);
+            if let Some(binding) = self.master.binding.as_ref().filter(|b| b.matches(&fx)) {
+                self.start_master(binding.path.clone(), Operation::Apply(Arc::new(values)));
+            }
+        } else if cancel {
+            self.master.discard_draft();
+        }
+    }
+
     pub(crate) fn master_panel(&mut self, ui: &mut egui::Ui) {
         ui.set_width(540.);
         ui.horizontal(|ui| {
@@ -227,9 +396,14 @@ impl Studio {
             }
         });
         let busy = self.master.busy();
+        if self.master.draft.is_some() {
+            self.control_panel(ui);
+            return;
+        }
         if let Some(fx) = self.project.master_fx.clone() {
             let binding = self.master.binding.as_ref().filter(|b| b.matches(&fx));
             let label = match binding {
+                Some(b) if b.failed && busy => "Reconnecting • dry".into(),
                 Some(b) if b.failed => "Host stopped • dry".into(),
                 Some(_) if fx.bypass || fx.wet == 0 => "Bypassed".into(),
                 Some(b) => match &b.monitor {
@@ -258,7 +432,7 @@ impl Studio {
                 ));
             }
             ui.add_enabled_ui(!busy, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let mut wet = self.master.mix.unwrap_or(fx.wet);
                     let response =
                         ui.add(egui::Slider::new(&mut wet, 0..=100).suffix("%").text("Wet"));
@@ -283,7 +457,10 @@ impl Studio {
                     }
                     if let Some(path) = retry {
                         if ui.button("Editor").clicked() {
-                            self.start_master(path.clone(), true, true);
+                            self.start_master(path.clone(), Operation::Editor);
+                        }
+                        if ui.button("Controls").clicked() {
+                            self.start_master(path.clone(), Operation::Inspect);
                         }
                         if ui.button("Retry").clicked() {
                             self.connect_master(path, true);
@@ -425,4 +602,69 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
         1,
         "Switching hardware must not edit the project"
     );
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn master_control_history_reconnects_only_the_current_session() {
+    fn settle(a: &mut Studio) {
+        let start = std::time::Instant::now();
+        loop {
+            a.poll_master();
+            if !a.master.busy() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        assert!(
+            a.master.exporter(&a.project).is_some(),
+            "{}",
+            a.master.notice
+        );
+    }
+    let mut a = Studio::new(Project::empty(), false);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/gain.vst3");
+    a.connect_master(path.clone(), false);
+    settle(&mut a);
+    a.start_master(path.clone(), Operation::Inspect);
+    settle(&mut a);
+    let draft = a.master.draft.as_mut().unwrap();
+    assert_eq!(draft.controls[0].name, "Gain");
+    draft.controls[0].value = 0.25;
+    let values = draft.values(a.project.master_fx.as_ref().unwrap());
+    assert_eq!(a.undo.len(), 1);
+    a.start_master(path.clone(), Operation::Apply(values.into()));
+    settle(&mut a);
+    assert_eq!(a.undo.len(), 2);
+    let edited = a.project.clone();
+    assert_eq!(
+        edited.master_fx.as_ref().unwrap().parameters[0].normalized,
+        0.25
+    );
+    a.travel(false);
+    settle(&mut a);
+    assert!(a.project.master_fx.as_ref().unwrap().parameters.is_empty());
+    a.travel(true);
+    settle(&mut a);
+    assert_eq!(a.project, edited);
+    a.start_master(
+        path,
+        Operation::Apply(
+            vec![EffectValue {
+                id: 500,
+                normalized: 0.1,
+            }]
+            .into(),
+        ),
+    );
+    settle(&mut a);
+    assert!(!a.master.notice.is_empty());
+    assert_eq!(a.undo.len(), 2);
+    assert_eq!(a.project, edited);
+    let loaded = serde_json::from_slice(&serde_json::to_vec(&edited).unwrap()).unwrap();
+    a.reset(loaded, None);
+    a.poll_master();
+    assert!(!a.master.busy() && a.master.exporter(&a.project).is_none());
 }

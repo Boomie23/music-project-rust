@@ -6,7 +6,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 73 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Ten separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
+Windows GNU verification covers 76 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Thirteen separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -29,6 +29,8 @@ The native Save As and Open dialogs passed a desktop project round trip on Windo
 - [x] Read version 1 projects and validate clip spans before saving version 2.
 - [x] Write atomic recovery snapshots off the UI thread and offer abandoned sessions on startup.
 
+F1 or ? opens the searchable [Windows user guide](GUIDE.md) with eight topics. Ctrl+F focuses the guide search while it is open. The guide and its shortcut page are generated as offline HTML for the Windows package. All eight topics fit at 1050 × 690 and 1280 × 820.
+
 F8 and Ctrl+F open a searchable Quick Add panel for built-in sounds and embedded samples. Ctrl+F8 opens MIDI devices. L switches PAT and SONG in place.
 
 Automated acceptance test passes. A four-bar melody and separate drum pattern span 32 bars. The test reopens the project and checks PAT and SONG WAV lengths and note onsets.
@@ -48,22 +50,22 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 - [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. Insert order and reverb times are fixed.
 - [x] Add volume envelopes, per-note slides, offline time stretching, stereo WAV sampling and portable sound presets. The Sound panel previews edits. The Slide lane edits a whole column or selected notes. Live audio takes remain mono.
-- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. Mean processing time took 13.46–13.88% of the block budget, p99 took 20.56–22.98% and no block missed its deadline. Figures reflect one run on the development PC.
+- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. Mean processing time took 15.93–16.08% of the block budget, p99 took 23.69–25.29% and no block missed its deadline. Figures reflect one run on the development PC.
 
-The silent Windows test ran the demo with internal effects enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz with peak load up to 16.2%, zero estimated underruns and zero over-budget blocks. Only the offline test exercised seven distinct block sizes. Repeat on other drivers and run longer hardware tests before release.
+The silent Windows test ran the demo with internal effects enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz with peak load up to 18.3%, zero estimated underruns and zero over-budget blocks. Only the offline test exercised seven distinct block sizes. Repeat on other drivers and run longer hardware tests before release.
 
 ## 0.5 · Plug-ins and project compatibility
 
 - [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
 - [x] Implement plug-in hosting and test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
 
-One stereo CLAP or VST3 master processor runs in an isolated worker with bounded queues and a watchdog. F11 connects trusted effects, controls wet mix and bypass, opens embedded Win32 editors and retries failed hosts. Seven opt-in checks use the vst3-rs gain example and a purpose-built CLAP delay to cover preset recall, live and offline alignment, exact reference mixes, failed export preservation, console output, child exit, timeout and Windows cleanup when the parent exits abruptly. Three more checks use DISTRHO Meters and Latency. They exercise an actual edit in both hidden Win32 views, reopen the saved preset, reset processing and reject unsupported mono buses. Test visible editors at different scales and with other plug-ins before distribution. External instruments, sidechains, automation and multiple inserts remain outside this milestone.
+One stereo CLAP or VST3 master processor runs in an isolated worker with bounded queues and a watchdog. F11 connects trusted effects, controls wet mix and bypass, opens embedded Win32 editors and retries failed hosts. Nine opt-in checks use the vst3-rs gain example and a purpose-built CLAP delay to cover preset recall, live and offline alignment, exact reference mixes, failed export preservation, editorless parameter edits, undo and redo, console output, child exit, timeout and Windows cleanup when the parent exits abruptly. Four more checks use DISTRHO Meters and Latency. They exercise an actual edit in both hidden Win32 views, apply generic parameter overrides, reopen the saved preset, reset processing and reject unsupported mono buses. Test visible editors at different scales and with other plug-ins before distribution. External instruments, sidechains, automation and multiple inserts remain outside this milestone.
 
 - [x] Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created fixtures. The review shows unsupported plug-ins and omitted material before importing muted placeholders. Test real user-authored files before claiming broad compatibility.
 - [x] Review licensing before integrating third-party code or redistributing any plug-in. See the [engineering review](LICENSE-REVIEW.md) and offline inventory script. No SDK or plug-in is bundled. Final notices and package review remain open.
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 73 debug and 73 release tests, Nextest, ten separate hosting tests in each profile and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The local Windows GNU build passed formatting, strict Clippy, 76 debug and 76 release tests, Nextest, thirteen separate hosting tests in each profile and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.

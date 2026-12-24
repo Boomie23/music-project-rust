@@ -58,7 +58,17 @@ impl IParamValueQueueTrait for Point {
         kNotImplemented
     }
 }
-struct Changes(Vec<ComWrapper<Point>>);
+pub(super) struct Changes(Vec<ComWrapper<Point>>);
+impl Changes {
+    pub(super) fn preset(values: &[EffectValue]) -> ComWrapper<Self> {
+        ComWrapper::new(Self(
+            values
+                .iter()
+                .map(|v| ComWrapper::new(Point(v.id, v.normalized)))
+                .collect(),
+        ))
+    }
+}
 impl Class for Changes {
     type Interfaces = (IParameterChanges,);
 }
@@ -193,6 +203,9 @@ impl Controller {
                 }
             }
         }
+        for value in instance.info.effect.parameters.iter() {
+            edit.setParamNormalized(value.id, value.normalized);
+        }
         Ok(controller)
     }
 
@@ -219,6 +232,41 @@ impl Controller {
     }
 }
 
+pub(super) unsafe fn inspect(instance: &Instance) -> Result<Vec<Control>, String> {
+    use ParameterInfo_::ParameterFlags_::*;
+    let controller = Controller::open(instance)?;
+    let edit = &controller.edit;
+    let mut list = Vec::new();
+    for index in 0..edit.getParameterCount().min(8192) {
+        let mut info: ParameterInfo = std::mem::zeroed();
+        if edit.getParameterInfo(index, &mut info) != kResultOk
+            || info.flags & (kIsBypass | kIsHidden | kIsProgramChange | kIsReadOnly) != 0
+        {
+            continue;
+        }
+        let n = info
+            .title
+            .iter()
+            .position(|&x| x == 0)
+            .unwrap_or(info.title.len());
+        let c = Control {
+            id: info.id,
+            name: String::from_utf16_lossy(&info.title[..n]),
+            value: edit.getParamNormalized(info.id),
+            default: info.defaultNormalizedValue,
+            min: 0.,
+            max: 1.,
+            steps: info.stepCount.max(0) as u32,
+        };
+        if c.valid() {
+            list.push(c);
+        }
+        if list.len() == CONTROL_LIMIT {
+            break;
+        }
+    }
+    Ok(list)
+}
 pub(super) unsafe fn show(
     instance: &mut Instance,
     hidden: bool,

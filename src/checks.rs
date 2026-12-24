@@ -807,6 +807,7 @@ fn reopened_master_is_disconnected_even_during_recovery_and_undo() {
         let mut p = Project::empty();
         p.master_fx = Some(MasterEffect {
             id: "VST3/test".into(),
+            parameters: Arc::default(),
             name: "Local effect".into(),
             state: vec![0, 1].into(),
             wet: 80,
@@ -882,4 +883,47 @@ fn save_dialog_never_redirects_to_an_unconfirmed_sibling() {
         }
     }
     assert!(confirmed_destination("test.MIDI".into(), "mid", &mut status).is_some());
+}
+
+#[test]
+fn guide_fits_at_both_sizes_and_does_not_play_or_edit_while_searching() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        let before = a.project.clone();
+        let press = |key| {
+            [true, false]
+                .into_iter()
+                .map(|pressed| Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                })
+                .collect()
+        };
+        frame(&mut a, &c, press(egui::Key::F1), size);
+        assert!(a.help);
+        for topic in 0..8 {
+            a.guide.topic = topic;
+            frame(&mut a, &c, vec![], size);
+            let rect = c
+                .memory(|m| m.area_rect(egui::Id::new("Music Project     /     User guide")))
+                .unwrap();
+            assert!(
+                rect.left() >= 0.
+                    && rect.top() >= 0.
+                    && rect.right() <= size[0]
+                    && rect.bottom() <= size[1],
+                "{rect:?}"
+            );
+        }
+        a.guide.search = "Shift+R".into();
+        frame(&mut a, &c, press(egui::Key::Space), size);
+        assert!(!a.transport.running && a.device.is_none() && a.help);
+        frame(&mut a, &c, press(egui::Key::Escape), size);
+        assert!(!a.help && a.undo.is_empty());
+        assert_eq!(before, a.project);
+    }
 }

@@ -762,7 +762,9 @@ fn render_mix(
         return Ok(());
     };
     let mut host = session
-        .filter(|s| s.info.effect.id == fx.id && s.rate == RATE)
+        .filter(|s| {
+            s.info.effect.id == fx.id && s.info.effect.parameters == fx.parameters && s.rate == RATE
+        })
         .ok_or("Reconnect the master effect in F11 or explicitly bypass it before exporting.")?;
     let lag = host.info.latency as u64;
     let mut delay = std::collections::VecDeque::with_capacity(lag as usize + BLOCK);

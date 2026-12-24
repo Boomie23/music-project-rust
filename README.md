@@ -2,6 +2,10 @@
 
 A native Windows beat studio and independent Rust rewrite of [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE). This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
+Press **F1** or click **?** for the searchable offline [user guide](GUIDE.md). Start with [First project](GUIDE.md#first-project), [Shortcuts](GUIDE.md#shortcuts) or [Troubleshooting](GUIDE.md#troubleshooting).
+
+The Windows package includes **User-Guide.html** and **Shortcuts.html**. Open either locally and use Ctrl+P in your browser to print. From a development checkout, run `./scripts/build-guide.ps1` to create both files under target.
+
 ## First beat
 
 1. Extract the Windows zip and launch **Music-Project.exe**. No installer is needed. The development build is unsigned.
@@ -28,6 +32,8 @@ Select a channel in the Rack or Mixer and click **Sound**. Turn on the volume en
 
 To stretch a sample, set the new length to 50–200% and choose **Stretch sample**. The worker aligns overlapping waveform segments across both channels to keep pitch approximately constant. Short transients and very large changes can introduce artifacts. The source must be at least 40 ms and the result must fit within 30 seconds. Applying replaces the embedded copy. The original WAV stays untouched.
 
+## Keyboard shortcuts
+
 | Shortcut | Action |
 | --- | --- |
 | Space / Home | Play or pause / Stop and rewind |
@@ -38,7 +44,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
-| Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
+| Z S X D C V G B H N J M , | Audition the selected channel from its root through the next octave |
 | F8 / Ctrl+F | Search instruments, drums, project samples and effects. Click or use arrows to audition, Enter to add or open FX, Shift+Enter to replace, Esc to cancel |
 | Ctrl+F8 | Choose, refresh or disconnect a MIDI input |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
@@ -46,9 +52,9 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | F11 | Open the Windows CLAP and VST3 browser |
 | Shift+R | Record a microphone or line input onto a new channel |
 | R | Start or finish a pattern take |
-| F1 | Help and reload demo |
+| F1 | Search the built-in guide or reload the demo |
 
-## Plug-in discovery
+## Plug-in discovery and controls
 
 The [dependency and plug-in review](LICENSE-REVIEW.md) records licensing decisions and how to regenerate the Windows inventory.
 
@@ -58,7 +64,9 @@ One stereo CLAP or VST3 master effect can process playback and offline renders a
 
 Choose **Editor** for an embedded Win32 editor. A separate instance opens while playback keeps using the previous settings. Close the editor to capture the preset and validate it in a fresh host. A successful edit is one undo step. **Cancel operation** discards the editor copy. Editors must support embedded windows and save their settings in the processor state. The host accepts plug-in resize requests and supports both shared and separate VST3 controllers. The editor processes silence, so live meters inside it will stay quiet. A plug-in that changes its latency or port layout during playback needs to be reconnected.
 
-The project stores the plug-in ID, state up to 4 MiB, bypass and mix. Module paths are session-only. On reopen, playback starts dry. Use **F11**, select the trusted file again and choose **Restore saved effect**. If the helper exits or hangs, the DAW falls back to dry playback. **Retry** starts a fresh process with the saved state. Windows closes the helper if the DAW exits unexpectedly. Plug-in console messages are kept separate from audio data. Exports require a connected effect or explicit bypass. WAV and the reference mix compensate reported latency. Individual stems stay pre-master.
+Choose **Controls** for a searchable list of up to 512 writable parameters. It works with editorless effects such as the test VST3 Gain processor. Sliders show a percentage of the parameter range. Stepped controls snap to allowed values. **Reset** sets a parameter to its default. **Apply controls** tests the changed settings in a fresh host before replacing the current mix. The changes form one undo step. Cancel or Esc discards the draft.
+
+The project stores the plug-in ID, state up to 4 MiB, control overrides, bypass and mix. Module paths are session-only. On reopen, playback starts dry. Use **F11**, select the trusted file again and choose **Restore saved effect**. If the helper exits or hangs, the DAW falls back to dry playback. **Retry** starts a fresh process with the saved state. Windows closes the helper if the DAW exits unexpectedly. Plug-in console messages are kept separate from audio data. Exports require a connected effect or explicit bypass. WAV and the reference mix compensate reported latency. Individual stems stay pre-master.
 
 Live processing uses 256-frame packets with at least 2,048 frames of buffering plus the reported effect latency. Late blocks use delayed dry audio. For low-latency tracking, bypass the effect. F11 shows added latency in frames and milliseconds, plus the late-block count. Hover over the connected effect for the buffer size, reported latency, completed blocks and module path. Run `./scripts/test-host.ps1` on Windows for opt-in integration checks using local fixtures. Generated test DLLs stay under target.
 
