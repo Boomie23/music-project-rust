@@ -107,8 +107,19 @@ impl Studio {
             }
         }
         let vel = rect(x, top + h + 7., width, 60.);
-        s.text(LEFT, vel.center().y, "Velocity", 13., DIM);
+        for (i, label) in ["Velocity", "Slide"].iter().enumerate() {
+            if s.small(
+                rect(LEFT, vel.top() + i as f32 * 30., 63., 27.),
+                label,
+                self.roll.slides == (i == 1),
+            ) {
+                self.roll.slides = i == 1;
+            }
+        }
         s.fill(vel, PANEL, 0.);
+        if self.roll.slides {
+            s.line(x, vel.center().y, x + width, vel.center().y, DIM, 1.);
+        }
         for col in 0..steps as usize {
             let l = x + col as f32 * cw;
             s.line(
@@ -185,14 +196,25 @@ impl Studio {
                 let selected = layer && self.roll.selected.contains(&i);
                 let color = if selected { ORANGE } else { color };
                 if layer {
+                    let (origin, value) = if self.roll.slides {
+                        (
+                            vel.center().y,
+                            vel.center().y - vel.height() * n.slide as f32 / 48.,
+                        )
+                    } else {
+                        (
+                            vel.bottom(),
+                            vel.bottom() - vel.height() * n.velocity as f32 / 127.,
+                        )
+                    };
                     let bar = rect(
                         x + cw * n.step as f32 + 1.,
-                        vel.bottom() - vel.height() * n.velocity as f32 / 127.,
+                        origin.min(value),
                         cw - 3.,
-                        vel.height() * n.velocity as f32 / 127.,
+                        (value - origin).abs(),
                     );
                     s.fill(bar, tint(PANEL, color, 0.6), 2.);
-                    s.line(bar.left(), bar.top(), bar.right(), bar.top(), color, 3.);
+                    s.line(bar.left(), value, bar.right(), value, color, 3.);
                 }
                 if n.key > self.top || n.key <= self.top - 18 {
                     continue;
@@ -275,6 +297,21 @@ impl Studio {
                 self.preview(key);
             }
         }
+        if s.over(vel) && s.right && self.roll.slides {
+            self.before();
+            for (i, n) in self.project.patterns[self.pattern]
+                .notes
+                .iter_mut()
+                .enumerate()
+            {
+                if n.step == col
+                    && n.track == self.track
+                    && (self.roll.selected.is_empty() || self.roll.selected.contains(&i))
+                {
+                    n.slide = 0;
+                }
+            }
+        }
         if s.over(vel) && s.pressed {
             self.before();
             self.drag = Some(Drag::Velocity)
@@ -309,8 +346,24 @@ impl Studio {
                     }
                 }
                 Some(Drag::Velocity) => {
-                    for n in &mut self.project.patterns[self.pattern].notes {
+                    for (i, n) in self.project.patterns[self.pattern]
+                        .notes
+                        .iter_mut()
+                        .enumerate()
+                    {
                         if n.step == col && n.track == self.track {
+                            if self.roll.slides {
+                                if self.roll.selected.is_empty() || self.roll.selected.contains(&i)
+                                {
+                                    n.slide = (((vel.center().y - s.mouse.y) / vel.height() * 48.)
+                                        .round()
+                                        as i8)
+                                        .clamp(-24, 24);
+                                    n.tie = None;
+                                    self.status = format!("Slide    /    {:+} semitones", n.slide);
+                                }
+                                continue;
+                            }
                             n.velocity = ((vel.bottom() - s.mouse.y) / vel.height() * 127.)
                                 .clamp(1., 127.) as u8;
                         }

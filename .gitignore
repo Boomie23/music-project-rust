@@ -1,5 +1,6 @@
 /target/
 *.wav
 *.music
+*.sound
 *.tmp
 /cargo-flamegraph.stacks

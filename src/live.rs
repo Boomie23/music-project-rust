@@ -121,6 +121,7 @@ impl Take {
         }
         let mut add = |step, len| {
             part.notes.push(Note {
+                slide: 0,
                 tie: None,
                 track,
                 key,

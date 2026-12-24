@@ -1272,7 +1272,7 @@ impl Studio {
         } else {
             format!("Choke   {group}")
         };
-        let group_button = rect(x + 5., y + 11., 110., 28.);
+        let group_button = rect(x + 3., y + 11., 92., 28.);
         if s.small(group_button, &label, group != 0) || s.over(group_button) && s.right {
             self.before();
             self.project.tracks[index].choke = (group + if s.right { 8 } else { 1 }) % 9;
@@ -1280,8 +1280,11 @@ impl Studio {
                 "Channels in the same choke group cut each other off. Right-click to step back."
                     .into();
         }
-        if s.button(rect(x + 121., y + 11., 75., 28.), "Rename", PANEL, DIM) {
+        if s.button(rect(x + 97., y + 11., 65., 28.), "Rename", PANEL, DIM) {
             self.rename_channel(index);
+        }
+        if s.small(rect(x + 164., y + 11., 57., 28.), "Sound", false) {
+            self.open_fx(index, Page::Sound);
         }
         if self.project.tracks.len() > 1
             && s.button(

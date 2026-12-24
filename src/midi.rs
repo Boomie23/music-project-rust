@@ -479,6 +479,7 @@ impl Score {
                     return Err("MIDI exceeds 4096 notes per pattern.".into());
                 }
                 pattern.notes.push(Note {
+                    slide: 0,
                     tie,
                     track,
                     step: (start % PART) as u8,

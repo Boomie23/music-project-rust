@@ -898,6 +898,7 @@ fn choose_folder() -> Option<PathBuf> {
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     let dialog = match ext {
         "music" => rfd::FileDialog::new().add_filter("Music Project", &["music"]),
+        "sound" => rfd::FileDialog::new().add_filter("Sound preset", &["sound"]),
         "mid" if !save => rfd::FileDialog::new().add_filter("MIDI file", &["mid", "midi"]),
         "mid" => rfd::FileDialog::new().add_filter("MIDI file", &["mid"]),
         _ => rfd::FileDialog::new().add_filter("Wave audio", &["wav"]),

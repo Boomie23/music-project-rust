@@ -2,12 +2,16 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Page {
+    Sound,
     Effects,
     Level,
     Pan,
 }
 
 pub(crate) struct FxEditor {
+    length: u16,
+    task: Option<mpsc::Receiver<Result<Sample, String>>>,
+    message: String,
     pub draft: Project,
     page: Page,
     bar: usize,
@@ -17,6 +21,9 @@ impl Studio {
     pub(crate) fn open_fx(&mut self, index: usize, page: Page) {
         self.select(index);
         self.fx = Some(FxEditor {
+            length: 100,
+            task: None,
+            message: String::new(),
             draft: self.project.clone(),
             page,
             bar: if self.transport.mode == Mode::Song {
@@ -32,16 +39,49 @@ impl Studio {
             return;
         };
         self.revision = true;
-        if apply && self.project.tracks[self.track] != editor.draft.tracks[self.track] {
+        let old = &self.project.tracks[self.track];
+        let new = &editor.draft.tracks[self.track];
+        let changed_sound = old.sound != new.sound || old.sample != new.sample;
+        if apply && old != new {
             self.before();
             self.project = editor.draft;
+            if changed_sound {
+                self.select(self.track);
+                self.seek(self.step);
+            }
             self.status = "Mixer changes applied    /    Ctrl Z to undo".into();
+        } else if changed_sound {
+            self.seek(self.step);
         }
     }
 
     pub(super) fn fx_panel(&mut self, ui: &mut egui::Ui) {
         let index = self.track;
         let editor = self.fx.as_mut().unwrap();
+        if let Some(rx) = &editor.task {
+            match rx.try_recv() {
+                Ok(Ok(sample)) => {
+                    editor.draft.tracks[index].sample = Some(Arc::new(sample));
+                    editor.message = "Stretch complete. Preview or apply to keep it.".into();
+                    editor.length = 100;
+                    editor.task = None;
+                    self.revision = true;
+                    self.transport.generation += 1;
+                    self.transport.start = self.step;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ui.ctx().request_repaint_after(Duration::from_millis(40))
+                }
+                result => {
+                    editor.message = if let Ok(Err(message)) = result {
+                        message
+                    } else {
+                        "Stretch worker stopped".into()
+                    };
+                    editor.task = None;
+                }
+            }
+        }
         ui.set_width(480.);
         ui.horizontal(|ui| {
             ui.colored_label(
@@ -49,24 +89,39 @@ impl Studio {
                 format!(
                     "FX {:02}   /   {}",
                     index + 1,
-                    short(&self.project.tracks[index].name, 24)
+                    short(&editor.draft.tracks[index].name, 24)
                 ),
             );
         });
         ui.horizontal(|ui| {
             ui.selectable_value(&mut editor.page, Page::Effects, "Inserts & sends");
+            ui.selectable_value(&mut editor.page, Page::Sound, "Sound");
             ui.selectable_value(&mut editor.page, Page::Level, "Volume lane");
             ui.selectable_value(&mut editor.page, Page::Pan, "Pan lane");
         });
         ui.separator();
         let track = &mut editor.draft.tracks[index];
-        if editor.page == Page::Effects {
+        if editor.page == Page::Sound {
+            let (changed, restart, preview) = sound_panel(ui, index, editor);
+            self.revision |= changed;
+            if restart {
+                self.transport.generation += 1;
+                self.transport.start = self.step;
+            }
+            if preview {
+                self.preview = Some(Audition::Channel(
+                    index,
+                    editor.draft.tracks[index].sound.root(),
+                ));
+            }
+        } else if editor.page == Page::Effects {
             self.revision |= effects(ui, index, track, &self.project.tracks);
         } else {
             let playhead = (self.transport.mode == Mode::Song).then_some(self.step);
             self.revision |= automation(ui, track, editor.page, &mut editor.bar, playhead);
         }
         ui.separator();
+        let busy = editor.task.is_some();
         ui.horizontal(|ui| {
             if ui
                 .button(if self.transport.running {
@@ -96,7 +151,10 @@ impl Studio {
             if ui.button("Cancel   Esc").clicked() {
                 self.close_fx(false);
             }
-            if ui.button("Apply changes").clicked() {
+            if ui
+                .add_enabled(!busy, egui::Button::new("Apply changes"))
+                .clicked()
+            {
                 self.close_fx(true);
             }
         });
@@ -257,4 +315,122 @@ fn automation(
     }
     ui.monospace(hint);
     changed
+}
+
+fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool, bool, bool) {
+    let mut changed = false;
+    let mut preview = false;
+    let mut restart = false;
+    let busy = editor.task.is_some();
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(!busy, egui::Button::new("Open preset"))
+            .clicked()
+        {
+            if let Some(path) = choose_file("Sound", "sound", false) {
+                match editor.draft.load_preset(index, &path) {
+                    Ok(()) => {
+                        changed = true;
+                        restart = true;
+                        editor.length = 100;
+                        editor.message = "Preset loaded. Apply to keep the sound.".into();
+                    }
+                    Err(e) => editor.message = e,
+                }
+            }
+        }
+        let track = &editor.draft.tracks[index];
+        if ui
+            .add_enabled(!busy, egui::Button::new("Save preset"))
+            .clicked()
+        {
+            if let Some(path) = choose_file("Sound", "sound", true) {
+                editor.message = match track.save_preset(&path) {
+                    Ok(()) => "Saved a portable sound preset.".into(),
+                    Err(e) => e,
+                };
+            }
+        }
+        preview = ui.button("Audition").clicked();
+    });
+    let t = &mut editor.draft.tracks[index];
+    ui.label(format!(
+        "{}    /    Settings apply to new notes",
+        t.sound.name()
+    ));
+    let before = (t.envelope, t.decay, t.tune, t.cutoff);
+    ui.add(egui::Slider::new(&mut t.tune, -24..=24).text("Pitch in semitones"));
+    ui.add(egui::Slider::new(&mut t.cutoff, 0..=100).text("Low-pass cutoff"));
+    ui.add(egui::Slider::new(&mut t.decay, 0..=100).text("Voice decay"));
+    ui.separator();
+    let env = &mut t.envelope;
+    ui.checkbox(&mut env.enabled, "Volume envelope");
+    ui.add_enabled_ui(env.enabled, |ui| {
+        ui.add(
+            egui::Slider::new(&mut env.attack, 0..=4000)
+                .text("Attack")
+                .suffix(" ms"),
+        );
+        ui.add(
+            egui::Slider::new(&mut env.decay, 0..=4000)
+                .text("Decay")
+                .suffix(" ms"),
+        );
+        ui.add(
+            egui::Slider::new(&mut env.sustain, 0..=100)
+                .text("Sustain")
+                .suffix("%"),
+        );
+        ui.add(
+            egui::Slider::new(&mut env.release, 1..=6000)
+                .text("Release")
+                .suffix(" ms"),
+        );
+    });
+    changed |= before != (t.envelope, t.decay, t.tune, t.cutoff);
+    if let Some(sample) = &t.sample {
+        ui.separator();
+        let seconds = sample.pcm.len() as f32 / sample.rate as f32;
+        ui.label(format!(
+            "{}    /    {} Hz    /    {seconds:.3} s",
+            if sample.right.is_empty() {
+                "Mono"
+            } else {
+                "Stereo"
+            },
+            sample.rate
+        ));
+        ui.add_enabled(
+            !busy,
+            egui::Slider::new(&mut editor.length, 50..=200)
+                .suffix("%")
+                .text("New length"),
+        );
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !busy && editor.length != 100,
+                    egui::Button::new("Stretch sample"),
+                )
+                .clicked()
+            {
+                let (sender, receiver) = mpsc::channel();
+                let source = Arc::clone(sample);
+                let length = editor.length;
+                std::thread::spawn(move || {
+                    let _ = sender.send(engine::stretch(&source, length));
+                });
+                editor.task = Some(receiver);
+                editor.message = "Stretching sample…".into();
+            }
+            ui.label(format!(
+                "{:.3} s at the original pitch",
+                seconds * editor.length as f32 * 0.01
+            ));
+        });
+    }
+    if !editor.message.is_empty() {
+        ui.label(short(&editor.message, 65));
+    }
+    (changed, restart, preview)
 }

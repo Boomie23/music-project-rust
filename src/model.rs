@@ -118,14 +118,18 @@ impl Sound {
 pub struct Sample {
     pub rate: u32,
     pub pcm: Vec<i16>,
+    /// Empty for mono, including older saves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub right: Vec<i16>,
 }
 impl Sample {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.pcm.is_empty()
+            || !self.right.is_empty() && self.right.len() != self.pcm.len()
             || !(8000..=192000).contains(&self.rate)
             || self.pcm.len() > 30 * self.rate as usize
         {
-            return Err("Samples must be 8–192 kHz and up to 30 seconds long.");
+            return Err("Use equal-length channels at 8–192 kHz up to 30 seconds long.");
         }
         Ok(())
     }
@@ -211,8 +215,38 @@ impl Lane {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Envelope {
+    pub enabled: bool,
+    pub attack: u16,
+    pub decay: u16,
+    pub sustain: u8,
+    pub release: u16,
+}
+impl Default for Envelope {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            attack: 5,
+            decay: 150,
+            sustain: 80,
+            release: 200,
+        }
+    }
+}
+impl Envelope {
+    fn valid(self) -> bool {
+        self.attack <= 4000
+            && self.decay <= 4000
+            && self.sustain <= 100
+            && (1..=6000).contains(&self.release)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default)]
+    pub envelope: Envelope,
     #[serde(default)]
     pub insert: Insert,
     #[serde(default)]
@@ -242,6 +276,7 @@ pub struct Track {
 impl Track {
     pub fn new(sound: Sound) -> Self {
         Self {
+            envelope: Envelope::default(),
             insert: Insert::default(),
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
@@ -274,6 +309,8 @@ impl Track {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
+    #[serde(default)]
+    pub slide: i8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tie: Option<u32>,
     pub track: usize,
@@ -285,6 +322,7 @@ pub struct Note {
 impl Note {
     pub fn new(track: usize, step: u8, key: u8, len: u8) -> Self {
         Self {
+            slide: 0,
             tie: None,
             track,
             step,
@@ -632,7 +670,8 @@ impl Project {
         }
         let mut controls = 0;
         for (index, t) in self.tracks.iter().enumerate() {
-            if !t.insert.valid(index, self.tracks.len())
+            if !t.envelope.valid()
+                || !t.insert.valid(index, self.tracks.len())
                 || !t.level_lane.valid(0)
                 || !t.pan_lane.valid(-100)
             {
@@ -671,6 +710,7 @@ impl Project {
                 || a.notes.len() > MAX_NOTES
                 || a.notes.iter().any(|n| {
                     n.track >= self.tracks.len()
+                        || !(-24..=24).contains(&n.slide)
                         || n.step >= a.steps()
                         || n.len == 0
                         || n.len > a.steps() - n.step
@@ -772,14 +812,14 @@ pub fn load_wav(path: &Path) -> Result<Track, String> {
             .collect::<Result<Vec<_>, _>>(),
     }
     .map_err(err)?;
-    let pcm = if s.channels == 2 {
-        raw.as_chunks::<2>()
-            .0
-            .iter()
-            .map(|a| ((a[0] as i32 + a[1] as i32) / 2) as i16)
-            .collect()
+    let (pcm, right) = if s.channels == 2 {
+        let (pairs, tail) = raw.as_chunks::<2>();
+        if !tail.is_empty() {
+            return Err("Incomplete stereo WAV frame".into());
+        }
+        pairs.iter().map(|&[l, r]| (l, r)).unzip()
     } else {
-        raw
+        (raw, vec![])
     };
     let mut t = Track::new(Sound::Sample);
     t.name = path
@@ -789,9 +829,83 @@ pub fn load_wav(path: &Path) -> Result<Track, String> {
         .chars()
         .take(36)
         .collect();
-    t.sample = Some(Arc::new(Sample {
+    let sample = Sample {
         rate: s.sample_rate,
         pcm,
-    }));
+        right,
+    };
+    sample.validate()?;
+    t.sample = Some(Arc::new(sample));
     Ok(t)
+}
+
+/// Portable instrument settings. Routing, song controls and performance data
+/// stay with the destination channel.
+#[derive(Serialize, Deserialize)]
+struct Preset {
+    version: u8,
+    name: String,
+    sound: Sound,
+    sample: Option<Arc<Sample>>,
+    tune: i8,
+    cutoff: u8,
+    decay: u8,
+    envelope: Envelope,
+}
+impl Preset {
+    fn validate(&self) -> Result<(), String> {
+        if self.version != 1
+            || self.name.len() > 512
+            || self.name.trim().is_empty()
+            || !self.envelope.valid()
+            || !(-24..=24).contains(&self.tune)
+            || self.cutoff > 100
+            || self.decay > 100
+            || (self.sound == Sound::Sample) != self.sample.is_some()
+            || self.sample.as_ref().is_some_and(|s| s.validate().is_err())
+        {
+            return Err("Invalid instrument preset".into());
+        }
+        Ok(())
+    }
+}
+impl Track {
+    pub fn save_preset(&self, path: &Path) -> Result<(), String> {
+        let preset = Preset {
+            version: 1,
+            name: self.name.clone(),
+            sound: self.sound,
+            sample: self.sample.clone(),
+            tune: self.tune,
+            cutoff: self.cutoff,
+            decay: self.decay,
+            envelope: self.envelope,
+        };
+        preset.validate()?;
+        let data = serde_json::to_vec(&preset).map_err(err)?;
+        atomic_write(path, |out| out.write_all(&data).map_err(err))
+    }
+}
+impl Project {
+    pub fn load_preset(&mut self, track: usize, path: &Path) -> Result<(), String> {
+        if track >= self.tracks.len() {
+            return Err("Unknown preset destination".into());
+        }
+        if path.metadata().map_err(err)?.len() > 128 * 1024 * 1024 {
+            return Err("Preset exceeds 128 MB".into());
+        }
+        let data = std::fs::read(path).map_err(err)?;
+        let preset: Preset = serde_json::from_slice(&data).map_err(err)?;
+        preset.validate()?;
+        let mut sound = Track::new(preset.sound);
+        sound.sample = preset.sample;
+        sound.name = preset.name;
+        self.set_sound(track, sound);
+        let t = &mut self.tracks[track];
+        t.envelope = preset.envelope;
+        t.tune = preset.tune;
+        t.cutoff = preset.cutoff;
+        t.decay = preset.decay;
+        Ok(())
+    }
 }

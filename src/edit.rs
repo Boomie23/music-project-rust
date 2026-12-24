@@ -3,6 +3,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 pub(super) struct Roll {
+    pub slides: bool,
     pub selected: BTreeSet<usize>,
     pub snap: u8,
     pub cursor: u8,
@@ -12,6 +13,7 @@ pub(super) struct Roll {
 impl Default for Roll {
     fn default() -> Self {
         Self {
+            slides: false,
             selected: BTreeSet::new(),
             snap: 1,
             cursor: 0,
@@ -220,6 +222,7 @@ impl Studio {
                     ((1..=MAX_NOTES).contains(&notes.len())
                         && notes.iter().all(|n| {
                             (12..=107).contains(&n.key)
+                                && (-24..=24).contains(&n.slide)
                                 && (1..=127).contains(&n.velocity)
                                 && n.len > 0
                                 && n.step as usize + n.len as usize <= (MAX_BARS * STEPS) as usize

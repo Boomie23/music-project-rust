@@ -125,6 +125,7 @@ impl Studio {
         self.recorder.review = Some(Review::new(Sample {
             rate: device.rate,
             pcm: data,
+            right: vec![],
         }));
     }
     fn with_take(&self) -> Result<Project, String> {

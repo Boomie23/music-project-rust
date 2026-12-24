@@ -124,7 +124,8 @@ fn portable_sample_and_project_roundtrip() {
     w.finalize().unwrap();
     let mut p = Project::demo();
     let sample = load_wav(&wav).unwrap();
-    assert_eq!(sample.sample.as_ref().unwrap().pcm, vec![31000, -31000]);
+    assert_eq!(sample.sample.as_ref().unwrap().pcm, vec![32000, -32000]);
+    assert_eq!(sample.sample.as_ref().unwrap().right, vec![30000, -30000]);
     p.set_sound(0, sample);
     p.save(&file).unwrap();
     std::fs::remove_file(wav).unwrap();
@@ -433,7 +434,11 @@ fn simulated_input_count_in_loopback_and_embedded_take_round_trip() {
     assert_eq!(pcm.len(), plan.length);
     assert_eq!(pcm.iter().position(|&x| x != 0), Some(marker));
     assert_eq!(pcm.last(), Some(&16384));
-    let take = Sample { rate, pcm };
+    let take = Sample {
+        rate,
+        pcm,
+        right: vec![],
+    };
     let index = p.add_recording(0, take.clone()).unwrap();
     p.add_recording(0, take).unwrap();
     assert_eq!(p.patterns[0].notes.len(), 2);
@@ -460,6 +465,7 @@ fn simulated_input_count_in_loopback_and_embedded_take_round_trip() {
 #[test]
 fn trimming_keeps_synchronization_unless_moved_and_fades_do_not_mutate_source() {
     let source = Sample {
+        right: vec![-1000; 12],
         rate: 48000,
         pcm: vec![1000; 12],
     };
@@ -475,6 +481,10 @@ fn trimming_keeps_synchronization_unless_moved_and_fades_do_not_mutate_source() 
         [0, 0, 0, 500, 1000, 1000, 1000, 1000, 500, 0]
     );
     edits.align_start = true;
+    assert_eq!(
+        edits.render(&source).unwrap().right,
+        [0, -500, -1000, -1000, -1000, -1000, -500, 0]
+    );
     assert_eq!(
         edits.render(&source).unwrap().pcm,
         [0, 500, 1000, 1000, 1000, 1000, 500, 0]
@@ -496,14 +506,17 @@ fn invalid_takes_leave_the_project_unchanged() {
     for sample in [
         Sample {
             rate: 8000,
+            right: vec![],
             pcm: vec![],
         },
         Sample {
             rate: 8000,
+            right: vec![],
             pcm: vec![0; 240001],
         },
         Sample {
             rate: 0,
+            right: vec![],
             pcm: vec![1],
         },
     ] {
@@ -845,4 +858,166 @@ fn song_automation_survives_seek_and_reset_without_leaking_into_pattern_playback
     assert!((0..4000).any(|_| engine.frame(&p, Mode::Pattern(0), true)[0].abs() > 0.01));
     engine.reset(&p, 0);
     assert!((0..4096).all(|_| engine.frame(&p, Mode::Song, true) == [0.; 2]));
+}
+
+#[test]
+fn stereo_phase_survives_inserts_and_a_portable_preset() {
+    let source = Sample {
+        rate: RATE,
+        pcm: vec![12000; 4800],
+        right: vec![-12000; 4800],
+    };
+    let mut p = Project::empty();
+    let index = p.add_recording(0, source).unwrap();
+    let t = &mut p.tracks[index];
+    t.envelope.enabled = true;
+    t.insert.ratio = 5;
+    t.insert.eq = [3, -5, 2];
+    let mut e = Engine::new(RATE, &p);
+    let mut peak = 0f32;
+    for _ in 0..4800 {
+        let [l, r] = e.frame(&p, Mode::Pattern(0), true);
+        assert!((l + r).abs() < 0.00001);
+        peak = peak.max(l.abs());
+    }
+    assert!(peak > 0.02);
+    let file = temp("stereo.sound");
+    p.tracks[index].save_preset(&file).unwrap();
+    let mut destination = Project::empty();
+    destination.tracks[0].level = 23;
+    destination.tracks[0].level_lane.edit(0, Some(56));
+    destination.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    destination.load_preset(0, &file).unwrap();
+    let t = &destination.tracks[0];
+    assert_eq!(t.level, 23);
+    assert_eq!(t.level_lane.at(0, 23), 56.);
+    assert_eq!(t.insert, Insert::default());
+    assert_eq!(t.sample, p.tracks[index].sample);
+    assert!(t.envelope.enabled);
+    assert_eq!(destination.patterns[0].notes[0].key, Sound::Sample.root());
+    destination.validate().unwrap();
+    let original = destination.clone();
+    let mut invalid: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    invalid["sample"]["right"] = serde_json::json!([0]);
+    std::fs::write(&file, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert!(destination.load_preset(0, &file).is_err());
+    assert_eq!(destination, original);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn stretch_preserves_channel_alignment_length_and_repetition_period() {
+    // A repeating diagnostic ramp exposes a resampling pitch shift.
+    let pcm: Vec<i16> = (0..24000).map(|i| ((i % 97) * 200 - 9600) as i16).collect();
+    let right = pcm.iter().map(|x| -*x).collect();
+    let source = Sample {
+        rate: RATE,
+        pcm,
+        right,
+    };
+    for percent in [50, 87, 100, 150, 200] {
+        let result = stretch(&source, percent).unwrap();
+        assert_eq!(result.pcm.len(), 240 * percent as usize);
+        assert_eq!(result.pcm.len(), result.right.len());
+        assert!(result
+            .pcm
+            .iter()
+            .zip(&result.right)
+            .all(|(&x, &y)| (x + y).abs() <= 1));
+        let resets = result
+            .pcm
+            .windows(2)
+            .filter(|v| v[0] - v[1] > 10000)
+            .count();
+        assert!(
+            resets.abs_diff(result.pcm.len() / 97) < 4,
+            "{percent}% had {resets} resets"
+        );
+        if percent == 100 {
+            assert_eq!(result, source);
+        }
+    }
+    for percent in [49, 201] {
+        assert!(stretch(&source, percent).is_err());
+    }
+    let mut mono = Sample {
+        rate: 8000,
+        pcm: vec![0; 319],
+        right: vec![],
+    };
+    assert!(stretch(&mono, 150).is_err());
+    mono.pcm.resize(320, 0);
+    assert_eq!(stretch(&mono, 50).unwrap().pcm.len(), 160);
+    mono.pcm.resize(120001, 0);
+    assert!(stretch(&mono, 200).is_err());
+}
+
+#[test]
+fn envelopes_gate_samples_and_preserve_earlier_project_defaults() {
+    let mut p = Project::empty();
+    let i = p
+        .add_recording(
+            0,
+            Sample {
+                rate: RATE,
+                pcm: vec![16384; RATE as usize],
+                right: vec![],
+            },
+        )
+        .unwrap();
+    p.patterns[0].notes[0].len = 1;
+    p.tracks[i].envelope = Envelope {
+        enabled: true,
+        attack: 20,
+        decay: 20,
+        sustain: 50,
+        release: 10,
+    };
+    let mut engine = Engine::new(RATE, &p);
+    let gate = boundary(1, RATE, &p) as usize;
+    let data: Vec<_> = (0..gate + 1200)
+        .map(|_| engine.frame(&p, Mode::Pattern(0), true)[0])
+        .collect();
+    assert!(data[100] < data[950] * 0.15);
+    assert!(data[2000] < data[950] * 0.55);
+    assert!(data[gate + 200] < data[2000] * 0.7);
+    assert!(data[gate + 1000].abs() < 0.0001);
+    let mut data = serde_json::to_value(&p).unwrap();
+    let track = data["tracks"][i].as_object_mut().unwrap();
+    for field in ["envelope", "insert", "pan_lane", "level_lane"] {
+        track.remove(field);
+    }
+    data["patterns"][0]["notes"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("slide");
+    let restored: Project = serde_json::from_value(data).unwrap();
+    restored.validate().unwrap();
+    assert_eq!(restored.tracks[i].envelope, Envelope::default());
+    assert_eq!(restored.patterns[0].notes[0].slide, 0);
+    p.tracks[i].envelope.release = 0;
+    assert!(p.validate().is_err());
+}
+
+#[test]
+fn per_note_slide_changes_playback_and_rejects_bad_ranges() {
+    let mut p = Project::empty();
+    p.patterns[0].notes.push(Note::new(6, 0, 60, 2));
+    let render = |p: &Project| {
+        let mut engine = Engine::new(RATE, p);
+        (0..4096)
+            .map(|_| engine.frame(p, Mode::Pattern(0), true)[0])
+            .collect::<Vec<_>>()
+    };
+    let flat = render(&p);
+    p.patterns[0].notes[0].slide = 12;
+    let up = render(&p);
+    assert!(up.iter().zip(&flat).any(|(x, y)| (x - y).abs() > 0.05));
+    let file = temp("slide.music");
+    p.save(&file).unwrap();
+    assert_eq!(render(&Project::load(&file).unwrap()), up);
+    std::fs::remove_file(file).unwrap();
+    p.patterns[0].notes[0].slide = -25;
+    assert!(p.validate().is_err());
 }

@@ -588,6 +588,7 @@ fn audio_review_is_modal_and_commits_as_one_undoable_overdub() {
         assert!(app.recorder.open && !app.live.recording());
         assert!(app.capture_plan().is_err());
         app.recorder.review = Some(takes::Review::new(Sample {
+            right: vec![],
             rate: 48000,
             pcm: vec![250; 5000],
         }));
@@ -700,5 +701,57 @@ fn mixer_fx_preview_cancel_lane_edit_and_undo_at_both_sizes() {
         frame(&mut a, &c, vec![Event::Text("compressor".into())], size);
         press(&mut a, &c, egui::Key::Enter, Modifiers::NONE);
         assert!(a.fx.is_some() && a.picker.is_none());
+    }
+}
+
+#[test]
+fn sound_editor_and_selected_note_slides_are_undoable() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        a.project.patterns[0].notes = vec![Note::new(6, 0, 60, 2), Note::new(6, 0, 64, 2)];
+        a.select(6);
+        let original = a.project.clone();
+        let tap = |a: &mut Studio, x, y| {
+            let pos = pos2(x, y);
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+        };
+        frame(&mut a, &c, vec![], size);
+        tap(
+            &mut a,
+            244. + (size[0] - 244.) * 0.34 + 190.,
+            size[1] - 170.,
+        );
+        frame(&mut a, &c, vec![], size);
+        a.fx.as_mut().unwrap().draft.tracks[6].envelope.enabled = true;
+        a.close_fx(true);
+        assert!(a.project.tracks[6].envelope.enabled);
+        a.travel(false);
+        assert_eq!(a.project, original);
+        a.goto(View::Piano);
+        a.roll.selected.insert(1);
+        frame(&mut a, &c, vec![], size);
+        tap(&mut a, 249., size[1] - 58.);
+        assert!(a.roll.slides);
+        tap(&mut a, 310., size[1] - 88.);
+        assert_eq!(a.project.patterns[0].notes[0].slide, 0);
+        assert_eq!(a.project.patterns[0].notes[1].slide, 12);
+        a.travel(false);
+        assert_eq!(a.project, original);
     }
 }

@@ -8,7 +8,9 @@ mod fx;
 mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
+mod stretch;
 pub use stems::export_stems;
+pub use stretch::stretch;
 mod song;
 pub use song::song_boundary;
 use song::Performance;
@@ -80,6 +82,9 @@ pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
 }
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    envelope: Envelope,
+    slide: i8,
+    slide_frames: u32,
     link: Option<(usize, u32, u8, usize)>,
     bend_offset: f64,
     live: Option<(u8, u8)>,
@@ -113,14 +118,29 @@ impl Voice {
         let life = (rate as f32
             * seconds
             * decay.min(if t.sound == Sound::Sample { 1. } else { 2. })) as u32;
+        let length = if t.envelope.enabled {
+            let end = gate.saturating_add((rate as u64 * t.envelope.release as u64 / 1000) as u32);
+            if t.sound.melodic() {
+                end
+            } else {
+                life.min(end)
+            }
+        } else if t.sound.melodic() {
+            life + gate
+        } else {
+            life
+        };
         Self {
+            envelope: t.envelope,
+            slide: note.slide,
+            slide_frames: gate.max(1),
             link: None,
             bend_offset: 0.,
             live: None,
             track: note.track,
             age: 0,
             cut: u32::MAX,
-            length: life + if t.sound.melodic() { gate } else { 0 },
+            length,
             gate,
             pitch: if t.sound.melodic() {
                 440. * 2f32.powf((tune - 69.) / 12.)
@@ -132,9 +152,9 @@ impl Voice {
             prev: 0.,
         }
     }
-    fn tick(&mut self, track: &Track, rate: f32, controls: Performance) -> f32 {
+    fn tick(&mut self, track: &Track, rate: f32, controls: Performance) -> [f32; 2] {
         if self.age >= self.length.min(self.cut) {
-            return 0.;
+            return [0.; 2];
         }
         let s = track.sound;
         let time = self.age as f32 / rate;
@@ -142,15 +162,21 @@ impl Voice {
             self.gate += 1;
             self.length += 1;
         }
-        let x = if s.melodic() {
+        let x = if s.melodic() || self.slide != 0 {
             let phase = (self.age as f64 + self.bend_offset) as f32 / rate * self.pitch;
-            self.bend_offset += (controls.bend - 1.) as f64;
+            let mut bend = if s.melodic() { controls.bend } else { 1. };
+            if self.slide != 0 {
+                let progress = self.age.min(self.slide_frames) as f32 / self.slide_frames as f32;
+                bend *= 2f32.powf(progress * self.slide as f32 / 12.);
+            }
+            self.bend_offset += (bend - 1.) as f64;
             phase
         } else {
             time * self.pitch
         };
         let env = (self.age as f32 / self.length as f32).min(1.);
         self.age += 1;
+        let mut right = None;
         let result = if s.melodic() {
             let a = TAU * x;
             let y = match s {
@@ -194,15 +220,26 @@ impl Voice {
                 }
                 _ => 0.,
             };
-            let release = (self.length - self.age) as f32 / (self.length - self.gate).max(1) as f32;
-            y * release.min(1.).powi(2) * (time * 245.).min(1.)
+            if self.envelope.enabled {
+                y
+            } else {
+                let release = (self.length - self.age) as f32
+                    / self.length.saturating_sub(self.gate).max(1) as f32;
+                y * release.min(1.).powi(2) * (time * 245.).min(1.)
+            }
         } else if s == Sound::Sample {
             if let Some(sample) = &track.sample {
                 let f = x * sample.rate as f32;
                 let i = f as usize;
-                let v = sample.pcm.get(i).copied().unwrap_or_default() as f32;
-                let next = sample.pcm.get(i + 1).copied().unwrap_or_default() as f32;
-                (v + (next - v) * f.fract()) / 32768.
+                let read = |pcm: &[i16]| {
+                    let v = pcm.get(i).copied().unwrap_or_default() as f32;
+                    let next = pcm.get(i + 1).copied().unwrap_or_default() as f32;
+                    (v + (next - v) * f.fract()) / 32768.
+                };
+                if !sample.right.is_empty() {
+                    right = Some(read(&sample.right));
+                }
+                read(&sample.pcm)
             } else {
                 0.
             }
@@ -244,10 +281,34 @@ impl Voice {
                 _ => 0.,
             }
         };
-        result
-            * self.gain
-            * ((self.length.min(self.cut) - self.age) as f32 / (rate * 0.003)).min(1.)
-            * (time * 3600.).min(1.)
+        let amplitude = if self.envelope.enabled {
+            let e = self.envelope;
+            let ms = self.age.min(self.gate) as f32 * 1000. / rate;
+            let attack = e.attack as f32;
+            let level = if ms < attack {
+                ms / attack
+            } else {
+                let sustain = e.sustain as f32 * 0.01;
+                let progress = if e.decay == 0 {
+                    1.
+                } else {
+                    ((ms - attack) / e.decay as f32).min(1.)
+                };
+                1. + (sustain - 1.) * progress
+            };
+            let release =
+                self.age.saturating_sub(self.gate) as f32 * 1000. / (rate * e.release as f32);
+            level * (1. - release).max(0.)
+        } else {
+            1.
+        };
+        [result, right.unwrap_or(result)].map(|result| {
+            result
+                * self.gain
+                * amplitude
+                * ((self.length.min(self.cut) - self.age) as f32 / (rate * 0.003)).min(1.)
+                * (time * 3600.).min(1.)
+        })
     }
 }
 #[derive(Clone, Copy, Default)]
@@ -269,7 +330,7 @@ pub struct Engine {
     rate: u32,
     voices: [Voice; POLYPHONY],
     mix: [Mix; MAX_TRACKS],
-    filter: [f32; MAX_TRACKS],
+    filter: [[f32; 2]; MAX_TRACKS],
     delay: Vec<[f32; 2]>,
     head: usize,
     spacing: usize,
@@ -297,7 +358,7 @@ impl Engine {
             rate,
             voices: [Voice::default(); POLYPHONY],
             mix: [Mix::default(); MAX_TRACKS],
-            filter: [0.; MAX_TRACKS],
+            filter: [[0.; 2]; MAX_TRACKS],
             delay: vec![[0.; 2]; rate as usize * 2],
             head: 0,
             spacing: 1,
@@ -321,7 +382,7 @@ impl Engine {
         for bus in &mut self.returns {
             bus.clear();
         }
-        self.filter.fill(0.);
+        self.filter.fill([0.; 2]);
         self.delay.fill([0.; 2]);
         self.click_samples = 0;
         self.prior_step = None;
@@ -404,9 +465,13 @@ impl Engine {
                 if voice.age >= voice.length.min(voice.cut) {
                     continue;
                 }
-                let tail = voice.length - voice.gate;
+                let tail = if voice.envelope.enabled {
+                    (self.rate as u64 * voice.envelope.release as u64 / 1000) as u32
+                } else {
+                    voice.length.saturating_sub(voice.gate)
+                };
                 voice.gate = voice.age;
-                voice.length = voice.age + tail;
+                voice.length = voice.length.min(voice.age.saturating_add(tail));
             }
         }
         if velocity == 0 || track >= p.tracks.len() {
@@ -417,7 +482,7 @@ impl Engine {
             ..Note::new(track, 0, key, 1)
         };
         // One-shots play to completion. Bound a lost melodic note-off to one minute.
-        if p.tracks[track].sound.melodic() {
+        if p.tracks[track].sound.melodic() || p.tracks[track].envelope.enabled {
             self.start_voice(p, note, self.rate * 60, id);
         } else {
             self.trigger(p, note);
@@ -471,7 +536,7 @@ impl Engine {
                     .find(|v| v.track == n.track && v.link == Some((lane, id, n.key, pos)))
                 {
                     if p.tracks[n.track].sound.melodic() && v.age < v.length.min(v.cut) {
-                        let tail = v.length - v.gate;
+                        let tail = v.length.saturating_sub(v.gate);
                         v.gate = v.age + gate;
                         v.length = v.gate + tail;
                     }
@@ -570,12 +635,14 @@ impl Engine {
             }
             self.frame += 1;
         }
-        let mut samples = [0.; MAX_TRACKS];
+        let mut samples = [[0.; 2]; MAX_TRACKS];
         let rate = self.rate as f32;
         for v in &mut self.voices {
             if v.age < v.length.min(v.cut) {
                 if let Some(t) = p.tracks.get(v.track) {
-                    samples[v.track] += v.tick(t, rate, self.controls[v.track])
+                    let [l, r] = v.tick(t, rate, self.controls[v.track]);
+                    samples[v.track][0] += l;
+                    samples[v.track][1] += r;
                 } else {
                     v.length = 0;
                 }
@@ -586,18 +653,21 @@ impl Engine {
         let mut reverb = [[0.; 2]; 2];
         for (i, sample) in samples.iter_mut().enumerate().take(p.tracks.len()) {
             let m = &self.mix[i];
-            self.filter[i] += m.filter * (*sample - self.filter[i]);
-            *sample = if m.audible {
-                self.strips[i].eq(self.filter[i])
-            } else {
-                0.
-            };
+            for (ch, signal) in sample.iter_mut().enumerate() {
+                let z = &mut self.filter[i][ch];
+                *z += m.filter * (*signal - *z);
+                *signal = if m.audible {
+                    self.strips[i].eq(ch, *z)
+                } else {
+                    0.
+                };
+            }
         }
         for (i, m) in self.mix.iter_mut().enumerate().take(p.tracks.len()) {
             let signal = self.strips[i].compress(i, &samples);
             let (left, right) = self.controls[i].levels();
-            let l = signal * m.left * left;
-            let r = signal * m.right * right;
+            let l = signal[0] * m.left * left;
+            let r = signal[1] * m.right * right;
             if running && mode == Mode::Song {
                 m.left += m.slope[0];
                 m.right += m.slope[1];
@@ -648,7 +718,8 @@ pub fn peaks(t: &Track) -> Vec<f32> {
     let mut result = vec![0.0f32; 320];
     for i in 0..v.length {
         let col = i as usize * 320 / v.length as usize;
-        result[col] = result[col].max(v.tick(t, 24000., Performance::default()).abs());
+        let [l, r] = v.tick(t, 24000., Performance::default());
+        result[col] = result[col].max(l.abs()).max(r.abs());
     }
     result
 }

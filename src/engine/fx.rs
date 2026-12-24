@@ -3,7 +3,7 @@ use super::*;
 /// Independent per-insert state. Coefficients change on project sync only.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Strip {
-    split: [f32; 2],
+    split: [[f32; 2]; 2],
     pole: [f32; 2],
     gain: [f32; 3],
     eq_on: bool,
@@ -35,26 +35,27 @@ impl Strip {
         self.sends = fx.sends.map(|v| v as f32 * 0.01);
     }
 
-    pub fn eq(&mut self, x: f32) -> f32 {
+    pub fn eq(&mut self, channel: usize, x: f32) -> f32 {
         if !self.eq_on {
-            self.split = [0.; 2];
+            self.split[channel] = [0.; 2];
             return x;
         }
-        for (z, k) in self.split.iter_mut().zip(self.pole) {
+        for (z, k) in self.split[channel].iter_mut().zip(self.pole) {
             *z += k * (x - *z);
         }
-        let [lo, lp] = self.split;
+        let [lo, lp] = self.split[channel];
         lo * self.gain[0] + (lp - lo) * self.gain[1] + (x - lp) * self.gain[2]
     }
 
     // Read every detector from the same pre-compressor snapshot. Even
     // reciprocal sends are independent of track order and never feed back.
-    pub fn compress(&mut self, i: usize, samples: &[f32; MAX_TRACKS]) -> f32 {
+    pub fn compress(&mut self, i: usize, samples: &[[f32; 2]; MAX_TRACKS]) -> [f32; 2] {
         let dry = samples[i];
         if self.exponent == 0. || self.wet == 0. {
             return dry;
         }
-        let peak = samples[self.source.unwrap_or(i)].abs();
+        let [l, r] = samples[self.source.unwrap_or(i)];
+        let peak = l.abs().max(r.abs());
         let k = if peak > self.envelope {
             self.attack
         } else {
@@ -68,7 +69,7 @@ impl Strip {
             return dry;
         }
         let gain = (self.envelope / self.threshold).powf(self.exponent);
-        dry * (1. + self.wet * (gain - 1.))
+        dry.map(|x| x * (1. + self.wet * (gain - 1.)))
     }
 }
 

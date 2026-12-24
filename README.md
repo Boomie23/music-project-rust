@@ -18,7 +18,15 @@ The Browser has twelve built-in sounds. Click one to preview it, click its + but
 
 Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV elsewhere or use **Import WAV** to add it. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
 
-Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports are mixed to mono for this version. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. Click the project name at the upper left to rename it.
+Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. WAV import keeps both stereo channels at 16-bit precision. Older embedded mono samples remain mono. Stereo tracks share one compressor detector. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. Click the project name at the upper left to rename it.
+
+## Sound design
+
+Select a channel in the Rack or Mixer and click **Sound**. Turn on the volume envelope to set attack, decay, sustain and release for new notes. A short sample or drum can finish before the envelope ends. **Audition** plays a preview. **Apply changes** keeps your edits as a single undo step.
+
+**Save preset** writes a portable .sound file with the instrument, embedded WAV, pitch, voice decay, cutoff and envelope. **Open preset** previews it on the selected channel while keeping that channel's mixer, routing and automation. Saving a preset writes the file immediately, even if you later cancel the channel edit.
+
+To stretch a sample, set the new length to 50–200% and choose **Stretch sample**. The worker aligns overlapping waveform segments across both channels to keep pitch approximately constant. Short transients and very large changes can introduce artifacts. The source must be at least 40 ms and the result must fit within 30 seconds. Applying replaces the embedded copy. The original WAV stays untouched.
 
 | Shortcut | Action |
 | --- | --- |
@@ -103,6 +111,8 @@ While you edit, the app schedules a recovery snapshot 30 seconds after the first
 After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
 
 ## Piano Roll editing
+
+Switch the bottom lane from **Velocity** to **Slide** to draw a pitch glide over a note. The center is zero and the limits are ±24 semitones. Select individual notes to edit part of a chord. With no selection, all notes starting in that column on this channel change together. Right-click a column to clear its slide. Drawing a slide detaches the edited note from a MIDI tie. Slides are stored in the project and rendered to WAV. MIDI export omits them.
 
 Click **Snap** to cycle between 1/16, 1/8 and 1/4. Ctrl-drag a box around notes or press Ctrl+A to select the channel. Shift-click toggles individual notes. Drag a selection to move it, or drag an edge to resize it. Left and right arrows nudge by one snap division. Up and down transpose by a semitone. Hold Ctrl for octaves.
 

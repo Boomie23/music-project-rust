@@ -137,23 +137,30 @@ impl TakeEdits {
         if self.start >= self.end || self.end > source.pcm.len() {
             return Err("Select a nonempty range inside the take.".into());
         }
-        let mut pcm = vec![0; if self.align_start { 0 } else { self.start }];
-        let range = &source.pcm[self.start..self.end];
-        pcm.reserve(range.len());
-        let ramp = |i: usize, n: usize| {
-            if n == 0 {
-                1.
-            } else {
-                (i as f32 / n.min(range.len()) as f32).min(1.)
+        let render = |data: &[i16]| {
+            if data.is_empty() {
+                return vec![];
             }
+            let mut pcm = vec![0; if self.align_start { 0 } else { self.start }];
+            let range = &data[self.start..self.end];
+            pcm.reserve(range.len());
+            let ramp = |i: usize, n: usize| {
+                if n == 0 {
+                    1.
+                } else {
+                    (i as f32 / n.min(range.len()) as f32).min(1.)
+                }
+            };
+            for (i, &sample) in range.iter().enumerate() {
+                let gain = ramp(i, self.fade_in) * ramp(range.len() - 1 - i, self.fade_out);
+                pcm.push((sample as f32 * gain).round() as i16);
+            }
+            pcm
         };
-        for (i, &sample) in range.iter().enumerate() {
-            let gain = ramp(i, self.fade_in) * ramp(range.len() - 1 - i, self.fade_out);
-            pcm.push((sample as f32 * gain).round() as i16);
-        }
         Ok(Sample {
             rate: source.rate,
-            pcm,
+            pcm: render(&source.pcm),
+            right: render(&source.right),
         })
     }
 }
