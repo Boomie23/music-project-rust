@@ -1,5 +1,7 @@
 mod audio;
 mod piano;
+mod picker;
+pub(super) use picker::Picker;
 mod takes;
 pub(super) use audio::AudioPanel;
 mod playlist;
@@ -240,6 +242,7 @@ impl Studio {
                         || self.help
                         || self.live.dialog
                         || self.audio.open
+                        || self.picker.is_some()
                         || self.recorder.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
@@ -312,7 +315,7 @@ impl Studio {
                         if self.live.connected.is_some() {
                             "MIDI on"
                         } else {
-                            "MIDI  F8"
+                            "MIDI"
                         },
                         self.live.connected.is_some(),
                     )
@@ -445,6 +448,8 @@ impl Studio {
             });
         } else if self.recorder.open {
             pop("Audio take").show(ctx, |ui| self.take_panel(ui));
+        } else if self.picker.is_some() {
+            self.quick_add(ctx);
         } else if self.audio.open {
             pop("Audio devices").show(ctx, |ui| self.audio_panel(ui));
         } else if self.live.dialog {
@@ -484,13 +489,17 @@ impl Studio {
             pop("Music Project     /     Quick guide").show(ctx, |ui| {
                 ui.set_width(455.);
                 for (key, help) in [
-                    ("Space / Home", "Play or pause / Stop and rewind"),
+                    (
+                        "Space / Home / L",
+                        "Play or pause / Rewind / Switch PAT and SONG",
+                    ),
+                    ("F8 / Ctrl F", "Search instruments and project samples"),
                     (
                         "F10 / Shift R",
                         "Audio devices / Record a microphone or line input",
                     ),
                     (
-                        "F8 / R",
+                        "Ctrl F8 / R",
                         "Choose MIDI input / Record a pattern. Space keeps the take.",
                     ),
                     ("F5 / F6 / F7 / F9", "Playlist / Rack / Piano Roll / Mixer"),
@@ -604,6 +613,8 @@ impl Studio {
                     Mode::Song
                 };
                 self.seek(0)
+            } else if s.over(r) && s.right {
+                self.goto(if i == 0 { View::Rack } else { View::Playlist });
             }
         }
         let play = rect(x + 58., 16., 43., 40.);
@@ -723,6 +734,9 @@ impl Studio {
     fn library(&mut self, s: &Surface, bottom: f32) {
         s.fill(rect(0., HEADER, SIDEBAR, bottom - HEADER), PANEL, 0.);
         s.text(20., 101., "Browser", 18., FG);
+        if s.button(rect(104., 87., 42., 29.), "F8", RAISED, FG) {
+            self.picker = Some(Picker::default());
+        }
         if s.button(rect(152., 87., 34., 29.), "?", RAISED, DIM) {
             self.help = true
         }

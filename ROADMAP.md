@@ -6,7 +6,7 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 16 of 24 local implementation items across 0.1–0.5 are complete (67%). Recording and interchange is at 6 of 6 (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 43 automated tests. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 50 automated tests including MIDI maps, linked sustains and F8 Quick Add. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -26,6 +26,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 - [x] Scroll and zoom the Playlist, move whole clips and loop ruler selections during playback.
 - [x] Read version 1 projects and validate clip spans before saving version 2.
 - [x] Write atomic recovery snapshots off the UI thread and offer abandoned sessions on startup.
+
+F8 and Ctrl+F open a searchable Quick Add panel for built-in sounds and embedded samples. Ctrl+F8 opens MIDI devices. L switches PAT and SONG in place.
 
 Automated acceptance test passes. A four-bar melody and separate drum pattern span 32 bars. The test reopens the project and checks PAT and SONG WAV lengths and note onsets.
 

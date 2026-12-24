@@ -86,6 +86,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    picker: Option<ui::Picker>,
     recorder: takes::Recorder,
     audio: ui::AudioPanel,
     live: live::Live,
@@ -129,7 +130,8 @@ impl Studio {
     fn new(project: Project, with_audio: bool) -> Self {
         let live = live::Live::default();
         let audio = ui::AudioPanel::default();
-        let welcome = "Space to play   /   R to record   /   F8 for MIDI   /   F1 for shortcuts";
+        let welcome =
+            "Space to play   /   R to record   /   F8 to add a sound   /   F1 for shortcuts";
         let (device, status) = if with_audio {
             match Device::open(&project, &live.input, &audio.active) {
                 Ok(d) => (Some(d), welcome.into()),
@@ -146,6 +148,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            picker: None,
             recorder: takes::Recorder::default(),
             audio,
             live,
@@ -577,6 +580,12 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.picker.is_some() {
+            if key(Escape) || key(F8) {
+                self.picker = None;
+            }
+            return;
+        }
         if self.recorder.open {
             self.capture_keys(ctx);
             return;
@@ -605,6 +614,14 @@ impl Studio {
             return;
         }
         if self.help {
+            return;
+        }
+        if (key(F8) || cmd && key(F)) && self.drag.is_none() {
+            if cmd && key(F8) {
+                self.live.scan();
+            } else {
+                self.picker = Some(ui::Picker::default());
+            }
             return;
         }
         if cmd {
@@ -653,8 +670,12 @@ impl Studio {
             self.audio.show();
             return;
         }
-        if key(F8) {
-            self.live.scan();
+        if key(L) && self.drag.is_none() {
+            self.transport.mode = match self.transport.mode {
+                Mode::Song => Mode::Pattern(self.pattern),
+                Mode::Pattern(_) => Mode::Song,
+            };
+            self.seek(0);
             return;
         }
         if ctx.input(|i| {
@@ -733,6 +754,7 @@ impl Studio {
             self.finish_take();
             self.live.dialog = false;
             self.audio.open = false;
+            self.picker = None;
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.recorder.open {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -755,6 +777,7 @@ impl Studio {
         if self.confirm.is_none()
             && !self.recorder.open
             && !self.audio.open
+            && self.picker.is_none()
             && !self.live.dialog
             && !self.live.recording()
             && self.rename.is_none()

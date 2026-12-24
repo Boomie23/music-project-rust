@@ -607,3 +607,40 @@ fn audio_review_is_modal_and_commits_as_one_undoable_overdub() {
         assert_eq!(app.project, kept);
     }
 }
+
+#[test]
+fn quick_add_search_preview_replace_undo_and_transport_shortcuts() {
+    use egui::Key::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        let original = a.project.clone();
+        frame(&mut a, &c, vec![], size);
+        press(&mut a, &c, F8, Modifiers::NONE);
+        frame(&mut a, &c, vec![Event::Text("Hat".into())], size);
+        press(&mut a, &c, ArrowDown, Modifiers::NONE);
+        assert!(matches!(a.preview, Some(Audition::Bank(4))));
+        press(&mut a, &c, Enter, Modifiers::NONE);
+        assert!(a.picker.is_none());
+        assert_eq!(a.project.tracks.last().unwrap().sound, Sound::OpenHat);
+        a.travel(false);
+        assert_eq!(a.project, original);
+        a.goto(View::Piano);
+        press(&mut a, &c, F, Modifiers::COMMAND);
+        frame(&mut a, &c, vec![Event::Text("bass 808".into())], size);
+        press(&mut a, &c, Enter, Modifiers::SHIFT);
+        assert_eq!(a.project.tracks[a.track].sound, Sound::Bass);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, original);
+        press(&mut a, &c, F8, Modifiers::NONE);
+        frame(&mut a, &c, vec![Event::Text("no match".into())], size);
+        press(&mut a, &c, Enter, Modifiers::NONE);
+        press(&mut a, &c, L, Modifiers::NONE);
+        assert!(a.picker.is_some() && a.transport.mode == Mode::Pattern(0));
+        press(&mut a, &c, Escape, Modifiers::NONE);
+        press(&mut a, &c, L, Modifiers::NONE);
+        assert!(a.transport.mode == Mode::Song && a.view == View::Piano);
+        assert_eq!(a.project, original);
+    }
+}

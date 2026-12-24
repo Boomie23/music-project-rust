@@ -31,7 +31,9 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
-| F8 | Choose, refresh or disconnect a MIDI input |
+| F8 / Ctrl+F | Search instruments, drums and project samples. Click or use arrows to audition, Enter to add, Shift+Enter to replace, Esc to cancel |
+| Ctrl+F8 | Choose, refresh or disconnect a MIDI input |
+| L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
 | F10 | Choose audio devices, request an output buffer and adjust input monitoring |
 | Shift+R | Record a microphone or line input onto a new channel |
 | R | Start or finish a pattern take |
@@ -64,7 +66,7 @@ Takes require a free channel and a free pattern note. A pass can span up to eigh
 ## Record a pattern
 
 1. Select the destination channel and pattern. Set **Snap** in the Piano Roll to 1/16, 1/8 or 1/4. Enable **Click** before recording if you want the metronome.
-2. Press **F8** to choose a MIDI controller. You can also use **Z S X D C V G B H N J M ,** without a controller. Both inputs require a working audio output.
+2. Press **Ctrl+F8** to choose a MIDI controller. You can also use **Z S X D C V G B H N J M ,** without a controller. Both inputs require a working audio output.
 3. Press **R** or click **Record** at the bottom right. Playback starts immediately from the beginning of the selected pattern. Existing notes keep playing. The editor stays locked to this channel while recording.
 4. Press **Space**, **R**, **Home**, **Esc** or **Stop** to keep the take and release held notes. **Ctrl+Z** undoes the entire take. Edit the notes, save the project or export the result as usual.
 
