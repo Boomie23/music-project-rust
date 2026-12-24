@@ -5,6 +5,37 @@ use std::f32::consts::TAU;
 use std::path::Path;
 
 pub const RATE: u32 = 48000;
+/// Linear conversion of a continuous mono input to the output sample clock.
+/// Integer phase preserves the fractional position between callback blocks.
+pub struct InputRate {
+    source: u32,
+    target: u32,
+    phase: u32,
+    last: Option<f32>,
+}
+impl InputRate {
+    pub fn new(source: u32, target: u32) -> Self {
+        assert!(source > 0 && target > 0);
+        Self {
+            source,
+            target,
+            phase: 0,
+            last: None,
+        }
+    }
+    pub fn push(&mut self, value: f32, mut emit: impl FnMut(f32)) {
+        let Some(last) = self.last.replace(value) else {
+            emit(value);
+            self.phase = self.source;
+            return;
+        };
+        while self.phase <= self.target {
+            emit(last + (value - last) * (self.phase as f32 / self.target as f32));
+            self.phase += self.source;
+        }
+        self.phase -= self.target;
+    }
+}
 const POLYPHONY: usize = 80;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

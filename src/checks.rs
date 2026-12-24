@@ -534,3 +534,46 @@ fn midi_overflow_drops_old_attacks_and_stop_flushes_a_final_tap() {
     app.finish_take();
     assert_eq!(app.project.patterns[0].notes, [Note::new(0, 0, 60, 1)]);
 }
+
+#[test]
+fn audio_panel_is_modal_and_preserves_music_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut app = Studio::new(Project::empty(), false);
+        let original = app.project.clone();
+        let pos = pos2(77., size[1] - 14.);
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                &c,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                size,
+            );
+        }
+        assert!(app.audio.open);
+        assert!(app.audio.draft.input.is_none());
+        app.audio.draft.input = Some(device::Endpoint::Default);
+        app.audio.draft.frames = Some(128);
+        let out = frame(&mut app, &c, vec![], size);
+        assert!(out.shapes.iter().all(|shape| shape.clip_rect.is_finite()));
+        press(&mut app, &c, egui::Key::F5, Modifiers::NONE);
+        assert!(app.view == View::Rack);
+        app.audio.draft.output =
+            device::Endpoint::Named("missing test endpoint".into(), usize::MAX);
+        app.apply_audio();
+        assert!(!app.audio.error.is_empty());
+        assert!(app.audio.active == device::Settings::default());
+        press(&mut app, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(!app.audio.open);
+        assert_eq!(app.project, original);
+        assert!(app.undo.is_empty() && !app.dirty);
+    }
+}

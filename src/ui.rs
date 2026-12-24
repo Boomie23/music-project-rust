@@ -1,4 +1,6 @@
+mod audio;
 mod piano;
+pub(super) use audio::AudioPanel;
 mod playlist;
 use super::*;
 use egui::{
@@ -236,6 +238,7 @@ impl Studio {
                     self.confirm.is_some()
                         || self.help
                         || self.live.dialog
+                        || self.audio.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
                 );
@@ -261,11 +264,17 @@ impl Studio {
                 }
                 s.fill(rect(0., bottom, w, 30.), DARK, 0.);
                 let info = match &self.device {
-                    Some(d) => format!("{:.1} kHz   /   STEREO", d.rate as f32 / 1000.),
-                    None => "NO AUDIO DEVICE".into(),
+                    Some(d) => format!("Audio  F10   /   {:.1} kHz", d.rate as f32 / 1000.),
+                    None => "Audio offline    F10".into(),
                 };
-                s.light(20., bottom + 15., self.device.is_some(), false);
-                s.text(36., bottom + 15., &info, 12., DIM);
+                if s.button(
+                    rect(8., bottom + 3., SIDEBAR - 12., 24.),
+                    &info,
+                    RAISED,
+                    if self.device.is_some() { GREEN } else { ORANGE },
+                ) {
+                    self.audio.show();
+                }
                 s.blocked = modal;
                 let status = if recording {
                     format!(
@@ -421,6 +430,8 @@ impl Studio {
                     self.rename = None
                 }
             });
+        } else if self.audio.open {
+            pop("Audio devices").show(ctx, |ui| self.audio_panel(ui));
         } else if self.live.dialog {
             pop("MIDI input").show(ctx, |ui| {
                 ui.set_width(390.);
@@ -459,6 +470,7 @@ impl Studio {
                 ui.set_width(455.);
                 for (key, help) in [
                     ("Space / Home", "Play or pause / Stop and rewind"),
+                    ("F10", "Audio devices, buffer and input monitoring"),
                     (
                         "F8 / R",
                         "Choose MIDI input / Record a pattern. Space keeps the take.",

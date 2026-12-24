@@ -374,3 +374,23 @@ fn releasing_a_monitored_chord_leaves_the_sequence_playing() {
     }
     assert!(signal > 1.);
 }
+
+#[test]
+fn input_rate_preserves_time_and_interpolates_in_both_directions() {
+    for (source, target) in [
+        (44100, 48000),
+        (48000, 44100),
+        (96000, 48000),
+        (48000, 48000),
+    ] {
+        let mut converter = InputRate::new(source, target);
+        let mut frames = 0;
+        for i in 0..=source {
+            converter.push(i as f32 / source as f32, |x| {
+                assert!((x - frames as f32 / target as f32).abs() < 0.0001);
+                frames += 1;
+            });
+        }
+        assert_eq!(frames, target + 1);
+    }
+}

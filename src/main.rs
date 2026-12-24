@@ -80,6 +80,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    audio: ui::AudioPanel,
     live: live::Live,
     project: Project,
     path: Option<PathBuf>,
@@ -119,9 +120,10 @@ struct Studio {
 impl Studio {
     fn new(project: Project, with_audio: bool) -> Self {
         let live = live::Live::default();
+        let audio = ui::AudioPanel::default();
         let welcome = "Space to play   /   R to record   /   F8 for MIDI   /   F1 for shortcuts";
         let (device, status) = if with_audio {
-            match Device::open(&project, &live.input) {
+            match Device::open(&project, &live.input, &audio.active) {
                 Ok(d) => (Some(d), welcome.into()),
                 Err(e) => (
                     None,
@@ -136,6 +138,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            audio,
             live,
             project,
             path: None,
@@ -535,6 +538,12 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.audio.open {
+            if key(Escape) || key(F10) {
+                self.audio.open = false;
+            }
+            return;
+        }
         if self.live.dialog {
             if key(Escape) || key(F8) {
                 self.live.dialog = false;
@@ -593,6 +602,10 @@ impl Studio {
                     self.act(a)
                 }
             }
+            return;
+        }
+        if key(F10) && self.drag.is_none() {
+            self.audio.show();
             return;
         }
         if key(F8) {
@@ -661,6 +674,7 @@ impl Studio {
         if ctx.input(|i| i.viewport().close_requested()) {
             self.finish_take();
             self.live.dialog = false;
+            self.audio.open = false;
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.exporting.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -671,6 +685,7 @@ impl Studio {
         }
         let mut sample = None;
         if self.confirm.is_none()
+            && !self.audio.open
             && !self.live.dialog
             && !self.live.recording()
             && self.rename.is_none()
@@ -733,6 +748,7 @@ impl Studio {
             }
             if let Some(msg) = error {
                 self.finish_take();
+                self.audio.error.clone_from(&msg);
                 self.live.connected = None;
                 self.status = msg;
                 self.device = None;
@@ -740,7 +756,7 @@ impl Studio {
             }
         }
         ctx.request_repaint_after(Duration::from_millis(
-            if self.transport.running || self.levels[MAX_TRACKS] > 0.01 {
+            if self.transport.running || self.audio.open || self.levels[MAX_TRACKS] > 0.01 {
                 16
             } else {
                 90

@@ -4,7 +4,10 @@ use music_project::{
     engine::{Engine, Mode},
     model::*,
 };
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
+mod io;
+pub use io::{enumerate, Endpoint, Settings};
 
 #[derive(Clone, Copy)]
 pub enum Audition {
@@ -42,32 +45,36 @@ struct Mailbox {
     preview: Option<Audition>,
     step: usize,
     levels: [f32; MAX_TRACKS + 1],
-    error: Option<String>,
 }
 pub struct Device {
     bus: Arc<Mutex<Mailbox>>,
     _stream: cpal::Stream,
     pub rate: u32,
+    pub output: String,
+    pub channels: u16,
+    pub io: io::AudioIo,
 }
 impl Device {
-    pub fn open(project: &Project, input: &Input) -> Result<Self, String> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or("No default audio output")?;
-        let default = device.default_output_config().map_err(err)?;
-        let rate = default.sample_rate().0;
-        let config = default.config();
+    pub fn open(project: &Project, input: &Input, settings: &Settings) -> Result<Self, String> {
+        let (device, config, format) = settings.output_config()?;
+        let rate = config.sample_rate.0;
+        let io = io::AudioIo::new(settings, rate)?;
         let bus = Arc::new(Mutex::new(Mailbox::default()));
-        let stream = match default.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &bus, project, input),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &bus, project, input),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &bus, project, input),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &bus, project, input),
+        let stream = match format {
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, &bus, project, input, &io),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, &bus, project, input, &io),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, &bus, project, input, &io),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, &bus, project, input, &io),
             _ => Err("Unsupported device sample format".into()),
         }?;
+        if let Some(source) = &io.stream {
+            source.play().map_err(err)?;
+        }
         stream.play().map_err(err)?;
         Ok(Self {
+            io,
+            output: device.name().unwrap_or_else(|_| settings.output.label()),
+            channels: config.channels,
             bus,
             _stream: stream,
             rate,
@@ -90,7 +97,7 @@ impl Device {
             bus.preview = preview
         }
         let levels = std::mem::take(&mut bus.levels);
-        (bus.step, levels, bus.error.take())
+        (bus.step, levels, self.io.stats.failure())
     }
 }
 fn build<T>(
@@ -99,13 +106,18 @@ fn build<T>(
     bus: &Arc<Mutex<Mailbox>>,
     initial: &Project,
     input: &Input,
+    io: &io::AudioIo,
 ) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
     let events = bus.clone();
     let input = input.clone();
-    let errors = bus.clone();
+    let errors = io.stats.clone();
+    let stats = io.stats.clone();
+    let pipe = io.pipe.clone();
+    let mut reader = io::Reader::default();
+    let mut previous: Option<(cpal::StreamInstant, usize)> = None;
     let rate = config.sample_rate.0;
     let channels = config.channels as usize;
     let mut p = Arc::new(initial.clone());
@@ -118,7 +130,21 @@ where
     device
         .build_output_stream(
             config,
-            move |output: &mut [T], _| {
+            move |output: &mut [T], info| {
+                let frames = output.len() / channels;
+                let now = info.timestamp().callback;
+                if let Some((then, prior)) = previous.replace((now, frames)) {
+                    if let Some(elapsed) = now.duration_since(&then) {
+                        if late(elapsed, prior.max(frames), rate) {
+                            stats.underruns.fetch_add(1, Relaxed);
+                        }
+                    }
+                }
+                stats.frames.store(frames, Relaxed);
+                let gain = stats.monitor.load(Relaxed) as f32 * 0.01;
+                if let Some(pipe) = &pipe {
+                    reader.block(pipe, frames);
+                }
                 // Skip a UI handoff rather than waiting on a lock in the device callback.
                 if let Ok(mut bus) = events.try_lock() {
                     let mut tempo_change = false;
@@ -170,6 +196,12 @@ where
                             frame[c] = (frame[c] + a[c]).clamp(-1., 1.)
                         }
                     }
+                    if let Some(pipe) = &pipe {
+                        let x = reader.sample(pipe, &stats) * gain;
+                        for sample in &mut frame {
+                            *sample = (*sample + x).clamp(-1., 1.);
+                        }
+                    }
                     out.fill(T::from_sample(0.));
                     if channels == 1 {
                         out[0] = T::from_sample((frame[0] + frame[1]) * 0.5)
@@ -179,12 +211,14 @@ where
                     }
                 }
             },
-            move |e| {
-                if let Ok(mut bus) = errors.lock() {
-                    bus.error = Some(e.to_string())
-                }
-            },
+            move |_| errors.failure.store(1, Relaxed),
             None,
         )
         .map_err(err)
+}
+// CPAL 0.15 has no WASAPI xrun event. Count unusually long callback gaps,
+// allowing for variable block sizes and scheduling jitter.
+fn late(elapsed: std::time::Duration, frames: usize, rate: u32) -> bool {
+    let block = frames as f64 / rate as f64;
+    frames > 0 && elapsed.as_secs_f64() > block + (block * 0.5).max(0.002)
 }

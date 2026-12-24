@@ -194,7 +194,7 @@ impl Live {
 impl Studio {
     pub fn ensure_audio(&mut self) -> bool {
         if self.device.is_none() {
-            match Device::open(&self.project, &self.live.input) {
+            match Device::open(&self.project, &self.live.input, &self.audio.active) {
                 Ok(d) => self.device = Some(d),
                 Err(e) => {
                     self.status = e;
