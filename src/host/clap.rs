@@ -4,7 +4,7 @@ use clap_sys::{
     audio_buffer::*,
     entry::*,
     events::*,
-    ext::{audio_ports::*, latency::*, state::*},
+    ext::{audio_ports::*, gui::*, latency::*, state::*},
     factory::plugin_factory::*,
     host::*,
     plugin::*,
@@ -20,8 +20,40 @@ use std::sync::atomic::AtomicBool;
 struct Flags {
     callback: AtomicBool,
     restart: AtomicBool,
+    closed: AtomicBool,
+    size: AtomicU64,
 }
-unsafe extern "C" fn extension(_: *const clap_host, _: *const c_char) -> *const c_void {
+// A plug-in can request a resize on any thread. Only the editor thread
+// touches the Win32 parent, and a disappearing editor never gets reused.
+unsafe extern "C" fn resize(h: *const clap_host, w: u32, height: u32) -> bool {
+    if !(1..=8192).contains(&w) || !(1..=8192).contains(&height) {
+        return false;
+    }
+    let flags = &*(*h).host_data.cast::<Flags>();
+    flags
+        .size
+        .store((u64::from(w) << 32) | u64::from(height), Release);
+    true
+}
+unsafe extern "C" fn closed(h: *const clap_host, _: bool) {
+    (*(*h).host_data.cast::<Flags>())
+        .closed
+        .store(true, Release);
+}
+unsafe extern "C" fn decline(_: *const clap_host) -> bool {
+    false
+}
+static GUI: clap_host_gui = clap_host_gui {
+    resize_hints_changed: Some(wake),
+    request_resize: Some(resize),
+    request_show: Some(decline),
+    request_hide: Some(decline),
+    closed: Some(closed),
+};
+unsafe extern "C" fn extension(_: *const clap_host, id: *const c_char) -> *const c_void {
+    if !id.is_null() && CStr::from_ptr(id) == CLAP_EXT_GUI {
+        return std::ptr::addr_of!(GUI).cast();
+    }
     null()
 }
 unsafe extern "C" fn wake(_: *const clap_host) {}
@@ -76,6 +108,7 @@ struct Instance {
     flags: Box<Flags>,
     info: Info,
     frames: i64,
+    rate: u32,
     active: bool,
     started: bool,
     _library: Library,
@@ -112,6 +145,8 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
     let flags = Box::new(Flags {
         callback: false.into(),
         restart: false.into(),
+        closed: false.into(),
+        size: 0.into(),
     });
     let host = Box::new(clap_host {
         clap_version: CLAP_VERSION,
@@ -157,6 +192,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             active: false,
             started: false,
             frames: 0,
+            rate: request.rate,
             _library: library,
         };
         let factory =
@@ -238,6 +274,33 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
                 return Err("Could not save CLAP state".into());
             }
         }
+        instance.info = Info {
+            effect: MasterEffect {
+                id,
+                name,
+                state: Arc::new(bytes),
+                wet: 100,
+                bypass: false,
+            },
+            latency: 0,
+        };
+        instance.activate(false)?;
+        Ok(Box::new(instance))
+    }
+}
+impl Instance {
+    unsafe fn activate(&mut self, restart: bool) -> Result<(), String> {
+        let p = &*self.plugin;
+        let ext = p.get_extension.ok_or("Missing CLAP extensions")?;
+        if restart {
+            p.stop_processing.ok_or("Missing stop_processing")?(p);
+            self.started = false;
+            p.deactivate.ok_or("Missing deactivate")?(p);
+            self.active = false;
+        }
+        // The API permits reset() to request a full reactivation. Recheck
+        // the buses and latency before touching any existing audio buffers.
+        self.flags.restart.store(false, Release);
         let ports = ext(p, CLAP_EXT_AUDIO_PORTS.as_ptr())
             .cast::<clap_plugin_audio_ports>()
             .as_ref()
@@ -251,31 +314,25 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
                 return Err("Requires a single stereo input and output".into());
             }
         }
-        if !p.activate.ok_or("Missing activate")?(p, request.rate as f64, 1, BLOCK as u32) {
+        if !p.activate.ok_or("Missing activate")?(p, self.rate as f64, 1, BLOCK as u32) {
             return Err("CLAP activation failed".into());
         }
-        instance.active = true;
+        self.active = true;
         let latency = ext(p, CLAP_EXT_LATENCY.as_ptr())
             .cast::<clap_plugin_latency>()
             .as_ref()
             .and_then(|s| s.get)
             .map_or(0, |f| f(p));
-        instance.info = Info {
-            effect: MasterEffect {
-                id,
-                name,
-                state: Arc::new(bytes),
-                wet: 100,
-                bypass: false,
-            },
-            latency,
-        };
-        instance.info.check()?;
+        if restart && self.info.latency != latency {
+            return Err("Latency changed. Reconnect this effect.".into());
+        }
+        self.info.latency = latency;
+        self.info.check()?;
         if !p.start_processing.ok_or("Missing start_processing")?(p) {
             return Err("CLAP refused processing".into());
         }
-        instance.started = true;
-        Ok(Box::new(instance))
+        self.started = true;
+        Ok(())
     }
 }
 impl Processor for Instance {
@@ -284,7 +341,6 @@ impl Processor for Instance {
         hidden: bool,
         tick: &mut dyn FnMut() -> Result<(), String>,
     ) -> Result<Vec<u8>, String> {
-        use clap_sys::ext::gui::*;
         unsafe {
             let p = &*self.plugin;
             let ext = p.get_extension.ok_or("Missing CLAP extensions")?;
@@ -322,11 +378,20 @@ impl Processor for Instance {
                 }
                 window.pump(hidden, || {
                     tick()?;
+                    if self.flags.closed.load(Acquire) {
+                        return Ok(false);
+                    }
+                    let size = self.flags.size.swap(0, AcqRel);
+                    if size != 0
+                        && !editor::Window::resize(window.0, (size >> 32) as u32, size as u32)
+                    {
+                        return Err("CLAP resize failed".into());
+                    }
                     self.process(&SILENCE, false)?;
-                    Ok(())
+                    Ok(true)
                 })
             })();
-            if let Some(hide) = gui.hide {
+            if let Some(hide) = gui.hide.filter(|_| !self.flags.closed.load(Acquire)) {
                 hide(p);
             }
             destroy(p);
@@ -348,9 +413,6 @@ impl Processor for Instance {
     fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
         unsafe {
             let p = &*self.plugin;
-            if self.flags.restart.swap(false, AcqRel) {
-                return Err("Restart requested".into());
-            }
             if self.flags.callback.swap(false, AcqRel) {
                 if let Some(f) = p.on_main_thread {
                     f(p);
@@ -360,7 +422,9 @@ impl Processor for Instance {
                 if let Some(f) = p.reset {
                     f(p);
                 }
-                self.frames = 0;
+            }
+            if self.flags.restart.load(Acquire) {
+                self.activate(true)?;
             }
             let mut src = [input.map(|a| a[0]), input.map(|a| a[1])];
             let mut dst = [[0f32; BLOCK]; 2];

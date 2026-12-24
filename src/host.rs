@@ -84,12 +84,17 @@ fn decode(bytes: &[u8; BYTES]) -> Audio {
 
 pub struct Session {
     pub(crate) rate: u32,
+    pid: u32,
     pub info: Info,
     input: ChildStdin,
     output: ChildStdout,
     progress: Arc<AtomicU64>,
 }
 impl Session {
+    /// The ID of this session's helper process, for Windows diagnostics.
+    pub fn process_id(&self) -> u32 {
+        self.pid
+    }
     /// Call from a worker. The executable and module must both come from
     /// the running application or an explicit local selection.
     pub fn spawn(
@@ -118,6 +123,7 @@ impl Session {
             .stderr(Stdio::null())
             .spawn()
             .map_err(err)?;
+        let pid = child.id();
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
         let progress = Arc::new(AtomicU64::new(1));
@@ -162,6 +168,7 @@ impl Session {
         }
         progress.store(2, Release);
         Ok(Self {
+            pid,
             rate,
             input,
             output,

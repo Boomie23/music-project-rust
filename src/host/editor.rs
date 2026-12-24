@@ -1,4 +1,4 @@
-//! A fixed-size Win32 parent in a disposable editor process. The playback
+//! A Win32 parent in a disposable editor process. The playback
 //! host keeps its previous state until this editor returns a valid preset.
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -8,22 +8,44 @@ use windows_sys::Win32::{
 };
 
 pub(super) struct Window(pub HWND);
+const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 impl Window {
-    pub fn new(w: u32, h: u32) -> Result<Self, String> {
+    fn outer_size(w: u32, h: u32) -> Result<(i32, i32), String> {
         if !(1..=8192).contains(&w) || !(1..=8192).contains(&h) {
             return Err("Unsupported editor size".into());
         }
         unsafe {
-            let style = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
             let mut r = RECT {
                 left: 0,
                 top: 0,
                 right: w as i32,
                 bottom: h as i32,
             };
-            if AdjustWindowRectEx(&mut r, style, 0, 0) == 0 {
+            if AdjustWindowRectEx(&mut r, STYLE, 0, 0) == 0 {
                 return Err("Could not size editor".into());
             }
+            Ok((r.right - r.left, r.bottom - r.top))
+        }
+    }
+    pub fn resize(hwnd: HWND, w: u32, h: u32) -> bool {
+        let Ok((w, h)) = Self::outer_size(w, h) else {
+            return false;
+        };
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                0,
+                0,
+                w,
+                h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            ) != 0
+        }
+    }
+    pub fn new(w: u32, h: u32) -> Result<Self, String> {
+        let (w, h) = Self::outer_size(w, h)?;
+        unsafe {
             let class: Vec<_> = "STATIC\0".encode_utf16().collect();
             let title: Vec<_> = "Music Project  /  Close to apply changes\0"
                 .encode_utf16()
@@ -32,11 +54,11 @@ impl Window {
                 0,
                 class.as_ptr(),
                 title.as_ptr(),
-                style,
+                STYLE,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                r.right - r.left,
-                r.bottom - r.top,
+                w,
+                h,
                 null_mut(),
                 null_mut(),
                 null_mut(),
@@ -51,7 +73,7 @@ impl Window {
     pub fn pump(
         &self,
         hidden: bool,
-        mut tick: impl FnMut() -> Result<(), String>,
+        mut tick: impl FnMut() -> Result<bool, String>,
     ) -> Result<(), String> {
         unsafe {
             if !hidden {
@@ -70,8 +92,7 @@ impl Window {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
-                tick()?;
-                if hidden && start.elapsed() >= Duration::from_millis(150) {
+                if !tick()? || hidden && start.elapsed() >= Duration::from_millis(250) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(12));

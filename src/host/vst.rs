@@ -6,6 +6,8 @@ use std::io::{Cursor, Seek, SeekFrom};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 use vst3::{Class, ComPtr, ComWrapper, Steinberg::Vst::*, Steinberg::*};
+mod controller;
+mod message;
 
 struct Application;
 impl Class for Application {
@@ -22,11 +24,13 @@ impl IHostApplicationTrait for Application {
         }
         kResultOk
     }
-    unsafe fn createInstance(&self, _: *mut TUID, _: *mut TUID, obj: *mut *mut c_void) -> tresult {
-        if !obj.is_null() {
-            *obj = null_mut();
-        }
-        kNoInterface
+    unsafe fn createInstance(
+        &self,
+        cid: *mut TUID,
+        iid: *mut TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        message::create(cid, iid, obj)
     }
 }
 
@@ -307,30 +311,7 @@ impl Processor for Instance {
         tick: &mut dyn FnMut() -> Result<(), String>,
     ) -> Result<Vec<u8>, String> {
         unsafe {
-            // Only a unified component/controller can share edited state
-            // directly. Do not claim to save a detached controller's edits.
-            let controller = self
-                .component
-                .cast::<IEditController>()
-                .ok_or("Separate VST3 controller not supported yet")?;
-            let view = ComPtr::from_raw(controller.createView(c"editor".as_ptr()))
-                .ok_or("No VST3 editor")?;
-            let mut rect: ViewRect = std::mem::zeroed();
-            if view.isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
-                || view.getSize(&mut rect) != kResultOk
-            {
-                return Err("VST3 editor requires an embedded Win32 view".into());
-            }
-            let window = editor::Window::new(
-                rect.right.saturating_sub(rect.left) as u32,
-                rect.bottom.saturating_sub(rect.top) as u32,
-            )?;
-            if view.attached(window.0, kPlatformTypeHWND) != kResultOk {
-                return Err("VST3 editor failed to attach".into());
-            }
-            let result = window.pump(hidden, tick);
-            view.removed();
-            result?;
+            controller::show(self, hidden, tick)?;
             let writer = ComWrapper::new(Stream(Mutex::new(Cursor::new(Vec::new()))));
             if self
                 .component
@@ -347,6 +328,16 @@ impl Processor for Instance {
         &self.info
     }
     fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
+        self.run(input, reset, null_mut())
+    }
+}
+impl Instance {
+    fn run(
+        &mut self,
+        input: &Audio,
+        reset: bool,
+        changes: *mut IParameterChanges,
+    ) -> Result<Audio, String> {
         unsafe {
             if reset {
                 self.processor.setProcessing(0);
@@ -378,7 +369,7 @@ impl Processor for Instance {
                 numOutputs: 1,
                 inputs: &mut i,
                 outputs: &mut o,
-                inputParameterChanges: null_mut(),
+                inputParameterChanges: changes,
                 outputParameterChanges: null_mut(),
                 inputEvents: null_mut(),
                 outputEvents: null_mut(),
