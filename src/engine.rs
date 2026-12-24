@@ -6,6 +6,8 @@ use std::path::Path;
 
 mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
+mod stems;
+pub use stems::export_stems;
 
 pub const RATE: u32 = 48000;
 /// Linear conversion of a continuous mono input to the output sample clock.
@@ -425,6 +427,15 @@ impl Engine {
         self.next = boundary(self.clock, self.rate, p);
     }
     pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
+        self.mix_frame(p, mode, running, None)
+    }
+    fn mix_frame(
+        &mut self,
+        p: &Project,
+        mode: Mode,
+        running: bool,
+        mut stems: Option<&mut [[f32; 2]; MAX_TRACKS + 1]>,
+    ) -> [f32; 2] {
         if running {
             if self.frame >= self.next {
                 self.sequence(p, mode)
@@ -449,6 +460,9 @@ impl Engine {
             self.filter[i] += m.filter * (sample - self.filter[i]);
             let l = self.filter[i] * m.left;
             let r = self.filter[i] * m.right;
+            if let Some(taps) = &mut stems {
+                taps[i] = [l, r];
+            }
             output[0] += l;
             output[1] += r;
             send[0] += l * m.send;
@@ -456,6 +470,9 @@ impl Engine {
             self.meters[i] = self.meters[i].max(l.abs()).max(r.abs())
         }
         let echo = self.delay[(self.head + self.delay.len() - self.spacing) % self.delay.len()];
+        if let Some(taps) = stems {
+            taps[MAX_TRACKS] = echo;
+        }
         self.delay[self.head] = [send[0] + echo[1] * 0.33, send[1] + echo[0] * 0.33];
         self.head = (self.head + 1) % self.delay.len();
         let tick = if self.click_samples > 0 {
@@ -483,7 +500,7 @@ pub fn peaks(t: &Track) -> Vec<f32> {
     }
     result
 }
-pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
+fn render_frames(p: &Project, mode: Mode) -> Result<u64, String> {
     p.validate()?;
     if let Mode::Pattern(i) = mode {
         if i >= p.patterns.len() {
@@ -494,7 +511,10 @@ pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
     if bars == 0 {
         return Err("The Playlist is empty".into());
     }
-    let frames = boundary(16 * bars, RATE, p);
+    Ok(boundary(STEPS as usize * bars, RATE, p))
+}
+pub fn export(p: &Project, mode: Mode, path: &Path) -> Result<(), String> {
+    let frames = render_frames(p, mode)?;
     atomic_write(path, |out| {
         let spec = hound::WavSpec {
             channels: 2,

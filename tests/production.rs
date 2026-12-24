@@ -516,3 +516,96 @@ fn invalid_takes_leave_the_project_unchanged() {
     p.patterns[0].notes = vec![Note::new(0, 0, 60, 1); MAX_NOTES];
     assert!(p.can_record(0).is_err());
 }
+
+#[test]
+fn stems_align_and_reconstruct_mix_with_shared_echo_and_channel_chokes() {
+    use std::fs;
+    let parent = temp("stem-set");
+    fs::create_dir(&parent).unwrap();
+    let mut p = Project::empty();
+    p.tempo = 240;
+    p.title = "../Bad:name?".into();
+    p.tracks[0].name = "A/B".into();
+    p.tracks[1].name = "A:B".into();
+    p.tracks[0].choke = 1;
+    p.tracks[1].choke = 1;
+    p.tracks[1].pan = 50;
+    p.tracks[1].echo = 60;
+    p.tracks[2].mute = true;
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 36, 1),
+        Note::new(1, 1, 38, 1),
+        Note::new(2, 2, 39, 1),
+    ];
+    p.arrangement[0][1] = Some(0);
+    let mut percents = vec![];
+    let dir = export_stems(&p, Mode::Song, &parent, |n| {
+        percents.push(n);
+        true
+    })
+    .unwrap();
+    assert_eq!(dir.parent(), Some(parent.as_path()));
+    assert_eq!(percents.first(), Some(&0));
+    assert_eq!(percents.last(), Some(&100));
+    assert!(percents.is_sorted());
+    let names = ["01 A_B.wav", "02 A_B.wav", "FX Echo.wav"];
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+    let n = boundary(32, RATE, &p) as usize;
+    let mut sum = vec![0f32; n * 2];
+    for name in names {
+        let mut reader = hound::WavReader::open(dir.join(name)).unwrap();
+        assert_eq!(reader.duration() as usize, n);
+        assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
+        let mut peak = 0f32;
+        for (i, s) in reader.samples::<f32>().enumerate() {
+            let v = s.unwrap();
+            if i < n {
+                assert_eq!(v, 0.);
+            }
+            peak = peak.max(v.abs());
+            sum[i] += v;
+        }
+        assert!(peak > 0.01);
+    }
+    let reference = parent.join("ordinary.wav");
+    export(&p, Mode::Song, &reference).unwrap();
+    let mix = dir.join("00 Mix.wav");
+    assert_eq!(fs::read(&reference).unwrap(), fs::read(&mix).unwrap());
+    for (sample, raw) in hound::WavReader::open(&mix)
+        .unwrap()
+        .samples::<i16>()
+        .zip(sum)
+    {
+        let expected = (raw * p.master as f32 * 0.0105).tanh();
+        assert_eq!(sample.unwrap(), (expected * 32760.).round() as i16);
+    }
+    let other = export_stems(&p, Mode::Song, &parent, |_| true).unwrap();
+    assert_ne!(dir, other);
+    for folder in [dir, other] {
+        for name in names.into_iter().chain(["00 Mix.wav"]) {
+            fs::remove_file(folder.join(name)).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+    }
+    fs::remove_file(reference).unwrap();
+    fs::remove_dir(parent).unwrap();
+}
+
+#[test]
+fn cancelled_or_invalid_stem_export_leaves_existing_files_intact() {
+    use std::fs;
+    let parent = temp("cancel-stems");
+    fs::create_dir(&parent).unwrap();
+    let marker = parent.join("unchanged.txt");
+    fs::write(&marker, b"existing").unwrap();
+    let mut p = Project::empty();
+    assert!(export_stems(&p, Mode::Song, &parent, |_| true).is_err());
+    assert!(export_stems(&p, Mode::Pattern(0), &parent, |_| true).is_err());
+    p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    let err = export_stems(&p, Mode::Pattern(0), &parent, |n| n < 20).unwrap_err();
+    assert!(err.contains("cancelled"));
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+    assert_eq!(fs::read(&marker).unwrap(), b"existing");
+    fs::remove_file(marker).unwrap();
+    fs::remove_dir(parent).unwrap();
+}

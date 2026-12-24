@@ -12,6 +12,10 @@ use music_project::{
     engine::{self, Mode},
     model::*,
 };
+use std::sync::{
+    atomic::{AtomicU8, Ordering::Relaxed},
+    Arc,
+};
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
 const TYPING_KEYS: [egui::Key; 13] = {
@@ -69,6 +73,7 @@ enum Action {
     Save,
     SaveAs,
     Export,
+    Stems,
     ExportMidi,
     OpenMidi,
     Import,
@@ -109,6 +114,7 @@ struct Studio {
     confirm: Option<Action>,
     pending_drop: Option<PathBuf>,
     exporting: Option<mpsc::Receiver<Result<String, String>>>,
+    stem_progress: Option<Arc<AtomicU8>>,
     waveforms: Vec<Vec<f32>>,
     custom: Vec<f32>,
     help: bool,
@@ -168,6 +174,7 @@ impl Studio {
             confirm: None,
             pending_drop: None,
             exporting: None,
+            stem_progress: None,
             waveforms,
             custom: vec![],
             help: false,
@@ -507,7 +514,35 @@ impl Studio {
                     });
                 }
             }
+            Action::Stems => {
+                if self.exporting.is_some() {
+                    return;
+                }
+                let mode = self.transport.mode;
+                if mode.bars(&self.project) == 0 {
+                    self.status = "Choose a pattern or add clips before exporting stems.".into();
+                    return;
+                }
+                if let Some(parent) = choose_folder() {
+                    self.render_stems(parent, mode);
+                }
+            }
         }
+    }
+    fn render_stems(&mut self, parent: PathBuf, mode: Mode) {
+        let project = self.project.clone();
+        let (tx, rx) = mpsc::channel();
+        let progress = Arc::new(AtomicU8::new(0));
+        self.exporting = Some(rx);
+        self.stem_progress = Some(progress.clone());
+        self.status = "Rendering stems. Click Cancel to stop.".into();
+        std::thread::spawn(move || {
+            let result = engine::export_stems(&project, mode, &parent, |percent| {
+                progress.fetch_max(percent, Relaxed) != u8::MAX
+            })
+            .map(|folder| format!("Exported {}", folder.display()));
+            let _ = tx.send(result);
+        });
     }
     fn replace_track(&mut self, i: usize, t: Track) {
         let root = t.sound.root();
@@ -590,7 +625,9 @@ impl Studio {
                 (O, Action::Load),
                 (
                     E,
-                    if ctx.input(|i| i.modifiers.shift) {
+                    if ctx.input(|i| i.modifiers.alt) {
+                        Action::Stems
+                    } else if ctx.input(|i| i.modifiers.shift) {
                         Action::ExportMidi
                     } else {
                         Action::Export
@@ -669,10 +706,18 @@ impl Studio {
         if let Some(rx) = &self.exporting {
             match rx.try_recv() {
                 Ok(msg) => {
-                    self.status = msg.unwrap_or_else(|e| format!("Export failed • {e}"));
+                    self.stem_progress = None;
+                    self.status = msg.unwrap_or_else(|e| {
+                        if e == "Stem export cancelled." {
+                            e
+                        } else {
+                            format!("Export failed • {e}")
+                        }
+                    });
                     self.exporting = None
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.stem_progress = None;
                     self.status = "Renderer stopped".into();
                     self.exporting = None
                 }
@@ -790,6 +835,23 @@ impl Studio {
             },
         ));
     }
+}
+#[cfg(windows)]
+fn choose_folder() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Choose a parent folder for the new stem set")
+        .pick_folder()
+}
+#[cfg(not(windows))]
+fn choose_folder() -> Option<PathBuf> {
+    let output = std::process::Command::new("zenity")
+        .args(["--file-selection", "--directory"])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
 }
 #[cfg(windows)]
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {

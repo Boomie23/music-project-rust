@@ -1,0 +1,154 @@
+//! Write all stems in a single pass so mute, solo, choke and voice stealing
+//! behave exactly as they do during playback.
+use super::*;
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::PathBuf;
+
+fn clean(name: &str) -> String {
+    name.chars()
+        .take(48)
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim_matches([' ', '.'])
+        .to_string()
+}
+
+struct Bundle {
+    staging: PathBuf,
+    created: Vec<PathBuf>,
+    published: bool,
+}
+impl Bundle {
+    fn new(parent: &Path) -> Result<Self, String> {
+        let staging = parent.join(format!(".music-stems-{}.tmp", std::process::id()));
+        fs::create_dir(&staging).map_err(err)?;
+        Ok(Self {
+            staging,
+            created: vec![],
+            published: false,
+        })
+    }
+    fn writer(
+        &mut self,
+        name: &str,
+        float: bool,
+    ) -> Result<hound::WavWriter<BufWriter<File>>, String> {
+        let path = self.staging.join(name);
+        let file = File::create_new(&path).map_err(err)?;
+        self.created.push(path);
+        hound::WavWriter::new(
+            BufWriter::new(file),
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: RATE,
+                bits_per_sample: if float { 32 } else { 16 },
+                sample_format: if float {
+                    hound::SampleFormat::Float
+                } else {
+                    hound::SampleFormat::Int
+                },
+            },
+        )
+        .map_err(err)
+    }
+    fn publish(mut self, parent: &Path, label: &str) -> Result<PathBuf, String> {
+        for i in 1..=999 {
+            let path = parent.join(if i == 1 {
+                label.into()
+            } else {
+                format!("{label} ({i})")
+            });
+            if path.try_exists().map_err(err)? {
+                continue;
+            }
+            fs::rename(&self.staging, &path).map_err(err)?;
+            self.published = true;
+            return Ok(path);
+        }
+        Err("Choose a different export folder.".into())
+    }
+}
+impl Drop for Bundle {
+    fn drop(&mut self) {
+        if !self.published {
+            for path in &self.created {
+                let _ = fs::remove_file(path);
+            }
+            let _ = fs::remove_dir(&self.staging);
+        }
+    }
+}
+
+/// The progress callback runs on the render worker. Returning false cancels
+/// the render before any partial bundle is published.
+pub fn export_stems(
+    p: &Project,
+    mode: Mode,
+    parent: &Path,
+    mut progress: impl FnMut(u8) -> bool,
+) -> Result<PathBuf, String> {
+    let frames = render_frames(p, mode)?;
+    let mut used = [false; MAX_TRACKS];
+    let mut mark = |id: usize| {
+        for n in &p.patterns[id].notes {
+            used[n.track] = true;
+        }
+    };
+    let tag = match mode {
+        Mode::Pattern(i) => {
+            mark(i);
+            format!("Pattern {}", i + 1)
+        }
+        Mode::Song => {
+            for &id in p.arrangement.iter().flatten().flatten() {
+                mark(id);
+            }
+            "Song".into()
+        }
+    };
+    let tracks: Vec<_> = (0..p.tracks.len())
+        .filter(|&i| used[i] && p.audible(i))
+        .collect();
+    if tracks.is_empty() {
+        return Err("No audible channels with notes in this selection.".into());
+    }
+    let mut bundle = Bundle::new(parent)?;
+    let mut mix = bundle.writer("00 Mix.wav", false)?;
+    let mut stems = Vec::new();
+    for i in tracks {
+        let name = format!("{:02} {}.wav", i + 1, clean(&p.tracks[i].name));
+        stems.push((i, bundle.writer(&name, true)?));
+    }
+    stems.push((MAX_TRACKS, bundle.writer("FX Echo.wav", true)?));
+    let mut engine = Engine::new(RATE, p);
+    let mut taps = [[0.; 2]; MAX_TRACKS + 1];
+    for frame in 0..frames {
+        if frame.is_multiple_of(4096) && !progress((frame * 100 / frames) as u8) {
+            return Err("Stem export cancelled.".into());
+        }
+        let output = engine.mix_frame(p, mode, true, Some(&mut taps));
+        for x in output {
+            mix.write_sample((x * 32760.).round() as i16).map_err(err)?;
+        }
+        for (i, writer) in &mut stems {
+            for x in taps[*i] {
+                writer.write_sample(x).map_err(err)?;
+            }
+        }
+    }
+    mix.finalize().map_err(err)?;
+    for (_, writer) in stems {
+        writer.finalize().map_err(err)?;
+    }
+    if !progress(100) {
+        return Err("Stem export cancelled.".into());
+    }
+    bundle.publish(parent, &format!("{} - {tag} - Stems", clean(&p.title)))
+}

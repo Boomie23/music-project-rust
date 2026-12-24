@@ -28,6 +28,7 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
+| Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M | Audition twelve semitones on the selected channel |
 | F8 | Choose, refresh or disconnect a MIDI input |
@@ -35,6 +36,12 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. Stereo imports ar
 | Shift+R | Record a microphone or line input onto a new channel |
 | R | Start or finish a pattern take |
 | F1 | Help and reload demo |
+
+## Export stems
+
+Click **Stems** in the top bar and choose a parent folder. A background render creates a new set for the selected pattern or full arrangement. Repeated exports use numbered folders. Use **Cancel** to stop and remove the unfinished files.
+
+Each audible channel with notes gets its own stereo 48 kHz, 32-bit floating-point WAV after level, pan and filtering. **FX Echo.wav** holds the shared delay return. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
 
 ## Audio devices
 

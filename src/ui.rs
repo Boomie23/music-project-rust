@@ -495,7 +495,10 @@ impl Studio {
                     ),
                     ("F5 / F6 / F7 / F9", "Playlist / Rack / Piano Roll / Mixer"),
                     ("Ctrl S / Ctrl Shift S", "Save / Save As"),
-                    ("Ctrl O / N / E", "Open / New / Export PAT or SONG"),
+                    (
+                        "Ctrl O / N / E",
+                        "Open / New / Export PAT or SONG. Ctrl Alt E exports stems.",
+                    ),
                     ("Ctrl Z / Y", "Undo / Redo"),
                     (
                         "Ctrl Shift I / E",
@@ -671,7 +674,7 @@ impl Studio {
             self.transport.metro = !self.transport.metro
         }
         let m = x + 465.;
-        let max = w - 164.;
+        let max = w - 211.;
         if max - m > 50. {
             for j in 0..20 {
                 let f = j as f32 / 20.;
@@ -688,16 +691,32 @@ impl Studio {
                 s.fill(rect(m + cw * j as f32, 31., cw - 1.5, 11.), col, 1.)
             }
         }
-        if s.small(
-            rect(w - 138., 18., 118., 36.),
-            if self.exporting.is_some() {
-                "Rendering…"
-            } else {
-                "Export WAV"
-            },
-            true,
-        ) {
-            self.act(Action::Export)
+        if let Some(progress) = &self.stem_progress {
+            let pct = progress.load(Relaxed);
+            s.center(
+                rect(w - 194., 18., 78., 36.),
+                &format!("{}%", pct.min(100)),
+                14.,
+                ORANGE,
+            );
+            if s.small(rect(w - 112., 18., 96., 36.), "Cancel", false) {
+                progress.store(u8::MAX, Relaxed);
+            }
+        } else {
+            if s.small(rect(w - 194., 18., 68., 36.), "Stems", false) {
+                self.act(Action::Stems);
+            }
+            if s.small(
+                rect(w - 120., 18., 104., 36.),
+                if self.exporting.is_some() {
+                    "Rendering…"
+                } else {
+                    "Export WAV"
+                },
+                true,
+            ) {
+                self.act(Action::Export)
+            }
         }
         s.line(0., HEADER - 1., w, HEADER - 1., EDGE, 1.);
     }
