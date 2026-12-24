@@ -158,3 +158,64 @@ fn win32_parent_opens_an_embedded_clap_editor_and_recalls_edited_gain() {
     );
     assert!(run("gain.vst3", None).edit(true, &cancel).is_err());
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn diagnostic_stdout_is_separate_from_host_audio() {
+    let mut fx = run("noisy.clap", None);
+    let mut block = [[0.; 2]; BLOCK];
+    block[0] = [0.25, -0.75];
+    for _ in 0..8 {
+        let result = fx.process(&block, false).unwrap();
+        assert_eq!(result[2], [0.125, -0.375]);
+        assert_eq!(result[3..], block[3..]);
+    }
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn helper_ends_when_the_daw_exits_without_cleanup() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::{Command, Stdio};
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::*};
+
+    const ROLE: &str = "MUSIC_PROJECT_TEST_OWNER";
+    if std::env::var_os(ROLE).is_some() {
+        // This fixture blocks for ten seconds in its destructor on EOF.
+        let session = run("hold.clap", None);
+        println!("host-pid={}", session.process_id());
+        std::io::stdout().flush().unwrap();
+        let _ = std::io::stdin().read(&mut [0]);
+        std::process::exit(0);
+    }
+    let mut owner = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "helper_ends_when_the_daw_exits_without_cleanup",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(ROLE, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = BufReader::new(owner.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| line.split_once("host-pid=")?.1.parse::<u32>().ok())
+        .expect("helper started");
+    let handle = unsafe {
+        let raw = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        assert!(!raw.is_null());
+        OwnedHandle::from_raw_handle(raw)
+    };
+    drop(owner.stdin.take());
+    assert!(owner.wait().unwrap().success());
+    assert_eq!(
+        unsafe { WaitForSingleObject(handle.as_raw_handle(), 2500) },
+        WAIT_OBJECT_0,
+        "orphan helper"
+    );
+}

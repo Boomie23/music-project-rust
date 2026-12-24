@@ -29,6 +29,11 @@ unsafe extern "C" fn init(path: *const c_char) -> bool {
             1
         } else if path.ends_with(b"stall.clap") {
             2
+        } else if path.ends_with(b"noisy.clap") {
+            println!("Loading the diagnostic test plug-in");
+            3
+        } else if path.ends_with(b"hold.clap") {
+            4
         } else {
             0
         },
@@ -109,6 +114,9 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
     effect(p).history = [[0.; 2]; 2];
 }
 unsafe extern "C" fn destroy(p: *const clap_plugin) {
+    if MODE.load(Relaxed) == 4 {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+    }
     drop(Box::from_raw((*p).plugin_data.cast::<Effect>()));
     drop(Box::from_raw(p.cast_mut()));
 }
@@ -116,6 +124,7 @@ unsafe extern "C" fn process(p: *const clap_plugin, b: *const clap_process) -> i
     match MODE.load(Relaxed) {
         1 => std::process::exit(36),
         2 => std::thread::sleep(std::time::Duration::from_secs(60)),
+        3 => println!("Processing audio"),
         _ => {}
     }
     let s = effect(p);

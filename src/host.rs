@@ -18,6 +18,8 @@ mod clap;
 #[cfg(windows)]
 mod editor;
 #[cfg(windows)]
+mod lifetime;
+#[cfg(windows)]
 mod vst;
 pub const BLOCK: usize = 256;
 pub type Audio = [[f32; 2]; BLOCK];
@@ -124,6 +126,17 @@ impl Session {
             .spawn()
             .map_err(err)?;
         let pid = child.id();
+        // The helper waits for its request before loading any module.
+        // Assign it before the handshake so it cannot outlive this DAW.
+        #[cfg(windows)]
+        let job = match lifetime::attach(&child) {
+            Ok(job) => job,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not supervise plug-in host: {error}"));
+            }
+        };
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
         let progress = Arc::new(AtomicU64::new(1));
@@ -131,6 +144,8 @@ impl Session {
         // Keep ownership of the child outside any blocking read or write.
         // Odd values mean that the worker is waiting for a response.
         std::thread::spawn(move || {
+            #[cfg(windows)]
+            let _job = job;
             let mut last = 0;
             let mut stalled = 0;
             loop {
@@ -263,8 +278,9 @@ fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
 }
 #[cfg(windows)]
 pub fn run_child(path: PathBuf) {
-    let mut stdin = std::io::stdin().lock();
-    let mut stdout = std::io::stdout().lock();
+    let Ok((mut stdin, mut stdout)) = lifetime::private_streams() else {
+        return;
+    };
     let plugin = recv::<Request>(&mut stdin).and_then(|req| load(&path, &req));
     let reply: Result<_, String> = plugin.as_ref().map(|p| p.info()).map_err(Clone::clone);
     if send(&mut stdout, &reply).is_err() {
