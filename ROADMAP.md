@@ -2,6 +2,14 @@
 
 The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. Use [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE) as the sole upstream reference for the Rust rewrite. Track behavior against its [status](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/STATUS.md) and [workflow notes](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/WORKFLOW_FL.md). The implementation here is original Rust.
 
+## Next session · Version control
+
+Start with the tested Windows build at `541839e`. Git already tracks the source. The build uses Cargo version `0.2.1` and has no release tag yet.
+
+1. Tag the tested baseline locally and record its changes. Check whether the private remote has the same history before planning a backup.
+2. Show the version and commit in F1 and use them in Windows package names. Keep the last working build available alongside the next one.
+3. Verify that a tagged revision can be rebuilt in a separate folder. Document how to switch back without overwriting ongoing edits or personal projects.
+
 ## Progress checkpoint · December 24, 2026
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
