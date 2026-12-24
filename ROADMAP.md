@@ -53,10 +53,12 @@ The silent Windows test ran the demo with processing enabled and master at zero 
 ## 0.5 · Plug-ins and project compatibility
 
 - [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
-- Test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
+- [ ] Implement plug-in hosting and test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
 - [x] Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created fixtures. The review shows unsupported plug-ins and omitted material before importing muted placeholders. Test real user-authored files before claiming broad compatibility.
 - [x] Review licensing before integrating third-party code or redistributing any plug-in. See the [engineering review](LICENSE-REVIEW.md) and offline inventory script. No SDK or plug-in is bundled. Final notices and package review remain open.
 
 ## Release gate
+
+The local Windows GNU build passed formatting, strict Clippy, 66 debug and 66 release tests, Nextest and the two separate timing checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.

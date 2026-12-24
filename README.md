@@ -145,7 +145,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. Plug-in hosting and FLP import are future work. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. Plug-in scanning is available and hosting remains in development. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 
