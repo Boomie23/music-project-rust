@@ -4,9 +4,9 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 ## Progress checkpoint · December 24, 2026
 
-18 of 24 local implementation items across 0.1–0.5 are complete (75%). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 2 of 3 (67%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
+19 of 24 local implementation items across 0.1–0.5 are complete (79%). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 59 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
+Windows GNU verification covers 60 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. The separate silent output check passed on Windows. Auto, 256 and 512 frames all produced 480-frame callbacks at 48 kHz on this machine. Actual loopback latency, microphone monitoring, MIDI hardware and device changes still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The lockfile audit found no reported vulnerabilities across 370 dependencies. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
@@ -46,7 +46,9 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 - [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. Insert order and reverb times are fixed.
 - [x] Add volume envelopes, per-note slides, offline time stretching, stereo WAV sampling and portable sound presets. The Sound panel previews edits. The Slide lane edits a whole column or selected notes. Live audio takes remain mono.
-- Measure render parity, CPU budget and dropouts at multiple buffer sizes.
+- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. Mean processing time took 13.70–13.96% of the block budget, p99 took 21.12–22.60% and no block missed its deadline. Figures reflect one run on the development PC.
+
+The silent Windows test ran the demo with processing enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz with peak load up to 16.6%, zero estimated underruns and zero over-budget blocks. Only the offline test exercised seven distinct block sizes. Repeat on other drivers and run longer hardware tests before release.
 
 ## 0.5 · Plug-ins and project compatibility
 

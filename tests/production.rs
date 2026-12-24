@@ -1021,3 +1021,47 @@ fn per_note_slide_changes_playback_and_rejects_bad_ranges() {
     p.patterns[0].notes[0].slide = -25;
     assert!(p.validate().is_err());
 }
+
+#[test]
+#[ignore = "Measure with a release build on an otherwise idle PC"]
+fn render_budget_and_pcm_parity() {
+    let mut p = Project::demo();
+    for (i, t) in p.tracks.iter_mut().enumerate() {
+        t.insert.sends = [25, 30];
+        t.insert.ratio = 3;
+        t.insert.eq = [1, -1, 1];
+        t.pan_lane.edit(64, Some(40));
+        if i != 0 {
+            t.insert.sidechain = Some(0);
+        }
+    }
+    let file = temp("budget-reference.wav");
+    export(&p, Mode::Song, &file).unwrap();
+    let reference: Vec<_> = hound::WavReader::open(&file)
+        .unwrap()
+        .samples::<i16>()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    std::fs::remove_file(file).unwrap();
+    for frames in [64, 128, 256, 480, 512, 1024, 2048] {
+        let mut engine = Engine::new(RATE, &p);
+        let mut timings = Vec::new();
+        let mut block = vec![[0.; 2]; frames];
+        for expected in reference.chunks(frames * 2) {
+            let begin = std::time::Instant::now();
+            for frame in &mut block {
+                *frame = engine.frame(&p, Mode::Song, true);
+            }
+            let elapsed = begin.elapsed().as_secs_f64();
+            timings.push(100. * elapsed * RATE as f64 / frames as f64);
+            for (x, y) in block.iter().flatten().zip(expected) {
+                assert_eq!((*x * 32760.).round() as i16, *y);
+            }
+        }
+        timings.sort_by(f64::total_cmp);
+        let n = timings.len();
+        println!("{frames:4} frames    {n:5} blocks    mean {:5.2}%    p99 {:5.2}%    max {:5.2}%    missed {}    exact PCM",
+            timings.iter().sum::<f64>()/n as f64,timings[n*99/100],timings[n-1],
+            timings.iter().filter(|x|**x>100.).count());
+    }
+}

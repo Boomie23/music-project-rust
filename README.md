@@ -67,6 +67,8 @@ Each audible channel with notes gets its own stereo 48 kHz, 32-bit floating-poin
 
 Press **F10** or click **Audio** at bottom left. Choose the output and request **Auto** or 64–2,048 frames. Choose **Apply devices** to stop playback and start the new streams. If opening a device fails, the previous streams stay active. Refresh rescans the hardware. Close discards unapplied choices. Settings last for this session.
 
+**Load** and **Peak** show current and maximum time spent in the output callback as percentages of the delivered buffer duration. This includes scheduling delays. **Over budget** counts callbacks longer than that duration. Reset counts also clears this count and peak load.
+
 The active output shows its sample rate and the latest callback size in frames and milliseconds. Windows may adjust the buffer request. The duration shown covers one callback. Total round-trip latency also includes driver, input and monitoring delays. **Estimated underruns** counts gaps between callbacks longer than one block plus 50% or 2 ms of tolerance, whichever is greater. This estimate can miss glitches or count scheduling delays. Reset counts clears the counters.
 
 Input starts off. To listen through headphones, select a microphone or line input and choose a single channel or a mono mix. Apply the devices, check the meter, then gradually raise **Monitor**. **Mute** silences monitoring immediately. To close the input stream, select **Off** and apply. The input is converted to the output rate. Gaps count times the monitor queue ran dry and overflows count incoming blocks that could not fit. Monitoring never enters a project or export.
@@ -135,6 +137,8 @@ The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F
 On x64 Windows with PowerShell 7 and WinGet, run `. .\scripts\restore-tools.ps1` from the repository root to restore the GNU development environment. The leading dot keeps the selected toolchain and WinLibs path in this shell. The script installs missing dependencies, checks the MinGW compiler and binutils, restores rustfmt, Clippy, cargo-nextest, cargo-audit and Flamegraph 0.6.15 and registers Context7 if the Codex CLI is available and the entry is missing. Restart Codex to pick up a new MCP registration. GitHub uses the existing connector.
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. The native Windows sampler requires administrator rights. After `cargo build --locked`, smoke-test profiling from an elevated shell with `flamegraph -o target/demo.svg -- target/debug/music-project.exe --render-demo target/demo.wav`. Debug profiles are useful for checking the tool, not for estimating release performance.
+
+Run `cargo test --release --locked --test production render_budget_and_pcm_parity -- --ignored --nocapture` to compare seven block sizes against the WAV renderer and report timing. Run `cargo test --release --locked --bin music-project windows_output_smoke -- --ignored --nocapture` for a silent Windows output check with effects enabled. The latter opens the default output with each buffer request and never opens an input.
 
 Run `cargo nextest run --locked` for per-test results and `cargo audit` to check Cargo.lock against RustSec. If Rust reports a missing `dlltool.exe` even though PowerShell finds it, check for stray quotes in PATH entries before WinLibs and reopen your terminal after correcting them. The restore script puts WinLibs first in the current shell.
 

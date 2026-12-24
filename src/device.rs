@@ -135,6 +135,7 @@ where
         .build_output_stream(
             config,
             move |output: &mut [T], info| {
+                let begin = std::time::Instant::now();
                 let frames = output.len() / channels;
                 let now = info.timestamp().callback;
                 if let Some((then, prior)) = previous.replace((now, frames)) {
@@ -233,6 +234,7 @@ where
                         tape.publish(time);
                     }
                 }
+                stats.report(begin.elapsed(), frames, rate);
             },
             move |_| errors.failure.store(1, Relaxed),
             None,

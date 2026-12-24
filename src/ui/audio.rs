@@ -148,6 +148,10 @@ impl Studio {
                 frames,
                 1000. * frames as f32 / device.rate as f32
             ));
+            ui.monospace(format!("Load {:.1}%   •   Peak {:.1}%   •   Over budget {}",
+                stats.load.load(Relaxed) as f32*0.1,stats.peak_load.load(Relaxed) as f32*0.1,
+                stats.over_budget.load(Relaxed)))
+                .on_hover_text("Callback wall time divided by the delivered buffer duration. Includes scheduling delays.");
             ui.horizontal(|ui| {
                 ui.label(format!("Estimated underruns    {}", stats.underruns.load(Relaxed)))
                     .on_hover_text("Counts long output callback gaps. Driver buffering and scheduling can affect this estimate.");

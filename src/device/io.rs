@@ -89,6 +89,9 @@ impl Settings {
 #[derive(Default)]
 pub struct Stats {
     pub frames: AtomicUsize,
+    pub load: AtomicUsize,
+    pub peak_load: AtomicUsize,
+    pub over_budget: AtomicUsize,
     pub underruns: AtomicUsize,
     pub gaps: AtomicUsize,
     pub overruns: AtomicUsize,
@@ -97,7 +100,23 @@ pub struct Stats {
     pub failure: AtomicU32,
 }
 impl Stats {
+    // Per mille of the available block time. Includes all callback work
+    // plus any time the OS descheduled us inside this block.
+    pub fn report(&self, elapsed: std::time::Duration, frames: usize, rate: u32) {
+        if frames == 0 {
+            return;
+        }
+        let fraction = elapsed.as_secs_f64() * rate as f64 / frames as f64;
+        let load = (fraction * 1000.).round() as usize;
+        self.load.store(load, Relaxed);
+        self.peak_load.fetch_max(load, Relaxed);
+        if fraction > 1. {
+            self.over_budget.fetch_add(1, Relaxed);
+        }
+    }
     pub fn reset(&self) {
+        self.peak_load.store(0, Relaxed);
+        self.over_budget.store(0, Relaxed);
         self.underruns.store(0, Relaxed);
         self.gaps.store(0, Relaxed);
         self.overruns.store(0, Relaxed);
@@ -316,6 +335,20 @@ mod tests {
         assert_eq!(stats.gaps.load(Relaxed), 0);
     }
     #[test]
+    fn callback_load_uses_the_delivered_buffer_and_resets_peak() {
+        use std::time::Duration;
+        let stats = Stats::default();
+        stats.report(Duration::from_millis(6), 240, 48000);
+        stats.report(Duration::from_millis(6), 480, 48000);
+        stats.report(Duration::from_millis(1), 0, 48000);
+        assert_eq!(stats.load.load(Relaxed), 600);
+        assert_eq!(stats.peak_load.load(Relaxed), 1200);
+        assert_eq!(stats.over_budget.load(Relaxed), 1);
+        stats.reset();
+        assert_eq!(stats.peak_load.load(Relaxed), 0);
+        assert_eq!(stats.over_budget.load(Relaxed), 0);
+    }
+    #[test]
     fn estimated_underruns_tolerate_callback_jitter() {
         use std::time::Duration;
         assert!(!late(Duration::from_millis(12), 480, 48000));
@@ -333,22 +366,44 @@ mod tests {
     #[ignore = "Requires a physical Windows audio output. Opens only silent playback."]
     fn windows_output_smoke() {
         use std::time::Duration;
-        let p = Project::empty();
+        let mut p = Project::demo();
+        p.master = 0;
+        for track in &mut p.tracks {
+            track.insert.sends = [25, 30];
+            track.insert.ratio = 3;
+            track.insert.eq = [1, -1, 1];
+        }
         let input = Input::default();
         let mut settings = Settings::default();
-        let mut device = Device::open(&p, &input, &settings).unwrap();
-        assert!(device.io.stream.is_none());
-        for frames in [None, Some(256), Some(512)] {
-            if frames.is_some() {
-                settings.frames = frames;
-                device = Device::open(&p, &input, &settings).unwrap();
-            }
-            std::thread::sleep(Duration::from_millis(650));
+        for frames in [
+            None,
+            Some(64),
+            Some(128),
+            Some(256),
+            Some(512),
+            Some(1024),
+            Some(2048),
+        ] {
+            settings.frames = frames;
+            let device = Device::open(&p, &input, &settings).unwrap();
+            assert!(device.io.stream.is_none());
+            let transport = Transport {
+                running: true,
+                mode: Mode::Song,
+                generation: 1,
+                ..Default::default()
+            };
+            device.update(None, transport, None);
+            std::thread::sleep(Duration::from_millis(1500));
+            let (step, levels, error) = device.update(None, transport, None);
+            assert!(step > 0 && levels[MAX_TRACKS] == 0. && error.is_none());
             let size = device.io.stats.frames.load(Relaxed);
             println!(
-                "Requested {frames:?}, got {size} frames at {} Hz, estimated underruns {}",
+                "Requested {frames:?}, got {size} frames at {} Hz, estimated underruns {}, peak {:.1}%, over budget {}",
                 device.rate,
-                device.io.stats.underruns.load(Relaxed)
+                device.io.stats.underruns.load(Relaxed),
+                device.io.stats.peak_load.load(Relaxed) as f32 * 0.1,
+                device.io.stats.over_budget.load(Relaxed)
             );
             assert!(size > 0);
             assert!(device.io.stats.failure().is_none());
