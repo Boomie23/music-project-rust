@@ -1065,3 +1065,122 @@ fn render_budget_and_pcm_parity() {
             timings.iter().filter(|x|**x>100.).count());
     }
 }
+
+fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {
+    fn event(bytes: &mut Vec<u8>, id: u8, data: &[u8]) {
+        bytes.push(id);
+        if id >= 192 {
+            let mut size = data.len();
+            while size >= 128 {
+                bytes.push(size as u8 | 128);
+                size >>= 7;
+            }
+            bytes.push(size as u8);
+        }
+        bytes.extend(data);
+    }
+    let mut body = Vec::new();
+    event(&mut body, 199, format!("{version}.1.0\0").as_bytes());
+    event(&mut body, 156, &125500u32.to_le_bytes());
+    event(&mut body, 65, &9u16.to_le_bytes());
+    event(
+        &mut body,
+        201,
+        &"Unknown FX"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    event(&mut body, 213, &[0; 300]);
+    let mut note = [0u8; 24];
+    note[0..4].copy_from_slice(&48u32.to_le_bytes());
+    note[8] = 96;
+    note[12] = 64;
+    note[21] = 97;
+    event(&mut body, 224, &note);
+    note[4] = 8;
+    event(&mut body, 224, &note);
+    let mut clip = vec![0u8; stride];
+    clip[0..4].copy_from_slice(&384u32.to_le_bytes());
+    clip[4..6].copy_from_slice(&20480u16.to_le_bytes());
+    clip[6..8].copy_from_slice(&20489u16.to_le_bytes());
+    clip[8..12].copy_from_slice(&384u32.to_le_bytes());
+    clip[12..14].copy_from_slice(&497u16.to_le_bytes());
+    let mut playlist = clip.clone();
+    clip[6..8].fill(0);
+    playlist.extend(&clip);
+    event(&mut body, 233, &playlist);
+    event(&mut body, 233, &clip);
+    let mut file = b"FLhd".to_vec();
+    file.extend(6u32.to_le_bytes());
+    for x in [0u16, 1, 96] {
+        file.extend(x.to_le_bytes());
+    }
+    file.extend(b"FLdt");
+    file.extend((body.len() as u32).to_le_bytes());
+    file.extend(body);
+    file
+}
+
+#[test]
+fn structural_flp_import_is_read_only_and_reports_unsupported_data() {
+    use music_project::flp;
+    let input = temp("source.flp");
+    let output = temp("imported.music");
+    for (version, stride) in [(20, 32), (21, 60), (24, 80), (25, 80), (26, 88)] {
+        let bytes = flp_fixture(version, stride);
+        std::fs::write(&input, &bytes).unwrap();
+        let report = flp::import(&input).unwrap();
+        assert_eq!(
+            (
+                report.notes,
+                report.clips,
+                report.omitted_notes,
+                report.omitted_clips,
+                report.extra_arrangements
+            ),
+            (1, 1, 1, 1, 1)
+        );
+        assert!(report.unsupported.contains("Unknown FX"));
+        let p = report.project;
+        assert_eq!(p.tempo, 126);
+        assert!(p.tracks[0].mute);
+        assert_eq!(
+            p.patterns[0].notes[0],
+            Note {
+                velocity: 97,
+                ..Note::new(0, 2, 64, 4)
+            }
+        );
+        assert_eq!(p.clip_at(2, 1), Some((1, 0)));
+        p.save(&output).unwrap();
+        assert_eq!(Project::load(&output).unwrap(), p);
+        assert_eq!(std::fs::read(&input).unwrap(), bytes);
+    }
+    std::fs::remove_file(input).unwrap();
+    std::fs::remove_file(output).unwrap();
+}
+
+#[test]
+fn flp_truncation_unknown_versions_and_invalid_lengths_fail_safely() {
+    use music_project::flp;
+    let bytes = flp_fixture(21, 60);
+    for end in 0..bytes.len() {
+        assert!(flp::parse(&bytes[..end]).is_err());
+    }
+    assert!(flp::parse(&flp_fixture(10, 32)).is_err());
+    assert!(flp::parse(&flp_fixture(21, 32)).is_err());
+    for suffix in [
+        &[224, 24, 1][..],
+        &[199, 255, 255, 255, 255, 255],
+        &[65, 0],
+        &[172, 0, 0],
+        &[224, 1, 0],
+    ] {
+        let mut bad = bytes.clone();
+        bad.extend(suffix);
+        let len = (bad.len() - 22) as u32;
+        bad[18..22].copy_from_slice(&len.to_le_bytes());
+        assert!(flp::parse(&bad).is_err());
+    }
+}

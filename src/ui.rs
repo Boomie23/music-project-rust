@@ -250,6 +250,7 @@ impl Studio {
                         || self.picker.is_some()
                         || self.fx.is_some()
                         || self.plugins.open
+                        || self.flp.is_some()
                         || self.recorder.open
                         || self.rename.is_some()
                         || !self.recoverable.is_empty(),
@@ -455,6 +456,37 @@ impl Studio {
             });
         } else if self.recorder.open {
             pop("Audio take").show(ctx, |ui| self.take_panel(ui));
+        } else if let Some(report) = &self.flp {
+            let mut accept = false;
+            let mut cancel = false;
+            pop("Review FL Studio import").show(ctx,|ui|{
+                ui.set_width(490.);
+                let p=&report.project;
+                ui.colored_label(ORANGE,short(&p.title,56));
+                ui.monospace(format!("{} BPM    /    {} channels    /    {} patterns",p.tempo,p.tracks.len(),p.patterns.len()));
+                ui.label(format!("{} notes and {} linked clips on a 1/16 grid",report.notes,report.clips));
+                ui.label(format!("Skipped {} notes, {} clips and {} additional arrangements.",report.omitted_notes,report.omitted_clips,report.extra_arrangements));
+                ui.separator();
+                ui.colored_label(ORANGE,"All channels start muted with Keys as a placeholder.");
+                ui.label("Replace each sound in the Rack and unmute to hear it. Instruments, samples, effects, automation and mixer settings stay in the original file.");
+                if !report.unsupported.is_empty(){
+                    ui.label("Unsupported plug-in names found");
+                    egui::ScrollArea::vertical().max_height(130.).show(ui,|ui|{
+                        for name in &report.unsupported {ui.monospace(short(name,54));}
+                    });
+                }
+                ui.label("Only whole-bar pattern clips on the first eight lanes are placed. Save the imported copy as .music.");
+                ui.separator();
+                ui.horizontal(|ui|{
+                    cancel=ui.button("Cancel   Esc").clicked();
+                    accept=ui.button("Import muted tracks").clicked();
+                });
+            });
+            if cancel {
+                self.flp = None;
+            } else if accept {
+                self.accept_flp();
+            }
         } else if self.plugins.open {
             pop("Plug-in browser").show(ctx, |ui| self.plugins.panel(ui));
         } else if self.fx.is_some() {

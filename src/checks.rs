@@ -771,3 +771,30 @@ fn plugin_browser_blocks_edits_and_preserves_selection() {
         assert!(!a.plugins.open && a.track == 4 && !a.dirty);
     }
 }
+
+#[test]
+fn flp_review_cancel_and_accept_preserve_source_and_request_save_as() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut a = Studio::new(Project::demo(), false);
+        let c = Context::default();
+        let original = a.project.clone();
+        let report = || music_project::flp::Import {
+            project: Project::empty(),
+            notes: 1,
+            clips: 0,
+            omitted_notes: 0,
+            omitted_clips: 0,
+            extra_arrangements: 0,
+            unsupported: ["Unknown effect".to_string()].into_iter().collect(),
+        };
+        a.flp = Some(report());
+        frame(&mut a, &c, vec![], size);
+        press(&mut a, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.flp.is_none() && !a.dirty);
+        assert_eq!(a.project, original);
+        a.flp = Some(report());
+        a.accept_flp();
+        assert!(a.dirty && a.path.is_none() && a.flp.is_none());
+        assert_eq!(a.project, Project::empty());
+    }
+}

@@ -86,6 +86,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    flp: Option<music_project::flp::Import>,
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
     picker: Option<ui::Picker>,
@@ -150,6 +151,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            flp: None,
             plugins: ui::Plugins::default(),
             fx: None,
             picker: None,
@@ -454,7 +456,15 @@ impl Studio {
                     let midi = path.extension().is_some_and(|s| {
                         s.eq_ignore_ascii_case("mid") || s.eq_ignore_ascii_case("midi")
                     });
-                    if midi || matches!(a, Action::OpenMidi) {
+                    if path
+                        .extension()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("flp"))
+                    {
+                        match music_project::flp::import(&path) {
+                            Ok(report) => self.flp = Some(report),
+                            Err(e) => self.status = format!("FLP import failed • {e}"),
+                        }
+                    } else if midi || matches!(a, Action::OpenMidi) {
                         match music_project::midi::import(&path) {
                             Ok(p) => {
                                 self.reset(p, None);
@@ -537,6 +547,16 @@ impl Studio {
             }
         }
     }
+    fn accept_flp(&mut self) {
+        if let Some(report) = self.flp.take() {
+            self.reset(report.project, None);
+            self.touch();
+            if report.clips > 0 {
+                self.goto(View::Playlist);
+            }
+            self.status = "FLP imported. Replace muted sounds, unmute and save as .music.".into();
+        }
+    }
     fn render_stems(&mut self, parent: PathBuf, mode: Mode) {
         let project = self.project.clone();
         let (tx, rx) = mpsc::channel();
@@ -584,6 +604,12 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        if self.flp.is_some() {
+            if key(Escape) {
+                self.flp = None;
+            }
+            return;
+        }
         if self.plugins.open {
             if key(Escape) || key(F11) {
                 self.plugins.open = false;
@@ -779,6 +805,7 @@ impl Studio {
             self.picker = None;
             self.close_fx(false);
             self.plugins.open = false;
+            self.flp = None;
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.recorder.open {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -804,6 +831,7 @@ impl Studio {
             && self.picker.is_none()
             && self.fx.is_none()
             && !self.plugins.open
+            && self.flp.is_none()
             && !self.live.dialog
             && !self.live.recording()
             && self.rename.is_none()
@@ -819,12 +847,12 @@ impl Studio {
                     .to_string_lossy()
                     .to_lowercase();
                 match ext.as_str() {
-                    "music" | "mid" | "midi" => {
+                    "music" | "mid" | "midi" | "flp" => {
                         self.pending_drop = Some(path);
                         self.act(Action::Load);
                     }
                     "wav" => sample = Some(path),
-                    _ => self.status = "Drop a WAV sample, MIDI file or .music project".into(),
+                    _ => self.status = "Drop a WAV, MIDI, FLP or .music project".into(),
                 }
             }
         }
@@ -909,6 +937,9 @@ fn choose_folder(_title: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     let dialog = match ext {
+        "music" if !save => {
+            rfd::FileDialog::new().add_filter("Project or FL Studio import", &["music", "flp"])
+        }
         "music" => rfd::FileDialog::new().add_filter("Music Project", &["music"]),
         "sound" => rfd::FileDialog::new().add_filter("Sound preset", &["sound"]),
         "mid" if !save => rfd::FileDialog::new().add_filter("MIDI file", &["mid", "midi"]),
@@ -929,7 +960,9 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     // Development fallback for Linux when running the desktop outside Windows.
     let mut cmd = std::process::Command::new("zenity");
     cmd.arg("--file-selection");
-    if ext == "mid" && !save {
+    if ext == "music" && !save {
+        cmd.arg("--file-filter=*.music *.flp");
+    } else if ext == "mid" && !save {
         cmd.arg("--file-filter=*.mid *.midi");
     } else {
         cmd.arg(format!("--file-filter=*.{ext}"));

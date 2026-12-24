@@ -99,6 +99,14 @@ Takes require a free channel and a free pattern note. A pass can span up to eigh
 
 All MIDI channels play the selected instrument. The recorder accepts notes C0–B7 and preserves velocity. It timestamps events on audio block boundaries and rounds starts and releases to the closest grid line, including sixteenth-note swing. Notes last at least one grid unit and at most one pattern. Notes crossing the loop are split and retrigger at the beginning. Replaying a held key on the same input channel ends its previous note. Pedals, pitch bends and other controllers are ignored. Physical controller timing and hot-plug behavior still need hardware testing.
 
+## FL Studio project import
+
+Use **Open** or drop a .flp file to review its contents. **Cancel** leaves the current project in place. **Import muted tracks** creates an unsaved project. Replace each placeholder instrument in the Rack and unmute the channel. Use **Save** for a new .music file. The importer never modifies the source or follows media paths.
+
+This prototype reads whole BPM tempo, quantized pattern notes and whole-bar pattern clips on the first eight lanes of the first Playlist. It targets 24-byte note records and 32, 60, 80 or 88-byte Playlist items in FL Studio 20, 21 and 24–26. Only independently built test fixtures have been verified. Patterns end at the last note rounded up to a bar. A longer placement repeats the pattern when its length is an exact multiple.
+
+The review shows skipped counts and up to 64 plug-in names. All channels use muted Keys placeholders. Instrument states, samples, effects, automation, slides, mixer settings, non-pattern clips and cropped starts do not transfer. Files over 32 MB and projects beyond the editor's pattern and channel limits are rejected.
+
 ## MIDI files
 
 Click **Open MIDI** or drop a .mid or .midi file to start an unsaved project. **Export MIDI** writes the active PAT or SONG as a format 1 file with tempo, names, notes, swing timing and velocities. All parts are included, even muted ones. MIDI carries no samples, mixer processing or instrument audio. Use **Save** for the editable project and **Export WAV** for the mix.
