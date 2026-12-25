@@ -551,6 +551,8 @@ impl Studio {
                         self.help = false;
                         self.act(Action::SaveAs)
                     }
+                    ui.add_space(16.);
+                    ui.monospace(crate::BUILD);
                 });
             });
         }

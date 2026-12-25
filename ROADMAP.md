@@ -2,13 +2,18 @@
 
 The first target is a native Windows beat studio that can turn an idea into a saved, editable song. Keep each release usable. Use [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE) as the sole upstream reference for the Rust rewrite. Track behavior against its [status](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/STATUS.md) and [workflow notes](https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/WORKFLOW_FL.md). The implementation here is original Rust.
 
-## Next session · Version control
+## Version control
 
-Start with the tested Windows build at `541839e`. Git already tracks the source. The build uses Cargo version `0.2.1` and has no release tag yet.
+The local baseline tag `v0.2.1` points to `541839e`. Before the 0.3 work, local and remote main matched at `a39065c`. A separate checkout rebuilt offline and passed 76 regular release tests. F1 and the Windows package identify the version and commit. See [rollback instructions](README.md#version-control-and-rollback).
 
-1. Tag the tested baseline locally and record its changes. Check whether the private remote has the same history before planning a backup.
-2. Show the version and commit in F1 and use them in Windows package names. Keep the last working build available alongside the next one.
-3. Verify that a tagged revision can be rebuilt in a separate folder. Document how to switch back without overwriting ongoing edits or personal projects.
+## Feature priorities beyond the original milestones
+
+Use the FL Studio workflow as the feature target and LYNX as the upstream rewrite reference. The percentages below cover only the initial milestones. Track broader coverage by working user tasks and their tests.
+
+1. Instruments and sampling. Expand the sound bank, edit sample playback regions and root notes, then support slicing and multisample zones.
+2. Arrangement. Place audio directly on Playlist lanes, split clips and edit fades and automation in context.
+3. Mixing and plug-ins. Add instrument hosting with note input, per-channel effect chains, flexible routing and parameter automation.
+4. Production workflow. Expand Piano Roll tools, browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
 ## Progress checkpoint · December 24, 2026
 

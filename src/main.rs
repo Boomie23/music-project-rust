@@ -19,6 +19,12 @@ use std::sync::{
 };
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
+const BUILD: &str = concat!(
+    "Music Project ",
+    env!("CARGO_PKG_VERSION"),
+    " · ",
+    env!("MUSIC_REVISION")
+);
 const TYPING_KEYS: [egui::Key; 13] = {
     use egui::Key::*;
     [Z, S, X, D, C, V, G, B, H, N, J, M, Comma]
@@ -1039,6 +1045,10 @@ impl eframe::App for Studio {
 fn main() -> eframe::Result {
     let mut args = std::env::args_os().skip(1);
     let input = args.next();
+    if input.as_deref() == Some(std::ffi::OsStr::new("--version")) {
+        println!("{BUILD}");
+        return Ok(());
+    }
     if input.as_deref() == Some(std::ffi::OsStr::new("--host-effect")) {
         let Some(path) = args.next() else {
             std::process::exit(2)

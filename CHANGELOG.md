@@ -1,0 +1,10 @@
+# Music Project changes
+
+## 0.3.0 · In development
+
+- F1 shows the application version and source revision. Windows packages carry the same identifiers and include a checksum for the executable.
+- The package script keeps previous builds. See [Version control and rollback](README.md#version-control-and-rollback).
+
+## 0.2.1 · Tested baseline
+
+Local tag `v0.2.1` points to `541839e`. This is the Windows build with searchable F1 help, printable shortcuts, stereo CLAP and VST3 master effects, plug-in controls, crash recovery, MIDI interchange, WAV recording and stems. The separate offline rebuild passed all 76 regular release tests. Physical latency and distribution checks remain open.

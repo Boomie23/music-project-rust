@@ -167,6 +167,14 @@ Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 proj
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 
+## Version control and rollback
+
+F1 shows the application version and Git revision. See the [change log](CHANGELOG.md) for milestones. Run `./scripts/package-windows.ps1` from the repository to build a versioned folder in `target`. The script adds a local suffix for uncommitted changes and numbers repeated builds. Build.txt includes the executable checksum. A source tree without Git metadata shows “source” in F1.
+
+To switch back, save your song under a new name, close the current app and run Music-Project.exe from an earlier folder. Keep older copies of songs for older app versions. Copy any builds you want to keep outside target before using cargo clean.
+
+To rebuild a tag without changing your current work, run `git worktree add --detach ../music-project-baseline v0.2.1` with an unused destination. Run `cargo build --release --locked` from that folder. This baseline predates the package script. The executable is under `target/release` in the separate checkout. Local tags stay on the development machine until explicitly shared.
+
 ## Development
 
 On x64 Windows with PowerShell 7 and WinGet, run `. .\scripts\restore-tools.ps1` from the repository root to restore the GNU development environment. The leading dot keeps the selected toolchain and WinLibs path in this shell. The script installs missing dependencies, checks the MinGW compiler and binutils, restores rustfmt, Clippy, cargo-nextest, cargo-audit and Flamegraph 0.6.15 and registers Context7 if the Codex CLI is available and the entry is missing. Restart Codex to pick up a new MCP registration. GitHub uses the existing connector.
