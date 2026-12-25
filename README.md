@@ -181,6 +181,10 @@ Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–7 migra
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 
+## Windows preview verification
+
+The December 25 development build passed 99 regular tests in debug and release, strict Clippy, formatting and Nextest on Windows. The separate release suite passed 13 host checks, exact render timing checks at seven block sizes and two silent output checks. Live loopback latency, microphone monitoring, physical MIDI devices and installation on a clean Windows PC still need verification. See [the roadmap](ROADMAP.md).
+
 ## Version control and rollback
 
 F1 shows the application version and Git revision. See the [change log](CHANGELOG.md) for milestones. Run `./scripts/package-windows.ps1` from the repository to build a versioned folder in `target`. The script adds a local suffix for uncommitted changes and numbers repeated builds. Build.txt includes the executable checksum. A source tree without Git metadata shows “source” in F1.

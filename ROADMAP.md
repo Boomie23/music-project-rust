@@ -15,13 +15,26 @@ Use the FL Studio workflow as the feature target and LYNX as the upstream rewrit
 3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. External effects still run on the master. Channels can feed other channels for nested groups. The output menu rejects cycles and the final bus stem includes routed sources once. Next, add external instrument hosting with note input and per-channel plug-in processing.
 4. Production workflow. Piano Roll Tools adds quantize, legato, chop, timing and pitch reflection, eight chord shapes and two strum directions. Next, expand browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
-## Progress checkpoint · December 24, 2026
+## Progress checkpoint · December 25, 2026
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 76 automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Thirteen separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
+Windows GNU verification covers 99 regular automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Thirteen separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
+
+## Windows preview checkpoint
+
+The six latest feature commits cover multisample zones, Playlist audio, drawing automation, channel effect chains, nested group routing and Piano Roll tools. The Windows preview reads .music versions 1–8 and .sound versions 1–3. New saves use project version 8 and preset version 3. Preserve original files for rollback.
+
+All 99 ordinary tests passed on Windows in both debug and release. Nextest repeated the 99 regular tests. All 16 opt-in checks ran separately in release, including 13 plug-in checks. The demo matched the reference PCM across seven block sizes with zero deadline misses. Mean processing occupied 13.57–13.70% of the block budget on this run. Windows delivered 480 frames at 48 kHz on both tested endpoints. The silent checks reported no estimated underruns. This does not measure round-trip latency or user-perceived audio quality.
+
+### Next milestone · external instruments
+
+- [ ] Run one instrument in a separate worker on a channel. Keep the existing master effect path available. Start with a synthetic test module and deterministic note and velocity input.
+- [ ] Deliver sample-timed note starts, releases, transport resets and all-notes-off on stop. Cover loop boundaries, live monitoring, tempo changes and a lost worker.
+- [ ] Route the instrument through channel effects and groups, then verify recorded automation, preset recall, stem alignment and recovery without the installed plug-in.
+- [ ] Verify CLAP and VST3 independently with permitted local test instruments. Keep plug-in binaries out of the package.
 
 ## 0.1 · Playable first build
 
@@ -79,6 +92,6 @@ One stereo CLAP or VST3 master processor runs in an isolated worker with bounded
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 76 debug and 76 release tests, Nextest, thirteen separate hosting tests in each profile and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The local Windows GNU build passed formatting, strict Clippy, 99 debug and 99 release tests, Nextest, thirteen separate release hosting tests and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.
