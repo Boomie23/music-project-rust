@@ -20,7 +20,11 @@ The Windows package includes **User-Guide.html** and **Shortcuts.html**. Open ei
 
 The Browser has 16 built-in sounds. Use the arrows beside Instruments or scroll over that list to reach Marimba, Tonewheel Organ, Reed Flute and Warm Strings. F8 searches all sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
 
-Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV elsewhere or use **Import WAV** to add it. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
+Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV on the Playlist grid to arrange it directly. Drop elsewhere or use **Import WAV** to add a sample channel. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
+
+**Playlist audio** Press F5 and drop one WAV on empty grid space. The left edge snaps to a sixteenth, and the clip takes enough steps to fit the recording. It feeds the selected mixer channel and its effects. Click a clip to select its channel. Drag to move, Ctrl-drag to copy, Shift-click inside to split or right-click to remove. Double-click to set mixer routing, gain, source offset, length and fades. Copies and splits share the embedded WAV. Removing a mixer channel moves its clips to the next surviving channel, or the previous one at the end.
+
+Audio plays at the original rate in SONG and appears in mixer stems. Changing tempo moves grid boundaries without stretching the recording, so a placement can end early or contain silence. Each lane holds one clip at a time. Use another lane for overlapping recordings. Up to 512 audio placements share the project file limit.
 
 Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. WAV import keeps both stereo channels at 16-bit precision. Older embedded mono samples remain mono. Stereo tracks share one compressor detector. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. The Windows save dialog supplies a default extension. A mismatched extension stops the save so the DAW cannot overwrite another file by changing its name. Click the project name at the upper left to rename it.
 
@@ -90,7 +94,7 @@ Right-click a channel fader or the Volume or Pan knob to edit its SONG automatio
 
 Click **Stems** in the top bar and choose a parent folder. A background render creates a new set for the selected pattern or full arrangement. Repeated exports use numbered folders. Use **Cancel** to stop and remove the unfinished files.
 
-Each audible channel with notes gets its own stereo 48 kHz, 32-bit floating-point WAV after insert processing, level and pan. **FX Echo.wav** holds the shared delay return. **FX Room.wav** and **FX Hall.wav** appear when their sends are used. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
+Each audible channel with notes or Playlist audio gets its own stereo 48 kHz, 32-bit floating-point WAV after insert processing, level and pan. **FX Echo.wav** holds the shared delay return. **FX Room.wav** and **FX Hall.wav** appear when their sends are used. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
 
 ## Audio devices
 
@@ -165,7 +169,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–4 migrate on open. Saves use version 5, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–5 migrate on open. Saves use version 6, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

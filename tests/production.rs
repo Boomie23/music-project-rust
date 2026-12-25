@@ -1602,3 +1602,163 @@ fn zone_limits_invalid_ranges_old_versions_and_priority() {
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(sound).unwrap();
 }
+
+#[test]
+fn playlist_stereo_splits_preserve_pcm_tempo_steps_reopen_and_stems() {
+    let mut p = Project::empty();
+    p.tempo = 137;
+    p.swing = 33;
+    p.tempos = vec![Tempo { step: 4, bpm: 111 }];
+    let mut wav = Track::new(Sound::Sample);
+    wav.sample = Some(
+        Sample {
+            rate: 44100,
+            pcm: (0..44100).map(|i| (i % 1000 * 20) as i16).collect(),
+            right: vec![-8000; 44100],
+        }
+        .into(),
+    );
+    let steps = clip_steps(&p, 2, wav.sample.as_ref().unwrap()).unwrap();
+    assert!(steps > 4);
+    p.place_audio(wav, 0, 1, 2, steps).unwrap();
+    let mut reference = Engine::new(RATE, &p);
+    cut_audio(&mut p, 0, 5).unwrap();
+    assert_eq!(p.audio_sources.len(), 1);
+    assert_eq!(
+        p.audio_clips[1].offset as u64,
+        song_boundary(5, RATE, &p) - song_boundary(2, RATE, &p)
+    );
+    assert_eq!(p.audio_at(1, 4), Some(0));
+    assert_eq!(p.audio_at(1, 5), Some(1));
+    let file = temp("clip-split.music");
+    let audio = temp("clip-song.wav");
+    let folder = temp("clip-stems");
+    p.save(&file).unwrap();
+    let reloaded = Project::load(&file).unwrap();
+    assert_eq!(p, reloaded);
+    let mut uncut = p.clone();
+    uncut.audio_clips[0].steps = steps;
+    uncut.remove_audio(1);
+    let mut sliced = Engine::new(RATE, &reloaded);
+    export(&reloaded, Mode::Song, &audio).unwrap();
+    let mut reader = hound::WavReader::open(&audio).unwrap();
+    let mut pcm = reader.samples::<i16>();
+    let on = song_boundary(2, RATE, &p);
+    let mid = song_boundary(5, RATE, &p);
+    for i in 0..song_boundary(16, RATE, &p) {
+        let f = sliced.frame(&reloaded, Mode::Song, true);
+        assert_eq!(f, reference.frame(&uncut, Mode::Song, true), "at {i}");
+        for x in f {
+            assert_eq!(pcm.next().unwrap().unwrap(), (x * 32760.).round() as i16);
+        }
+        if i < on {
+            assert_eq!(f, [0.; 2]);
+        }
+        if i == mid {
+            assert!(f[0] > 0. && f[1] < 0.);
+        }
+    }
+    drop(reader);
+    std::fs::create_dir(&folder).unwrap();
+    let bundle = export_stems(&p, Mode::Song, &folder, |_| true).unwrap();
+    assert_eq!(
+        std::fs::read(bundle.join("00 Mix.wav")).unwrap(),
+        std::fs::read(&audio).unwrap()
+    );
+    assert!(std::fs::read_dir(&bundle).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with("01 ")));
+    let mut pat = Engine::new(RATE, &p);
+    for _ in 0..mid {
+        assert_eq!(pat.frame(&p, Mode::Pattern(0), true), [0.; 2]);
+    }
+    for path in [file, audio] {
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn playlist_audio_bounds_copy_route_fades_and_old_project() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    let sample = zone_sample("Test", 24000, -12000, 24000);
+    assert!(clip_steps(&p, SONG_STEPS - 2, sample.sample.as_ref().unwrap()).is_err());
+    p.arrangement[0][0] = Some(0);
+    assert!(p.place_audio(sample.clone(), 0, 0, 15, 4).is_err());
+    assert!(p.audio_sources.is_empty());
+    p.place_audio(sample, 2, 0, 16, 4).unwrap();
+    assert!(p.resize_pattern(0, 2).is_err());
+    assert!(!p.can_place(0, 1, 0, None));
+    let original = p.audio_clips[0];
+    assert!(p.edit_audio(0, original, true).is_err());
+    assert!(p
+        .edit_audio(
+            0,
+            AudioClip {
+                start: usize::MAX,
+                ..original
+            },
+            false
+        )
+        .is_err());
+    assert!(p
+        .edit_audio(
+            0,
+            AudioClip {
+                offset: 24000,
+                ..original
+            },
+            false
+        )
+        .is_err());
+    assert!(cut_audio(&mut p, 0, 20).is_err());
+    assert_eq!(p.audio_clips, [original]);
+    p.edit_audio(
+        0,
+        AudioClip {
+            start: 32,
+            fade_in: 100,
+            fade_out: 100,
+            ..original
+        },
+        true,
+    )
+    .unwrap();
+    assert_eq!(p.bars(), 3);
+    assert_eq!(p.audio_sources.len(), 1);
+    p.remove_track(1);
+    assert!(p.audio_clips.iter().all(|c| c.track == 1));
+    p.remove_track(1);
+    p.validate().unwrap();
+    for rate in [44100, 48000, 96000] {
+        let mut engine = Engine::new(rate, &p);
+        engine.reset(&p, 32);
+        assert_eq!(engine.frame(&p, Mode::Song, true), [0.; 2]);
+        let mut peak = 0f32;
+        for _ in 1..rate / 2 - 1 {
+            let frame = engine.frame(&p, Mode::Song, true);
+            peak = peak.max(frame[0]);
+        }
+        let end = engine.frame(&p, Mode::Song, true);
+        assert!(peak > 0.1 && end[0].abs() < 0.001);
+        assert!(engine.frame(&p, Mode::Song, false)[0].abs() < 0.001);
+    }
+    let file = temp("clip-bounds.music");
+    p.save(&file).unwrap();
+    let mut broken = p.clone();
+    broken.audio_clips[0].lane = LANES;
+    assert!(broken.save(&file).is_err());
+    assert_eq!(Project::load(&file).unwrap(), p);
+    p.remove_audio(1);
+    p.remove_audio(0);
+    assert_eq!(p.bars(), 1);
+    assert!(p.audio_sources.is_empty());
+    let mut old = serde_json::to_value(&p).unwrap();
+    old["version"] = 5.into();
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    std::fs::remove_file(file).unwrap();
+}

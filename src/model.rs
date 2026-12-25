@@ -9,7 +9,9 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 5;
+pub const VERSION: u8 = 6;
+pub const MAX_AUDIO_CLIPS: usize = 512;
+pub const AUDIO_CLOCK: u32 = 48_000;
 pub const MAX_ZONES: usize = 15;
 pub const SONG_STEPS: usize = BARS * STEPS as usize;
 pub const MAX_CONTROLS: usize = 32768;
@@ -663,6 +665,10 @@ impl MasterEffect {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_sources: Vec<AudioSource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_clips: Vec<AudioClip>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub master_fx: Option<MasterEffect>,
     pub version: u8,
@@ -680,6 +686,40 @@ pub struct Project {
     pub lane_names: Vec<String>,
     pub arrangement: Vec<Vec<Option<usize>>>,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioSource {
+    pub name: String,
+    pub sample: Arc<Sample>,
+}
+
+/// Placements use grid steps. Source offsets use the offline sample clock, so
+/// two adjacent pieces share a precise cut even with a 44.1 kHz recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioClip {
+    pub source: usize,
+    pub track: usize,
+    pub lane: usize,
+    pub start: usize,
+    pub steps: usize,
+    pub offset: u32,
+    pub gain: u8,
+    pub fade_in: u16,
+    pub fade_out: u16,
+}
+impl AudioClip {
+    pub fn end(self) -> usize {
+        self.start.saturating_add(self.steps)
+    }
+    fn overlaps(self, lane: usize, start: usize, end: usize) -> bool {
+        self.lane == lane && self.start < end && start < self.end()
+    }
+}
+impl Sample {
+    pub fn timeline_frames(&self) -> u32 {
+        (self.pcm.len() as u64 * AUDIO_CLOCK as u64).div_ceil(self.rate.max(1) as u64) as u32
+    }
+}
+
 fn default_lanes() -> Vec<String> {
     (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
@@ -743,6 +783,8 @@ impl Project {
         .collect();
         Self {
             version: VERSION,
+            audio_sources: vec![],
+            audio_clips: vec![],
             master_fx: None,
             tempos: vec![],
             meters: vec![],
@@ -839,8 +881,148 @@ impl Project {
                 let start = row.iter().rposition(Option::is_some)?;
                 Some(start + self.patterns[row[start]?].bars as usize)
             })
+            .chain(
+                self.audio_clips
+                    .iter()
+                    .map(|c| c.end().div_ceil(STEPS as usize)),
+            )
             .max()
             .unwrap_or(0)
+    }
+    pub fn audio_at(&self, lane: usize, step: usize) -> Option<usize> {
+        self.audio_clips
+            .iter()
+            .position(|c| c.lane == lane && c.start <= step && step < c.end())
+    }
+    fn free_of_audio(&self, lane: usize, bar: usize, end: usize) -> bool {
+        !self
+            .audio_clips
+            .iter()
+            .any(|c| c.overlaps(lane, bar * STEPS as usize, end * STEPS as usize))
+    }
+    pub fn fits_audio(&self, c: AudioClip, moving: Option<usize>) -> bool {
+        c.lane < LANES
+            && c.steps > 0
+            && c.end() <= SONG_STEPS
+            && (c.start / STEPS as usize..=(c.end() - 1) / STEPS as usize)
+                .all(|bar| self.clip_at(c.lane, bar).is_none())
+            && self
+                .audio_clips
+                .iter()
+                .enumerate()
+                .all(|(i, a)| Some(i) == moving || !a.overlaps(c.lane, c.start, c.end()))
+    }
+    fn valid_audio(&self, c: AudioClip, moving: Option<usize>) -> bool {
+        c.track < self.tracks.len()
+            && c.gain <= 200
+            && c.fade_in <= 5000
+            && c.fade_out <= 5000
+            && self
+                .audio_sources
+                .get(c.source)
+                .is_some_and(|s| c.offset < s.sample.timeline_frames())
+            && self.fits_audio(c, moving)
+    }
+    pub fn place_audio(
+        &mut self,
+        wav: Track,
+        track: usize,
+        lane: usize,
+        start: usize,
+        steps: usize,
+    ) -> Result<usize, String> {
+        let sample = wav.sample.ok_or("Choose a WAV file.")?;
+        sample.validate()?;
+        let clip = AudioClip {
+            source: self.audio_sources.len(),
+            track,
+            lane,
+            start,
+            steps,
+            offset: 0,
+            gain: 100,
+            fade_in: 0,
+            fade_out: 0,
+        };
+        if track >= self.tracks.len() || wav.name.trim().is_empty() || wav.name.len() > 512 {
+            return Err("Invalid audio clip.".into());
+        }
+        if self.audio_clips.len() >= MAX_AUDIO_CLIPS {
+            return Err("The Playlist already has 512 audio clips.".into());
+        }
+        if !self.fits_audio(clip, None) {
+            return Err("Leave enough empty space for the whole WAV.".into());
+        }
+        self.audio_sources.push(AudioSource {
+            name: wav.name,
+            sample,
+        });
+        self.audio_clips.push(clip);
+        if let Err(e) = self.check_sample_budget() {
+            self.audio_clips.pop();
+            self.audio_sources.pop();
+            return Err(e);
+        }
+        Ok(self.audio_clips.len() - 1)
+    }
+    pub fn edit_audio(&mut self, index: usize, clip: AudioClip, copy: bool) -> Result<(), String> {
+        if self
+            .audio_clips
+            .get(index)
+            .is_none_or(|old| old.source != clip.source)
+            || !self.valid_audio(clip, (!copy).then_some(index))
+        {
+            return Err("Check the source offset and leave empty space on the lane.".into());
+        }
+        if copy {
+            if self.audio_clips.len() >= MAX_AUDIO_CLIPS {
+                return Err("The Playlist already has 512 audio clips.".into());
+            }
+            self.audio_clips.push(clip);
+        } else {
+            self.audio_clips[index] = clip;
+        }
+        Ok(())
+    }
+    pub fn split_audio(&mut self, index: usize, step: usize, elapsed: u32) -> Result<(), String> {
+        let mut left = *self.audio_clips.get(index).ok_or("Unknown clip.")?;
+        if self.audio_clips.len() >= MAX_AUDIO_CLIPS
+            || step <= left.start
+            || step >= left.end()
+            || elapsed == 0
+        {
+            return Err("Split inside a clip with space for a new piece.".into());
+        }
+        let offset = left.offset.saturating_add(elapsed);
+        if offset >= self.audio_sources[left.source].sample.timeline_frames() {
+            return Err("The recording ends before that cut.".into());
+        }
+        let right = AudioClip {
+            start: step,
+            steps: left.end() - step,
+            offset,
+            fade_in: 0,
+            ..left
+        };
+        left.steps = step - left.start;
+        left.fade_out = 0;
+        self.audio_clips[index] = left;
+        self.audio_clips.push(right);
+        Ok(())
+    }
+    pub fn remove_audio(&mut self, index: usize) {
+        if index >= self.audio_clips.len() {
+            return;
+        }
+        let source = self.audio_clips.remove(index).source;
+        if !self.audio_clips.iter().any(|c| c.source == source) {
+            self.audio_sources.remove(source);
+            for c in &mut self.audio_clips {
+                if c.source > source {
+                    c.source -= 1;
+                }
+            }
+        }
     }
     // A lane stores starts only. Every bar covered by a clip addresses the same start.
     pub fn clip_at(&self, lane: usize, bar: usize) -> Option<(usize, usize)> {
@@ -863,6 +1045,7 @@ impl Project {
         let end = bar.saturating_add(pattern.bars as usize);
         lane < LANES
             && end <= BARS
+            && self.free_of_audio(lane, bar, end)
             && (bar..end).all(|b| {
                 self.clip_at(lane, b)
                     .is_none_or(|(start, _)| Some((lane, start)) == moving)
@@ -879,13 +1062,16 @@ impl Project {
         {
             return Err("Move or delete notes beyond the new end first.");
         }
-        for lane in &self.arrangement {
+        for (row, lane) in self.arrangement.iter().enumerate() {
             for (start, clip) in lane.iter().enumerate() {
                 if *clip != Some(id) {
                     continue;
                 }
                 let end = start + bars as usize;
-                if end > BARS || lane[start + 1..end].iter().any(Option::is_some) {
+                if end > BARS
+                    || !self.free_of_audio(row, start, end)
+                    || lane[start + 1..end].iter().any(Option::is_some)
+                {
                     return Err("Make room for this pattern in the Playlist first.");
                 }
             }
@@ -922,6 +1108,13 @@ impl Project {
             return;
         }
         self.tracks.remove(index);
+        for c in &mut self.audio_clips {
+            if c.track > index {
+                c.track -= 1;
+            } else if c.track == index {
+                c.track = index.min(self.tracks.len() - 1);
+            }
+        }
         for track in &mut self.tracks {
             track.insert.sidechain = match track.insert.sidechain {
                 Some(i) if i == index => None,
@@ -1045,6 +1238,22 @@ impl Project {
                 }
             }
         }
+        if self.audio_clips.len() > MAX_AUDIO_CLIPS
+            || self.audio_sources.len() > self.audio_clips.len()
+            || self.audio_sources.iter().enumerate().any(|(i, s)| {
+                s.name.trim().is_empty()
+                    || s.name.len() > 512
+                    || s.sample.validate().is_err()
+                    || !self.audio_clips.iter().any(|c| c.source == i)
+            })
+            || self
+                .audio_clips
+                .iter()
+                .enumerate()
+                .any(|(i, &c)| !self.valid_audio(c, Some(i)))
+        {
+            return Err("Invalid or overlapping Playlist audio.".into());
+        }
         Ok(())
     }
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -1059,8 +1268,11 @@ impl Project {
             }
             p.version = 2;
         }
-        if matches!(p.version, 2..=4) {
-            if p.tracks.iter().any(|t| !t.zones.is_empty()) {
+        if matches!(p.version, 2..=5) {
+            if !p.audio_sources.is_empty() || !p.audio_clips.is_empty() {
+                return Err("Playlist audio requires project version 6.".into());
+            }
+            if p.version < 5 && p.tracks.iter().any(|t| !t.zones.is_empty()) {
                 return Err("Sample zones require project version 5.".into());
             }
             p.version = VERSION;
@@ -1075,6 +1287,7 @@ impl Project {
             .tracks
             .iter()
             .flat_map(|t| t.sample.iter().chain(t.zones.iter().map(|z| &z.sample)))
+            .chain(self.audio_sources.iter().map(|s| &s.sample))
             .map(|s| s.pcm.len() + s.right.len())
             .sum();
         if values > 10_000_000 {

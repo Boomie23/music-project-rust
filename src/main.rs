@@ -39,6 +39,11 @@ enum View {
 }
 #[derive(Clone, Copy)]
 enum Drag {
+    AudioClip {
+        index: usize,
+        offset: usize,
+        copy: bool,
+    },
     Sound(usize),
     Steps(bool),
     Note {
@@ -93,6 +98,9 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    audio_drop: Option<(usize, usize)>,
+    clip_edit: Option<(usize, AudioClip)>,
+    clip_waves: ui::ClipWaves,
     master: master::Master,
     flp: Option<music_project::flp::Import>,
     plugins: ui::Plugins,
@@ -161,6 +169,9 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            audio_drop: None,
+            clip_edit: None,
+            clip_waves: Default::default(),
             master: master::Master::default(),
             flp: None,
             plugins: ui::Plugins::default(),
@@ -281,6 +292,8 @@ impl Studio {
             to.push(std::mem::replace(&mut self.project, p));
             self.touch();
             self.stop();
+            self.clip_edit = None;
+            self.audio_drop = None;
             self.track = self.track.min(self.project.tracks.len() - 1);
             self.choose(self.pattern.min(self.project.patterns.len() - 1));
             self.drag = None
@@ -389,6 +402,9 @@ impl Studio {
         self.forget_master();
         self.project = p;
         self.rename = None;
+        self.clip_edit = None;
+        self.audio_drop = None;
+        self.clip_waves = Default::default();
         self.drop_target = None;
         self.path = path;
         self.stop();
@@ -642,6 +658,12 @@ impl Studio {
             }
             return;
         }
+        if self.clip_edit.is_some() {
+            if key(Escape) {
+                self.clip_edit = None;
+            }
+            return;
+        }
         if self.fx.is_some() {
             if key(Escape) {
                 self.close_fx(false);
@@ -860,6 +882,7 @@ impl Studio {
             && !self.audio.open
             && self.picker.is_none()
             && self.fx.is_none()
+            && self.clip_edit.is_none()
             && !self.plugins.open
             && self.flp.is_none()
             && !self.live.dialog
@@ -888,14 +911,23 @@ impl Studio {
         }
         self.keys(ctx);
         let last_target = self.drop_target.take();
+        let last_audio = self.audio_drop.take();
         self.paint(ctx);
         if let Some(path) = sample.filter(|_| !self.live.recording() && !self.recorder.open) {
+            let placement = if self.view != View::Playlist {
+                None
+            } else if ctx.pointer_hover_pos().is_some() {
+                self.audio_drop
+            } else {
+                last_audio
+            };
             let target = if ctx.pointer_hover_pos().is_some() {
                 self.drop_target
             } else {
                 last_target
             };
             match load_wav(&path) {
+                Ok(t) if placement.is_some() => self.drop_audio(t, placement.unwrap()),
                 Ok(t) => match target {
                     Some(i) if i < self.project.tracks.len() => self.replace_track(i, t),
                     _ => self.add_track(t),

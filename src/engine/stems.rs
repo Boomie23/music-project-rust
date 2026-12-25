@@ -119,6 +119,9 @@ pub fn export_stems_with_effect(
             for &id in p.arrangement.iter().flatten().flatten() {
                 mark(id);
             }
+            for clip in &p.audio_clips {
+                used[clip.track] = true;
+            }
             "Song".into()
         }
     };
@@ -126,7 +129,7 @@ pub fn export_stems_with_effect(
         .filter(|&i| used[i] && p.audible(i))
         .collect();
     if tracks.is_empty() {
-        return Err("No audible channels with notes in this selection.".into());
+        return Err("No audible channels with notes or audio clips in this selection.".into());
     }
     let mut bundle = Bundle::new(parent)?;
     let mut mix = bundle.writer("00 Mix.wav", false)?;

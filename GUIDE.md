@@ -58,13 +58,15 @@
 
 **Delete or Backspace / Esc** Erase selected notes / Clear the selection in the Piano Roll.
 
+**Playlist WAV** Ctrl-drag to copy, Shift-click to split, double-click for settings, right-click to remove.
+
 **Ctrl+wheel** Zoom the Playlist. Drag the ruler to loop a range. Shift-click selects a bar. Right-click the ruler to clear the loop.
 
 ## Rack and sounds
 
 **Browser** The instrument arrows and mouse wheel reveal more voices, including Marimba, Tonewheel Organ, Reed Flute and Warm Strings. Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
 
-**Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.
+**Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop on the Playlist grid for direct arrangement. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.
 
 **Channel controls** Click the green light to mute or unmute. Right-click it to solo. Right-click a channel name to rename it. Scroll over the Rack to reach more channels.
 
@@ -111,6 +113,10 @@
 **Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
 
 **Length and overlap** Clips cannot overlap on one lane. Use another lane for simultaneous patterns. Leave space after each linked copy before lengthening a pattern.
+
+**Playlist WAV clips** Choose a mixer channel. Press F5 and drop a WAV onto empty grid space. It snaps to sixteenths. Drag to move or Ctrl-drag to copy. Shift-click inside a clip to split. Right-click removes that placement. Use another lane to overlap sounds. Copies share the original audio.
+
+**Clip settings** Double-click the waveform to adjust volume, mixer channel, fades, source offset or length. Offset skips audio from the start. The clip plays at the original speed until the audio or the placement ends. Check the end after changing tempo. Use SONG for playback and export.
 
 **Loop or export** A ruler selection repeats a section for rehearsal. SONG export renders the whole arrangement, including empty bars. PAT export renders the selected pattern.
 

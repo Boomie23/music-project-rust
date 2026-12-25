@@ -9,7 +9,9 @@ mod picker;
 pub(super) use picker::Picker;
 mod takes;
 pub(super) use audio::AudioPanel;
+mod audio_clips;
 mod playlist;
+pub(super) use audio_clips::ClipWaves;
 mod plugins;
 pub(crate) const MASTER_COLOR: Col = ORANGE;
 pub(crate) fn abbreviate(name: &str, n: usize) -> String {
@@ -255,6 +257,7 @@ impl Studio {
                         || self.audio.open
                         || self.picker.is_some()
                         || self.fx.is_some()
+                        || self.clip_edit.is_some()
                         || self.plugins.open
                         || self.flp.is_some()
                         || self.recorder.open
@@ -495,6 +498,8 @@ impl Studio {
             }
         } else if self.plugins.open {
             pop("Plug-in browser").show(ctx, |ui| self.master_panel(ui));
+        } else if self.clip_edit.is_some() {
+            pop("Playlist audio").show(ctx, |ui| self.clip_panel(ui));
         } else if self.fx.is_some() {
             pop("Mixer insert").show(ctx, |ui| self.fx_panel(ui));
         } else if self.picker.is_some() {
@@ -1321,7 +1326,7 @@ impl Studio {
             self.stop();
             self.project.remove_track(index);
             self.select(index.min(self.project.tracks.len() - 1));
-            self.status = "Removed channel across all patterns   /   Ctrl Z to undo".into();
+            self.status = "Removed channel. Any linked audio was rerouted. Ctrl Z to undo.".into();
             return;
         }
         if s.button(

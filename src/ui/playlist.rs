@@ -90,7 +90,11 @@ impl Studio {
             s.text(
                 LEFT + 135.,
                 y + 14.,
-                "Drag clips to move   /   Drag ruler to loop",
+                if self.project.audio_clips.is_empty() {
+                    "Drop WAV on grid   /   Drag ruler to loop"
+                } else {
+                    "WAV   /   Shift-click split   ·   Ctrl-drag copy"
+                },
                 14.,
                 DIM,
             );
@@ -144,6 +148,12 @@ impl Studio {
         let bar = first + ((s.mouse.x - x) / cw).floor().clamp(0., (count - 1) as f32) as usize;
         let lane = (((s.mouse.y - top) / h) as usize).min(LANES - 1);
         let over = s.over(area);
+        let dx = cw / STEPS as f32;
+        let step = first * 16 + (((s.mouse.x - x) / dx) as usize).min(count * 16 - 1);
+        if over {
+            self.audio_drop = Some((lane, step));
+        }
+        let under = self.project.audio_at(lane, step);
         if s.hover(ruler) {
             if s.right {
                 self.transport.song_loop = None;
@@ -169,20 +179,24 @@ impl Studio {
             }
         }
         if over && (s.pressed || s.right) {
-            self.drag = Some(match (self.project.clip_at(lane, bar), s.right) {
-                (Some((start, id)), false) => Drag::MoveClip {
-                    lane,
-                    start,
-                    offset: bar - start,
-                    id,
-                },
-                _ => Drag::PaintClips {
-                    erase: s.right,
-                    lane,
-                    last: bar,
-                    changed: false,
-                },
-            });
+            if let Some(index) = under {
+                self.clip_press(index, step, s);
+            } else {
+                self.drag = Some(match (self.project.clip_at(lane, bar), s.right) {
+                    (Some((start, id)), false) => Drag::MoveClip {
+                        lane,
+                        start,
+                        offset: bar - start,
+                        id,
+                    },
+                    _ => Drag::PaintClips {
+                        erase: s.right,
+                        lane,
+                        last: bar,
+                        changed: false,
+                    },
+                });
+            }
         }
         if over {
             self.paint_clips(lane, bar);
@@ -311,7 +325,50 @@ impl Studio {
                 }
             }
         }
+        let mut audio_ghost = None;
+        if let Some(Drag::AudioClip {
+            index,
+            offset,
+            copy,
+        }) = self.drag
+        {
+            if let Some(&current) = self.project.audio_clips.get(index) {
+                let clip = AudioClip {
+                    lane,
+                    start: step.saturating_sub(offset),
+                    ..current
+                };
+                if s.down {
+                    s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                    if over && clip != current {
+                        let fits = self.project.fits_audio(clip, (!copy).then_some(index));
+                        audio_ghost = Some((clip, fits));
+                    }
+                } else if over {
+                    if current != clip {
+                        self.place_clip(index, clip, copy);
+                    } else if s.double {
+                        self.clip_edit = Some((index, current));
+                    } else {
+                        self.select(clip.track);
+                        self.status =
+                            "Double-click to edit fades and routing. Right-click removes the clip."
+                                .into();
+                    }
+                }
+            }
+        }
+        self.draw_audio(s, area, first, dx, h);
+        if let Some((clip, fits)) = audio_ghost {
+            let l = (x + (clip.start as f32 - first as f32 * 16.) * dx).max(x);
+            let r = (x + (clip.end() as f32 - first as f32 * 16.) * dx).min(area.right());
+            let bounds = rect(l, top + lane as f32 * h, (r - l).max(1.), h - 2.);
+            let col = if fits { GREEN } else { hex(0xff586c) };
+            s.fill(bounds, col.gamma_multiply(0.35), 3.);
+            s.edge(bounds, col);
+        }
         if over
+            && under.is_none()
             && (ghost.is_some() || self.project.clip_at(lane, bar).is_none() && self.drag.is_none())
         {
             let (b, pid, fits) =

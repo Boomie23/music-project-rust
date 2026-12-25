@@ -4,7 +4,9 @@ use crate::model::*;
 use std::f32::consts::TAU;
 use std::path::Path;
 
+mod clips;
 mod fx;
+pub use clips::{clip_steps, cut_audio};
 mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
@@ -14,9 +16,14 @@ pub use stems::{export_stems, export_stems_with_effect};
 pub use stretch::stretch;
 mod song;
 pub use song::song_boundary;
+pub fn timeline_grid(p: &Project) -> [u64; SONG_STEPS + 1] {
+    let mut grid = [0; SONG_STEPS + 1];
+    song::fill_times(&mut grid, p, RATE);
+    grid
+}
 use song::Performance;
 
-pub const RATE: u32 = 48000;
+pub const RATE: u32 = AUDIO_CLOCK;
 /// Linear conversion of a continuous mono input to the output sample clock.
 /// Integer phase preserves the fractional position between callback blocks.
 pub struct InputRate {
@@ -428,6 +435,7 @@ struct Mix {
     slope: [f32; 2],
 }
 pub struct Engine {
+    timeline: clips::Timeline,
     strips: [fx::Strip; MAX_TRACKS],
     returns: [fx::Return; 2],
     step_start: u64,
@@ -456,6 +464,7 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
+            timeline: clips::Timeline::default(),
             strips: [fx::Strip::default(); MAX_TRACKS],
             returns: [fx::Return::new(rate, false), fx::Return::new(rate, true)],
             step_start: 0,
@@ -532,6 +541,8 @@ impl Engine {
         }
         if self.prior_step.is_some() {
             self.automate(p);
+            self.timeline
+                .locate(p, self.step, self.rate, &self.song_times);
         }
         self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
     }
@@ -754,6 +765,7 @@ impl Engine {
         };
         if mode == Mode::Song {
             self.step_start = self.frame;
+            self.timeline.locate(p, pos, self.rate, &self.song_times);
             self.automate(p);
         }
     }
@@ -774,6 +786,10 @@ impl Engine {
             self.frame += 1;
         }
         let mut samples = [[0.; 2]; MAX_TRACKS];
+        if running && mode == Mode::Song && !p.audio_clips.is_empty() {
+            self.timeline
+                .mix(p, self.rate, self.frame - 1 - self.step_start, &mut samples);
+        }
         let rate = self.rate as f32;
         for v in &mut self.voices {
             if v.age < v.length.min(v.cut) {

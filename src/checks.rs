@@ -1156,3 +1156,121 @@ fn zone_map_drop_and_edit_at_both_sizes() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn playlist_wav_drop_split_copy_edit_and_recover_at_both_sizes() {
+    let path = std::env::temp_dir().join(format!("music-playlist-{}.wav", std::process::id()));
+    let mut writer = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for _ in 0..24000 {
+        writer.write_sample(15000_i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut p = Project::empty();
+        p.tempo = 120;
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let c = Context::default();
+        frame(&mut a, &c, vec![], size);
+        let point = |lane: usize, step: usize| {
+            pos2(
+                321. + (step as f32 + 0.4) * (size[0] - 341.) / 128.,
+                212. + (lane as f32 + 0.5) * (size[1] - 262.) / 8.,
+            )
+        };
+        let input = |a: &mut Studio, events, modifiers, dropped_files| {
+            let _ = c.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                    events,
+                    modifiers,
+                    dropped_files,
+                    ..Default::default()
+                },
+                |ctx| a.tick(ctx),
+            );
+        };
+        let drop_at = |a: &mut Studio, pos| {
+            input(
+                a,
+                vec![Event::PointerMoved(pos)],
+                Modifiers::NONE,
+                vec![egui::DroppedFile {
+                    path: Some(path.clone()),
+                    ..Default::default()
+                }],
+            )
+        };
+        let gesture = |a: &mut Studio, from, to, button, modifiers| {
+            for (pos, pressed) in [(from, true), (to, false)] {
+                input(
+                    a,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button,
+                            pressed,
+                            modifiers,
+                        },
+                    ],
+                    modifiers,
+                    vec![],
+                );
+            }
+        };
+        drop_at(&mut a, point(0, 0));
+        assert_eq!(a.project.audio_clips.len(), 1);
+        assert_eq!(a.project.audio_clips[0].steps, 4);
+        assert_eq!(a.project.tracks, p.tracks);
+        drop_at(&mut a, point(0, 1));
+        assert_eq!(a.undo.len(), 1);
+        let left = PointerButton::Primary;
+        gesture(&mut a, point(0, 2), point(0, 2), left, Modifiers::SHIFT);
+        assert_eq!(a.project.audio_clips.len(), 2);
+        gesture(&mut a, point(0, 2), point(2, 8), left, Modifiers::COMMAND);
+        assert_eq!(a.project.audio_clips.len(), 3);
+        assert_eq!(a.project.audio_sources.len(), 1);
+        gesture(&mut a, point(2, 8), point(1, 16), left, Modifiers::NONE);
+        assert_eq!(a.project.audio_at(1, 16), Some(2));
+        for _ in 0..2 {
+            gesture(&mut a, point(1, 16), point(1, 16), left, Modifiers::NONE);
+        }
+        assert!(a.clip_edit.is_some());
+        tap_label(&mut a, &c, size, "Short fades");
+        tap_label(&mut a, &c, size, "Apply clip");
+        assert!(a.clip_edit.is_none());
+        assert_eq!(a.project.audio_clips[2].fade_out, 10);
+        assert_eq!(a.undo.len(), 5);
+        let edited = a.project.clone();
+        frame(&mut a, &c, vec![], size);
+        gesture(
+            &mut a,
+            point(1, 16),
+            point(1, 16),
+            PointerButton::Secondary,
+            Modifiers::NONE,
+        );
+        assert_eq!(a.project.audio_clips.len(), 2);
+        a.travel(false);
+        assert_eq!(a.project, edited);
+        for _ in 0..5 {
+            a.travel(false);
+        }
+        assert_eq!(a.project, p);
+        for _ in 0..5 {
+            a.travel(true);
+        }
+        assert_eq!(a.project, edited);
+    }
+    std::fs::remove_file(path).unwrap();
+}

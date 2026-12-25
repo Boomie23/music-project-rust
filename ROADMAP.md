@@ -11,7 +11,7 @@ The local baseline tag `v0.2.1` points to `541839e`. Before the 0.3 work, local 
 Use the FL Studio workflow as the feature target and LYNX as the upstream rewrite reference. The percentages below cover only the initial milestones. Track broader coverage by working user tasks and their tests.
 
 1. Instruments and sampling. The bank now includes ten pitched voices and six drum sounds. Sampler playback now supports non-destructive trim, root notes, reverse, one shot, gate, loop and ping-pong. Both editor sizes passed trim, cancel, apply and undo tests. Equal slicing maps up to 16 regions to consecutive notes on one channel. A stereo slice test verified project reopening and exact playback-to-WAV agreement. Detect hits and draggable boundaries support uneven slices. Detection uses amplitude rises and can miss overlapping attacks. A base WAV and up to 15 extra WAVs can share one channel with key ranges, velocity layers and independent playback settings. Tests cover multi-file drops, undo, both editor sizes, zone priority, portable presets and exact export playback.
-2. Arrangement. Place audio directly on Playlist lanes, split clips and edit fades and automation in context.
+2. Arrangement. Playlist lanes accept WAV drops, moves, copies, splits and clip settings for fades, gain, offset, length and mixer routing. A 44.1 kHz file split across a tempo change matched the unsplit mix at the 48 kHz export rate. Next, edit volume and pan automation directly on the Playlist.
 3. Mixing and plug-ins. Add instrument hosting with note input, per-channel effect chains, flexible routing and parameter automation.
 4. Production workflow. Expand Piano Roll tools, browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
