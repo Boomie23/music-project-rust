@@ -1274,3 +1274,87 @@ fn playlist_wav_drop_split_copy_edit_and_recover_at_both_sizes() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn playlist_automation_is_shared_with_mixer_and_one_undo_per_stroke() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut a = Studio::new(Project::empty(), false);
+        a.goto(View::Playlist);
+        let c = Context::default();
+        tap_label(&mut a, &c, size, "Automation");
+        assert!(a.automation_open);
+        a.first_bar = 3;
+        let pos = |step: f32, amount: f32| {
+            pos2(
+                321. + step * (size[0] - 341.) / 128.,
+                size[1] - 60. - 88. * amount,
+            )
+        };
+        let stroke = |a: &mut Studio, from, to, button| {
+            for (p, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {
+                let mut events = vec![Event::PointerMoved(p)];
+                if let Some(pressed) = pressed {
+                    events.push(Event::PointerButton {
+                        pos: p,
+                        button,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
+                }
+                frame(a, &c, events, size);
+            }
+        };
+        stroke(&mut a, pos(2., 0.), pos(18., 1.), PointerButton::Secondary);
+        assert!(a.undo.is_empty());
+        stroke(&mut a, pos(2., 0.), pos(18., 1.), PointerButton::Primary);
+        assert_eq!(a.undo.len(), 1);
+        let t = &a.project.tracks[0];
+        assert_eq!(t.level_lane.0.len(), 17);
+        assert_eq!(t.level_lane.at(50, 78), 0.);
+        assert_eq!(t.level_lane.at(58, 78), 50.);
+        assert_eq!(t.level_lane.at(66, 78), 100.);
+        stroke(
+            &mut a,
+            pos(19., 0.5),
+            pos(1., 0.5),
+            PointerButton::Secondary,
+        );
+        assert!(a.project.tracks[0].level_lane.0.is_empty());
+        assert_eq!(a.undo.len(), 2);
+        a.travel(false);
+        assert_eq!(a.project.tracks[0].level_lane.0.len(), 17);
+        tap_label(&mut a, &c, size, "Pan");
+        stroke(&mut a, pos(12., 1.), pos(4., 0.), PointerButton::Primary);
+        let pan = &a.project.tracks[0].pan_lane;
+        assert_eq!(pan.at(52, 0), -100.);
+        assert_eq!(pan.at(56, 0), 0.);
+        assert_eq!(pan.at(60, 0), 100.);
+        a.project.validate().unwrap();
+        let data = a.project.clone();
+        a.goto(View::Mixer);
+        let x = 224. + (size[0] - 244.) / 6.;
+        let pos = pos2(x, 271.);
+        for pressed in [true, false] {
+            frame(
+                &mut a,
+                &c,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Secondary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                size,
+            );
+        }
+        assert_eq!(a.fx.as_ref().unwrap().draft, data);
+        a.close_fx(false);
+        a.travel(false);
+        assert!(a.project.tracks[0].pan_lane.0.is_empty());
+        a.travel(true);
+        assert_eq!(a.project, data);
+    }
+}

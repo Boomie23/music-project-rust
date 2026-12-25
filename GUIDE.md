@@ -118,6 +118,8 @@
 
 **Clip settings** Double-click the waveform to adjust volume, mixer channel, fades, source offset or length. Offset skips audio from the start. The clip plays at the original speed until the audio or the placement ends. Check the end after changing tempo. Use SONG for playback and export.
 
+**Playlist automation** Click Automation on the Playlist. Select a channel with the arrows or click an audio clip. Choose Volume or Pan. Drag across the lower lane to draw changes. Right-drag erases points. Undo reverses one stroke. These are the same SONG points as in the Mixer and stay in place when you move a clip.
+
 **Loop or export** A ruler selection repeats a section for rehearsal. SONG export renders the whole arrangement, including empty bars. PAT export renders the selected pattern.
 
 ## Mixer and effects

@@ -39,6 +39,14 @@ enum View {
 }
 #[derive(Clone, Copy)]
 enum Drag {
+    Automation {
+        track: usize,
+        pan: bool,
+        last: usize,
+        value: i16,
+        erase: bool,
+        changed: bool,
+    },
     AudioClip {
         index: usize,
         offset: usize,
@@ -98,6 +106,8 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    automation_open: bool,
+    automation_pan: bool,
     audio_drop: Option<(usize, usize)>,
     clip_edit: Option<(usize, AudioClip)>,
     clip_waves: ui::ClipWaves,
@@ -169,6 +179,8 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            automation_open: false,
+            automation_pan: false,
             audio_drop: None,
             clip_edit: None,
             clip_waves: Default::default(),
@@ -402,6 +414,8 @@ impl Studio {
         self.forget_master();
         self.project = p;
         self.rename = None;
+        self.automation_open = false;
+        self.automation_pan = false;
         self.clip_edit = None;
         self.audio_drop = None;
         self.clip_waves = Default::default();

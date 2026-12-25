@@ -44,10 +44,19 @@ impl Studio {
         let x = LEFT + 97.;
         let top = NAV + 82.;
         let width = s.w - x - 20.;
-        let h = (bottom - top - 20.) / LANES as f32;
-        let area = rect(x, top, width, h * LANES as f32);
-        let ruler = rect(x, top - 30., width, 28.);
         let y = NAV + 10.;
+        if s.small(
+            rect(s.w - 446., y, 106., 29.),
+            "Automation",
+            self.automation_open,
+        ) {
+            self.automation_open = !self.automation_open;
+        }
+        let reserve = if self.automation_open { 132. } else { 0. };
+        let h = (bottom - top - 20. - reserve) / LANES as f32;
+        let area = rect(x, top, width, h * LANES as f32);
+        let curves = rect(x, area.bottom() + 10., width, 118.);
+        let ruler = rect(x, top - 30., width, 28.);
         let id = self.pattern;
         let bars = self.project.patterns[id].bars;
         s.text(
@@ -78,7 +87,7 @@ impl Studio {
                 LEFT + 135.,
                 y + 14.,
                 &format!(
-                    "Song    {} BPM    •    {}/{}    /    16-step grid",
+                    "{} BPM   •   {}/{}   /   16 steps",
                     self.project.tempo_at(self.step),
                     meter.beats,
                     meter.unit
@@ -91,15 +100,17 @@ impl Studio {
                 LEFT + 135.,
                 y + 14.,
                 if self.project.audio_clips.is_empty() {
-                    "Drop WAV on grid   /   Drag ruler to loop"
+                    "Drop WAV   /   Drag ruler to loop"
                 } else {
-                    "WAV   /   Shift-click split   ·   Ctrl-drag copy"
+                    "Shift-click split  ·  Ctrl-drag copy"
                 },
                 14.,
                 DIM,
             );
         }
-        let wheel = (s.over(area) || s.over(ruler)) && s.wheel != 0.;
+        let wheel = (s.over(area) || s.over(ruler) || self.automation_open && s.over(curves))
+            && s.wheel != 0.
+            && self.drag.is_none();
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
         let zoom_out =
             s.small(rect(s.w - 330., y, 30., 29.), "−", false) || wheel && cmd && s.wheel < 0.;
@@ -379,6 +390,9 @@ impl Studio {
             let c = if !fits { hex(0xff586c) } else { color(pid) };
             s.fill(r, c.gamma_multiply(0.27), 4.);
             s.edge(r, c);
+        }
+        if self.automation_open {
+            self.playlist_automation(s, curves);
         }
         if self.transport.mode == Mode::Song && (first..end).contains(&(self.step / 16)) {
             let l = x + (self.step - first * 16) as f32 * cw / 16.;

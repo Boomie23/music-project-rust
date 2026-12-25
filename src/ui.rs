@@ -10,6 +10,7 @@ pub(super) use picker::Picker;
 mod takes;
 pub(super) use audio::AudioPanel;
 mod audio_clips;
+mod automation;
 mod playlist;
 pub(super) use audio_clips::ClipWaves;
 mod plugins;
