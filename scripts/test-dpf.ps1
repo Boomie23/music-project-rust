@@ -23,6 +23,10 @@ try {
     if ($LASTEXITCODE) { throw 'DPF configuration failed. See target/dpf-config.log.' }
     cmake --build $build --target d_meters-clap d_meters-vst3 d_latency-clap d_latency-vst3 --parallel 4 *> target/dpf-build.log
     if ($LASTEXITCODE) { throw 'DPF build failed. See target/dpf-build.log.' }
+    cmake -G 'MinGW Makefiles' -S tests/fixtures/sendnote -B target/sendnote-build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_SHARED_LINKER_FLAGS=-static -static-libstdc++ -static-libgcc' '-DCMAKE_MODULE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++' *> target/sendnote-config.log
+    if ($LASTEXITCODE) { throw 'SendNote configuration failed. See target/sendnote-config.log.' }
+    cmake --build target/sendnote-build --target d_sendnote-clap d_sendnote-vst3 --parallel 4 *> target/sendnote-build.log
+    if ($LASTEXITCODE) { throw 'SendNote build failed. See target/sendnote-build.log.' }
     $profile = @()
     if ($Release) { $profile = @('--release') }
     cargo test --locked @profile --test external_host -- --ignored --nocapture --test-threads=1

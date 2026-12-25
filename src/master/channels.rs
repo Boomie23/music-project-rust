@@ -293,7 +293,7 @@ impl Studio {
             });
             let Some(fx) = slot.get(&self.project).cloned() else {
                 ui.label(if instrument {
-                    "Select a stereo instrument. Bypass returns to the built-in sound."
+                    "Choose a mono or stereo instrument. Bypass restores the built-in sound."
                 } else {
                     "Select a stereo effect. It processes this source before the mixer."
                 });

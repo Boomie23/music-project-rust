@@ -187,6 +187,7 @@ impl Drop for Module {
 }
 struct Instance {
     instrument: bool,
+    mono: bool,
     info: Info,
     changes: Option<ComWrapper<controller::Changes>>,
     pending: bool,
@@ -292,6 +293,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
         };
         let mut plugin = Instance {
             instrument: request.instrument,
+            mono: false,
             info,
             changes: None,
             pending: false,
@@ -305,31 +307,43 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
         };
         let c = &plugin.component;
         let p = &plugin.processor;
+        let snapshot = || -> Result<Option<Vec<u8>>, String> {
+            let writer = ComWrapper::new(Stream(Mutex::new(Cursor::new(Vec::new()))));
+            if c.getState(writer.as_com_ref::<IBStream>().unwrap().as_ptr()) != kResultOk {
+                return Ok(None);
+            }
+            let bytes = writer.0.lock().map_err(err)?.get_ref().clone();
+            Ok(Some(bytes))
+        };
+        let mut state = snapshot()?;
         if let Some(fx) = &request.effect {
-            if !fx.state.is_empty() {
+            // Some stateless instruments serialize a sentinel which their
+            // own reader rejects. A byte-identical fresh instance already
+            // has the requested state. Never ignore a rejected changed preset.
+            if !fx.state.is_empty() && state.as_ref() != Some(fx.state.as_ref()) {
                 let reader = ComWrapper::new(Stream(Mutex::new(Cursor::new((*fx.state).clone()))));
                 if c.setState(reader.as_com_ref::<IBStream>().unwrap().as_ptr()) != kResultOk {
                     return Err("VST3 state rejected".into());
                 }
+                state = snapshot()?;
             }
         }
-        let writer = ComWrapper::new(Stream(Mutex::new(Cursor::new(Vec::new()))));
-        if c.getState(writer.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
-            plugin.info.effect.state = Arc::new(writer.0.lock().map_err(err)?.get_ref().clone());
+        if let Some(bytes) = state {
+            plugin.info.effect.state = Arc::new(bytes);
         }
         let inputs = i32::from(!request.instrument);
         if c.getBusCount(0, 0) != inputs
             || c.getBusCount(0, 1) != 1
             || p.canProcessSampleSize(0) != kResultOk
         {
-            return Err("Requires stereo VST3 output and matching input layout (no audio input for instruments).".into());
+            return Err("Requires one VST3 output and matching input layout (no audio input for instruments).".into());
         }
         if request.instrument && (c.getBusCount(1, 0) < 1 || c.activateBus(1, 0, 0, 1) != kResultOk)
         {
             return Err("VST3 event input unavailable".into());
         }
-        // Stereo speaker mask = left | right. A fixed stereo processor
-        // may decline a bus change and still expose the correct layout.
+        // Prefer stereo. A fixed mono instrument may decline the change.
+        // Always use the actual layout reported by the component.
         let (mut a, mut b) = (3, 3);
         p.setBusArrangements(
             if request.instrument {
@@ -347,11 +361,15 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             }
             let mut bus: BusInfo = std::mem::zeroed();
             if c.getBusInfo(0, direction, 0, &mut bus) != kResultOk
-                || bus.channelCount != 2
+                || !(bus.channelCount == 2
+                    || request.instrument && direction == 1 && bus.channelCount == 1)
                 || c.activateBus(0, direction, 0, 1) != kResultOk
             {
-                return Err("VST3 stereo bus unavailable".into());
+                return Err(
+                    "Requires stereo VST3 effect buses or one mono/stereo instrument output".into(),
+                );
             }
+            plugin.mono = bus.channelCount == 1;
         }
         let mut setup = ProcessSetup {
             processMode: 0,
@@ -454,6 +472,9 @@ impl Instance {
             };
             let mut i = bus(a.as_mut_ptr());
             let mut o = bus(b.as_mut_ptr());
+            if self.mono {
+                o.numChannels = 1;
+            }
             let events = self
                 .instrument
                 .then(|| ComWrapper::new(Events(notes.to_vec())));
@@ -476,7 +497,8 @@ impl Instance {
             if self.processor.process(&mut block) != kResultOk {
                 return Err("VST3 processing error".into());
             }
-            Ok(std::array::from_fn(|i| [dst[0][i], dst[1][i]]))
+            let right = usize::from(!self.mono);
+            Ok(std::array::from_fn(|i| [dst[0][i], dst[right][i]]))
         }
     }
 }

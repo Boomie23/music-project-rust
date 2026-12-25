@@ -150,7 +150,7 @@
 
 **Plug-ins · F11** Choose Instrument, Channel effect or Master. Select the destination track, scan a folder and select a trusted Windows x64 CLAP or VST3 file. Check its path. Load defaults starts a separate process with your Windows permissions.
 
-**Instrument** One plug-in plays the channel’s notes and velocities in place of its built-in sound. MIDI out selects a note channel inside the plug-in. Bypass brings the original sound back. Play the pattern or close F11 to use the typing keyboard.
+**Instrument** One mono or stereo plug-in plays the channel’s notes and velocities in place of its built-in sound. MIDI out selects a note channel inside the plug-in. Bypass brings the original sound back. Play the pattern or close F11 to use the typing keyboard.
 
 **Channel effect** One stereo processor acts on this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
 

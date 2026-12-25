@@ -161,6 +161,7 @@ unsafe extern "C" fn read(stream: *const clap_istream, data: *mut c_void, n: u64
 
 struct Instance {
     instrument: bool,
+    mono: bool,
     midi: bool,
     notes: Vec<Musical>,
     values: Vec<clap_event_param_value>,
@@ -239,6 +240,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
         }
         let mut instance = Instance {
             instrument: request.instrument,
+            mono: false,
             midi: false,
             notes: Vec::with_capacity(MAX_EVENTS),
             values: Vec::new(),
@@ -398,10 +400,13 @@ impl Instance {
             let mut bus: clap_audio_port_info = std::mem::zeroed();
             if ports.count.ok_or("Missing port count")?(p, input) != 1
                 || !ports.get.ok_or("No port info")?(p, 0, input, &mut bus)
-                || bus.channel_count != 2
+                || !(bus.channel_count == 2 || self.instrument && !input && bus.channel_count == 1)
             {
-                return Err("Requires a single stereo input and output".into());
+                return Err(
+                    "Requires stereo effect buses or one mono/stereo instrument output".into(),
+                );
             }
+            self.mono = bus.channel_count == 1;
         }
         if !p.activate.ok_or("Missing activate")?(p, self.rate as f64, 1, BLOCK as u32) {
             return Err("CLAP activation failed".into());
@@ -641,6 +646,9 @@ impl Processor for Instance {
             };
             let input = bus(a.as_mut_ptr());
             let mut output = bus(b.as_mut_ptr());
+            if self.mono {
+                output.channel_count = 1;
+            }
             let block = clap_process {
                 steady_time: self.frames,
                 frames_count: BLOCK as u32,
@@ -656,7 +664,8 @@ impl Processor for Instance {
                 return Err("CLAP processing error".into());
             }
             self.frames += BLOCK as i64;
-            Ok(std::array::from_fn(|i| [dst[0][i], dst[1][i]]))
+            let right = usize::from(!self.mono);
+            Ok(std::array::from_fn(|i| [dst[0][i], dst[right][i]]))
         }
     }
 }

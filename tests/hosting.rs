@@ -484,3 +484,56 @@ fn channel_live_monitor_tracks_note_off_reset_and_latency() {
     }
     assert!(!m.failed());
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
+    use music_project::engine::{Engine, LiveChannels, Mode, RATE};
+    use std::time::{Duration, Instant};
+    let (mut p, mut paths) = channel_project("notes.clap");
+    p.tracks[1].instrument = Some(
+        Session::instrument(app(), &fixture("notes.vst3"), RATE, None)
+            .unwrap()
+            .info
+            .effect
+            .clone(),
+    );
+    paths[1].instrument = Some(fixture("notes.vst3"));
+    let mut e = Engine::new(RATE, &p);
+    for crash in [true, false] {
+        paths[0].effect = Some(fixture(if crash { "exit.clap" } else { "probe.clap" }));
+        let (channels, issues) = Channels::available(app(), &p, &paths, RATE);
+        assert!(issues.is_empty());
+        assert!(
+            !channels.matches(&p, RATE),
+            "partial playback bank must never be accepted for export"
+        );
+        let (bank, m) = LiveChannels::prepare(channels, 512);
+        let latency = bank.latency;
+        e.replace_channels(Some(bank));
+        e.reset(&p, 0);
+        for i in 0..2 {
+            e.monitor(&p, i, i as u8, 62, 100);
+        }
+        let mut active = false;
+        for block in 0..(latency / BLOCK + 3) {
+            for _ in 0..BLOCK {
+                active |= e.frame(&p, Mode::Song, false)[0] > 0.01;
+            }
+            let start = Instant::now();
+            while m
+                .iter()
+                .flatten()
+                .any(|monitor| !monitor.failed() && monitor.completed() <= block)
+            {
+                assert!(start.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        assert!(active);
+        assert_eq!(m[0].as_ref().unwrap().failed(), crash);
+        assert!(!m[1].as_ref().unwrap().failed());
+        assert_eq!(e.meters[0] > 0., !crash);
+        assert!(e.meters[1] > 0.);
+    }
+}

@@ -1917,3 +1917,56 @@ fn routed_groups_are_order_independent_solo_safe_and_export_only_final_stems() {
     assert_eq!(p, Project::load(&file).unwrap());
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn version_nine_channel_state_routes_and_disconnected_exports() {
+    let path = temp("channels-v9.music");
+    let wave = temp("channels-v9.wav");
+    let mut legacy = serde_json::to_value(Project::empty()).unwrap();
+    legacy["version"] = 8.into();
+    legacy.as_object_mut().unwrap().remove("midi_routes");
+    for t in legacy["tracks"].as_array_mut().unwrap() {
+        t.as_object_mut().unwrap().remove("note_channel");
+    }
+    std::fs::write(&path, legacy.to_string()).unwrap();
+    let mut p = Project::load(&path).unwrap();
+    assert_eq!(p, Project::empty());
+    let plugin = MasterEffect {
+        id: "VST3/test".into(),
+        name: "Absent".into(),
+        state: vec![37].into(),
+        parameters: Default::default(),
+        wet: 100,
+        bypass: false,
+    };
+    p.tracks[0].instrument = Some(plugin.clone());
+    p.tracks[0].plugin_fx = Some(plugin);
+    p.midi_routes[7] = Some(0);
+    p.tracks[0].note_channel = 15;
+    p.patterns[0].notes.push(Note::new(0, 0, 45, 2));
+    p.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), p);
+    let mut broken = p.clone();
+    broken.tracks[0].note_channel = 16;
+    assert!(broken.save(&path).is_err());
+    broken = p.clone();
+    broken.tracks[0].plugin_fx.as_mut().unwrap().id.clear();
+    assert!(broken.save(&path).is_err());
+    assert_eq!(Project::load(&path).unwrap(), p);
+    std::fs::write(&wave, b"existing").unwrap();
+    assert!(export(&p, Mode::Pattern(0), &wave).is_err());
+    assert_eq!(std::fs::read(&wave).unwrap(), b"existing");
+    p.tracks[0].instrument.as_mut().unwrap().bypass = true;
+    p.tracks[0].plugin_fx.as_mut().unwrap().wet = 0;
+    export(&p, Mode::Pattern(0), &wave).unwrap();
+    assert!(hound::WavReader::open(&wave)
+        .unwrap()
+        .samples::<i16>()
+        .any(|s| s.unwrap() != 0));
+    let mut old = serde_json::to_value(p).unwrap();
+    old["version"] = 8.into();
+    std::fs::write(&path, old.to_string()).unwrap();
+    assert!(Project::load(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(wave).unwrap();
+}

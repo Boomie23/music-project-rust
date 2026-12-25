@@ -288,6 +288,40 @@ mod tests {
         assert!(e.events.lists[0].is_empty());
     }
     #[test]
+    fn full_pattern_gate_releases_before_the_first_attack_of_each_loop() {
+        let mut p = Project::empty();
+        p.tempo = 237;
+        p.tracks[0].instrument = Some(MasterEffect {
+            id: "CLAP/probe".into(),
+            name: "Loop probe".into(),
+            state: Default::default(),
+            parameters: Default::default(),
+            wet: 100,
+            bypass: false,
+        });
+        p.patterns[0].notes.push(Note::new(0, 0, 60, 16));
+        p.arrangement[0][1] = Some(0);
+        for mode in [Mode::Pattern(0), Mode::Song] {
+            let mut e = Engine::new(RATE, &p);
+            let start = if mode == Mode::Song { 16 } else { 0 };
+            e.song_loop = Some((1, 2));
+            e.reset(&p, start);
+            let mut starts = 0;
+            let mut held = false;
+            for _ in 0..=boundary(32, RATE, &p) + 2 {
+                let i = e.events.lists[0].len();
+                e.raw(&p, mode, true);
+                for n in &e.events.lists[0][i..] {
+                    assert_eq!(held, n.velocity == 0);
+                    held = n.velocity != 0;
+                    starts += usize::from(held);
+                }
+                e.events.advance();
+            }
+            assert!(held && starts == 3);
+        }
+    }
+    #[test]
     fn live_delay_preserves_automation_cc_click_and_repeated_seeks() {
         let mut p = Project::empty();
         p.tempo = 240;

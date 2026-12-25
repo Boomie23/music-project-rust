@@ -151,3 +151,45 @@ fn generic_controls_reach_both_native_processors() {
         assert_eq!(again.iter().find(|p| p.id == color.id).unwrap().value, 1.);
     }
 }
+
+fn sendnote(name: &str) {
+    let exe = Path::new(env!("CARGO_BIN_EXE_music-project"));
+    let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/sendnote-build/bin")
+        .join(name);
+    let muted = [[0.; 2]; BLOCK];
+    let mut synth = Session::instrument(exe, &module, 48000, None).unwrap();
+    let config = synth.info.effect.clone();
+    assert_eq!(synth.process(&muted, false).unwrap(), muted);
+    let on = NoteEvent {
+        offset: 0,
+        channel: 4,
+        key: 69,
+        velocity: 94,
+    };
+    let off = NoteEvent { velocity: 0, ..on };
+    let first = synth.process_notes(&muted, false, &[on]).unwrap();
+    assert!(first.iter().any(|v| v[0].abs() > 0.05));
+    assert!(first.iter().all(|v| v[0] == v[1] && v[0].is_finite()));
+    assert_eq!(synth.process_notes(&muted, false, &[off]).unwrap(), muted);
+    synth.process_notes(&muted, false, &[on]).unwrap();
+    assert_eq!(
+        synth.process(&muted, true).unwrap(),
+        muted,
+        "held across stop"
+    );
+    let mut restored = Session::instrument(exe, &module, 48000, Some(config)).unwrap();
+    assert_eq!(restored.process_notes(&muted, true, &[on]).unwrap(), first);
+    assert_eq!(restored.process_notes(&muted, true, &[on]).unwrap(), first);
+}
+
+#[test]
+#[ignore = "Build the DPF examples locally first"]
+fn sendnote_clap() {
+    sendnote("d_sendnote.clap");
+}
+#[test]
+#[ignore = "Build the DPF examples locally first"]
+fn sendnote_vst3() {
+    sendnote("d_sendnote.vst3");
+}

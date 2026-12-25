@@ -455,6 +455,7 @@ pub fn run_child(path: PathBuf) {
     };
     let mut cmd = [0];
     let mut bytes = [0; BYTES];
+    let mut held = [0u128; 16];
     while stdin.read_exact(&mut cmd).is_ok() {
         if cmd[0] == 5 {
             let _ = send(&mut stdout, &plugin.controls());
@@ -497,6 +498,48 @@ pub fn run_child(path: PathBuf) {
         }
         if check_notes(&notes[..n]).is_err() || stdin.read_exact(&mut bytes).is_err() {
             break;
+        }
+        // Some synths keep oscillators running across deactivation or omit
+        // reset entirely. Release exactly the notes they received, discard
+        // that block, then process the first new block with the normal reset.
+        if cmd[0] == 2 {
+            let mut releases = [NoteEvent::default(); MAX_EVENTS];
+            let mut count = 0;
+            for (channel, keys) in held.iter_mut().enumerate() {
+                while *keys != 0 {
+                    let key = keys.trailing_zeros() as u8;
+                    *keys &= *keys - 1;
+                    releases[count] = NoteEvent {
+                        offset: 0,
+                        channel: channel as u8,
+                        key,
+                        velocity: 0,
+                    };
+                    count += 1;
+                    if count == MAX_EVENTS {
+                        if plugin.process_notes(&SILENCE, false, &releases).is_err() {
+                            return;
+                        }
+                        count = 0;
+                    }
+                }
+            }
+            if count != 0
+                && plugin
+                    .process_notes(&SILENCE, false, &releases[..count])
+                    .is_err()
+            {
+                return;
+            }
+        }
+        for event in &notes[..n] {
+            let keys = &mut held[event.channel as usize];
+            let mask = 1u128 << event.key;
+            if event.velocity == 0 {
+                *keys &= !mask;
+            } else {
+                *keys |= mask;
+            }
         }
         let Ok(block) = plugin.process_notes(&decode(&bytes), cmd[0] == 2, &notes[..n]) else {
             break;
