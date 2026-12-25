@@ -19,15 +19,15 @@ Use the FL Studio workflow as the feature target and LYNX as the upstream rewrit
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 99 regular automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Thirteen separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
+Windows GNU verification covers 110 regular automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Twenty-one separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
 ## Windows preview checkpoint
 
-The six latest feature commits cover multisample zones, Playlist audio, drawing automation, channel effect chains, nested group routing and Piano Roll tools. The Windows preview reads .music versions 1–8 and .sound versions 1–3. New saves use project version 8 and preset version 3. Preserve original files for rollback.
+The second Windows preview adds external instruments, MIDI routing, sustain, latency-compensated recording and automated channel plug-in wet mix. It reads .music versions 1–9 and .sound versions 1–3. New saves use project version 9 and preset version 3. Preserve original files for rollback.
 
-All 99 ordinary tests passed on Windows in both debug and release. Nextest repeated the 99 regular tests. All 16 opt-in checks ran separately in release, including 13 plug-in checks. The demo matched the reference PCM across seven block sizes with zero deadline misses. Mean processing occupied 13.57–13.70% of the block budget on this run. Windows delivered 480 frames at 48 kHz on both tested endpoints. The silent checks reported no estimated underruns. This does not measure round-trip latency or user-perceived audio quality.
+All 110 ordinary tests passed on Windows in debug, release and Nextest. All 24 opt-in checks ran separately in release, including 21 plug-in checks. The silent Windows device check switched between two endpoints at 48 kHz with 480-frame callbacks. The instrument, channel insert and master reported zero late blocks while switching. One automatic-buffer callback exceeded its budget in the first output check. The repeat had none. Both runs reported zero estimated underruns. Physical latency, stability under sustained load and audible quality still need measurement.
 
 ### External instruments · Windows integration
 
@@ -39,6 +39,12 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 - [x] Deliver sample-timed note starts and releases. Reset sends explicit releases for held notes before processing the next block. Tests cover PAT and SONG loop boundaries, ties, live monitoring, tempo changes and a failed worker alongside a healthy channel.
 - [x] Route the instrument through channel effects and groups. VST3 and CLAP test pulses match reference audio through automated level, pan, group effects and master processing. Reopen, missing modules, undo, stem alignment and preservation of existing files after host failure passed on Windows.
 - [x] Verify both CLAP and VST3 builds of the unmodified DISTRHO SendNote example on Windows. The mono instrument plays through both speakers and reopens its default state. SendNote handles events at block granularity. Exact sample offsets are checked separately with the stereo probes. Keep all test modules outside the package.
+
+### Next integration checks
+
+- [ ] Profile deadline misses at 64 frames, including contention during other Windows tasks.
+- [ ] Test sustained MIDI chords and overdub alignment with a physical controller, a pedal and a measured audio loopback.
+- [ ] Expand F11 to multiple external inserts per channel. Verify ordering, saved-state restoration and latency through nested groups before marking this complete.
 
 ## 0.1 · Playable first build
 
@@ -80,7 +86,7 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 - [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. EQ and compression precede the reorderable channel chain. Reverb times are fixed.
 - [x] Add volume envelopes, per-note slides, offline time stretching, stereo WAV sampling and portable sound presets. The Sound panel previews edits. The Slide lane edits a whole column or selected notes. Live audio takes remain mono.
-- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. Mean processing time took 15.93–16.08% of the block budget, p99 took 23.69–25.29% and no block missed its deadline. Figures reflect one run on the development PC.
+- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. The first preview 2 run missed 12 deadlines at 64 frames and three at 512. The isolated repeat missed five at 64 and none at larger sizes. The repeat averaged 14.80–15.28% of the block budget. Investigate short-buffer scheduling before recommending 64 frames.
 
 The silent Windows test ran the demo with internal effects enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz with peak load up to 18.3%, zero estimated underruns and zero over-budget blocks. Only the offline test exercised seven distinct block sizes. Repeat on other drivers and run longer hardware tests before release.
 
@@ -96,6 +102,6 @@ One stereo CLAP or VST3 master processor runs in an isolated worker with bounded
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 99 debug and 99 release tests, Nextest, thirteen separate release hosting tests and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The local Windows GNU build passed formatting, strict Clippy, 110 debug and 110 release tests, Nextest, 21 separate release hosting tests and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.

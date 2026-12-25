@@ -188,11 +188,13 @@ The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F
 
 ## Windows preview verification
 
-The December 25 development build passed 99 regular tests in debug and release, strict Clippy, formatting and Nextest on Windows. The separate release suite passed 13 host checks, exact render timing checks at seven block sizes and two silent output checks. Live loopback latency, microphone monitoring, physical MIDI devices and installation on a clean Windows PC still need verification. See [the roadmap](ROADMAP.md).
+The second 0.3.0 preview passed 110 regular tests in debug and release, strict Clippy, formatting and Nextest on Windows. All 21 host checks passed. The seven render sizes produced exact PCM. The first run missed 15 deadlines and the repeat missed five at 64 frames. Two silent output checks passed. One callback went over budget on the initial run. The repeat had none. Both reported zero estimated underruns. Live loopback latency, microphone monitoring, physical MIDI devices and installation on a clean Windows PC still need verification. See [the roadmap](ROADMAP.md).
 
 ## Version control and rollback
 
 F1 shows the application version and Git revision. See the [change log](CHANGELOG.md) for milestones. Run `./scripts/package-windows.ps1` from the repository to build a versioned folder in `target`. The script adds a local suffix for uncommitted changes and numbers repeated builds. Build.txt includes the executable checksum. A source tree without Git metadata shows “source” in F1.
+
+Check a trusted local build with `./scripts/test-package.ps1 -Folder "target/<package folder>" -Reference target/After-Hours.wav` in PowerShell 7. The script checks the version, checksum, help, module exclusions and audio from the actual packaged executable. Omit the reference argument to check audio without comparing a second WAV.
 
 To switch back, save your song under a new name, close the current app and run Music-Project.exe from an earlier folder. Keep older copies of songs for older app versions. Copy any builds you want to keep outside target before using cargo clean.
 
@@ -206,7 +208,9 @@ Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` an
 
 Run `cargo test --release --locked --test production render_budget_and_pcm_parity -- --ignored --nocapture` to compare seven block sizes against the WAV renderer and report timing. Run `cargo test --release --locked --bin music-project windows_output_smoke -- --ignored --nocapture` for a silent Windows output check with effects enabled. The latter opens the default output with each buffer request and never opens an input.
 
-To test the F10 output switch with an effect, run `cargo build --release --locked` and `./scripts/test-host.ps1 -Release`, then `cargo test --release --locked --bin music-project windows_host_switches_outputs -- --ignored --nocapture`. This briefly opens the default output, one named output and the default again with a silent test project. It checks host reconnection and failure handling without changing system defaults.
+For a local instrument test, run `./scripts/test-dpf.ps1 -Fetch -Release` once with Git, CMake and the Windows GNU tools. Subsequent runs can omit `-Fetch`. In F11 select **Instrument**, pick a channel, scan `target/sendnote-build/bin` and select either local SendNote module. Load defaults, close F11, draw notes in F7 and play PAT. Save As, reopen and restore the same module before exporting. The test modules stay outside the package.
+
+To test the F10 output switch with an instrument, channel effect and master effect, run `cargo build --release --locked` and `./scripts/test-host.ps1 -Release`, then `cargo test --release --locked --bin music-project windows_host_switches_outputs -- --ignored --nocapture`. This briefly opens the default output, one named output and the default again with a silent test project. It checks host reconnection and failure handling without changing system defaults.
 
 Run `cargo nextest run --locked` for per-test results and `cargo audit` to check Cargo.lock against RustSec. If Rust reports a missing `dlltool.exe` even though PowerShell finds it, check for stray quotes in PATH entries before WinLibs and reopen your terminal after correcting them. The restore script puts WinLibs first in the current shell.
 

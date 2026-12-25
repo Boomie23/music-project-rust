@@ -1,0 +1,66 @@
+# Run against a trusted local Windows package made with package-windows.ps1.
+# An optional reference WAV checks the release and packaged renders byte for byte.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Folder,
+    [string]$Reference
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath $Folder).Path
+$binary = Join-Path $root 'Music-Project.exe'
+$info = Get-Content -LiteralPath (Join-Path $root 'Build.txt')
+if ($info.Count -ne 2 -or $info[0] -notmatch '^Music-Project-(\d+\.\d+\.\d+)-([a-f0-9]{10})(?:-local)?$') {
+    throw 'Missing package version or revision.'
+}
+$version = $Matches[1]
+$revision = $Matches[2]
+$hash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
+if ($info[1] -ne "SHA256 $hash") { throw 'The packaged executable differs from Build.txt.' }
+$reported = & $binary --version | Out-String
+if ($LASTEXITCODE -ne 0 -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
+    throw 'The packaged executable reported a different version or revision.'
+}
+$modules = Get-ChildItem -LiteralPath $root -Recurse | Where-Object { $_.Extension -in '.vst3','.clap','.dll' }
+if ($modules) { throw 'Unexpected plug-in or DLL inside the portable build.' }
+foreach ($file in 'User-Guide.html','Shortcuts.html') {
+    $html = Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding utf8
+    foreach ($key in 'Ctrl+H','Ctrl+F8','F11') {
+        if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
+    }
+    if ($file -eq 'User-Guide.html' -and !$html.Contains('Automate wet')) {
+        throw 'Channel automation help is missing.'
+    }
+}
+
+# Place each smoke render outside the package. Existing projects stay untouched.
+$output = Join-Path $PSScriptRoot '../target'
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$wave = Join-Path $output ("package-check-" + [guid]::NewGuid().ToString('N') + '.wav')
+& $binary --render-demo $wave 2>&1 | Out-String | Write-Verbose
+if ($LASTEXITCODE -ne 0) { throw 'Packaged demo render failed.' }
+[byte[]]$data = Get-Content -LiteralPath $wave -AsByteStream -Raw
+# Check the renderer's canonical PCM header before reading the samples.
+if ($data.Length -lt 48 -or [Text.Encoding]::ASCII.GetString($data,0,4) -ne 'RIFF' -or
+    [Text.Encoding]::ASCII.GetString($data,8,8) -ne 'WAVEfmt ' -or
+    [BitConverter]::ToInt32($data,16) -ne 16 -or [BitConverter]::ToInt16($data,20) -ne 1 -or
+    [BitConverter]::ToInt16($data,22) -ne 2 -or [BitConverter]::ToInt32($data,24) -ne 48000 -or
+    [BitConverter]::ToInt16($data,34) -ne 16 -or [Text.Encoding]::ASCII.GetString($data,36,4) -ne 'data' -or
+    [BitConverter]::ToInt32($data,40) -ne ($data.Length - 44) -or ($data.Length-44)%4 -ne 0) {
+    throw 'Expected a complete 48 kHz stereo 16-bit PCM WAV.'
+}
+$frames = ($data.Length-44)/4
+if ($frames -ne 667826) { throw "Unexpected demo length of $frames frames." }
+$left = 0
+$right = 0
+for ($n = 44; $n -lt $data.Length; $n += 4) {
+    $left = [Math]::Max($left,[Math]::Abs([int][BitConverter]::ToInt16($data,$n)))
+    $right = [Math]::Max($right,[Math]::Abs([int][BitConverter]::ToInt16($data,($n+2))))
+}
+if ($left -eq 0 -or $right -eq 0 -or [Math]::Max($left,$right) -ge 32767) {
+    throw "Silent or clipped demo channel ($left, $right)."
+}
+if ($Reference -and (Get-FileHash -LiteralPath $Reference).Hash -ne (Get-FileHash -LiteralPath $wave).Hash) {
+    throw 'Packaged demo differs from the reference WAV.'
+}
+Write-Output "Verified $version ($revision), help, SHA256 and stereo render. $frames frames at 48 kHz. Peaks $left / $right."
+Write-Output "Test render saved to $wave"
