@@ -12,7 +12,7 @@ Use the FL Studio workflow as the feature target and LYNX as the upstream rewrit
 
 1. Instruments and sampling. The bank now includes ten pitched voices and six drum sounds. Sampler playback now supports non-destructive trim, root notes, reverse, one shot, gate, loop and ping-pong. Both editor sizes passed trim, cancel, apply and undo tests. Equal slicing maps up to 16 regions to consecutive notes on one channel. A stereo slice test verified project reopening and exact playback-to-WAV agreement. Detect hits and draggable boundaries support uneven slices. Detection uses amplitude rises and can miss overlapping attacks. A base WAV and up to 15 extra WAVs can share one channel with key ranges, velocity layers and independent playback settings. Tests cover multi-file drops, undo, both editor sizes, zone priority, portable presets and exact export playback.
 2. Arrangement. Playlist lanes accept WAV drops, moves, copies, splits and clip settings for fades, gain, offset, length and mixer routing. A 44.1 kHz file split across a tempo change matched the unsplit mix at the 48 kHz export rate. The Playlist and Mixer share SONG volume and pan lanes. Headless checks at both editor sizes cover drawing, erasing and one undo per stroke.
-3. Mixing and plug-ins. Add instrument hosting with note input, per-channel effect chains, flexible routing and parameter automation.
+3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. External effects still run on the master. Next, add flexible grouping and instrument hosting with note input.
 4. Production workflow. Expand Piano Roll tools, browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
 ## Progress checkpoint · December 24, 2026
@@ -61,7 +61,7 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 ## 0.4 · Mixing and sound design
 
-- [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. Insert order and reverb times are fixed.
+- [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. EQ and compression precede the reorderable channel chain. Reverb times are fixed.
 - [x] Add volume envelopes, per-note slides, offline time stretching, stereo WAV sampling and portable sound presets. The Sound panel previews edits. The Slide lane edits a whole column or selected notes. Live audio takes remain mono.
 - [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. Mean processing time took 15.93–16.08% of the block budget, p99 took 23.69–25.29% and no block missed its deadline. Figures reflect one run on the development PC.
 

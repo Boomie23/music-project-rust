@@ -11,12 +11,13 @@ enum Entry {
     Bank(usize),
     Sample(usize),
     Effects,
+    Processor(Processor),
 }
 
 impl Entry {
     fn sound(self, project: &Project) -> Option<Track> {
         Some(match self {
-            Self::Effects => return None,
+            Self::Effects | Self::Processor(_) => return None,
             Self::Bank(i) => Track::new(BANK[i]),
             Self::Sample(i) => {
                 let src = &project.tracks[i];
@@ -32,7 +33,7 @@ impl Entry {
 
     fn preview(self, project: &Project) -> Option<Audition> {
         Some(match self {
-            Self::Effects => return None,
+            Self::Effects | Self::Processor(_) => return None,
             Self::Bank(i) => Audition::Bank(i),
             Self::Sample(i) => Audition::Channel(i, project.tracks[i].root()),
         })
@@ -86,6 +87,12 @@ impl Studio {
                     Entry::Effects,
                     "FX   /   EQ, compressor, sidechain, echo and reverb".into(),
                 );
+                for kind in Processor::ALL {
+                    offer(
+                        Entry::Processor(kind),
+                        format!("FX chain   /   {}", kind.name()),
+                    );
+                }
                 let down = ctx.input(|i| i.key_pressed(ArrowDown));
                 let up = ctx.input(|i| i.key_pressed(ArrowUp));
                 if input.changed() {
@@ -110,7 +117,9 @@ impl Studio {
                                 picker.selected = i;
                                 self.preview = entry.preview(&self.project);
                             }
-                            if row.double_clicked() && (can_add || matches!(entry, Entry::Effects))
+                            if row.double_clicked()
+                                && (can_add
+                                    || matches!(entry, Entry::Effects | Entry::Processor(_)))
                             {
                                 apply = Some((*entry, false));
                             }
@@ -121,7 +130,10 @@ impl Studio {
                     });
                 ui.separator();
                 ui.label("Up / Down to preview     •     Esc to cancel");
-                let fx = matches!(results.get(picker.selected), Some((Entry::Effects, _)));
+                let fx = matches!(
+                    results.get(picker.selected),
+                    Some((Entry::Effects | Entry::Processor(_), _))
+                );
                 if !can_add && !fx {
                     ui.label("All channels in use. Replace a sound to continue.");
                 }
@@ -154,6 +166,10 @@ impl Studio {
                 });
             });
         if let Some((entry, replace)) = apply {
+            if let Entry::Processor(kind) = entry {
+                self.add_effect(kind);
+                return;
+            }
             let Some(sound) = entry.sound(&self.project) else {
                 self.open_fx(self.track, Page::Effects);
                 return;

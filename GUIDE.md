@@ -134,6 +134,10 @@
 
 **Sends** Echo repeats the sound. Room and Hall add shared spaces of different lengths. Sends follow channel volume.
 
+**Chain** Choose FX then Chain to add up to ten effects after the compressor. Select a row to edit, reorder or remove it. Bypass skips that slot. Wet mix blends the result with the input. Automate mix draws SONG wet levels that move with the slot.
+
+**Channel effects** Drive adds saturation. High-pass reduces bass, Low-pass reduces treble and Stereo width controls the difference between left and right. Bitcrusher reduces sample precision. Tremolo varies loudness at a speed in Hz. F8 finds these effects by name.
+
 **Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
 
 **Master plug-in · F11** Scan a folder and select a trusted Windows x64 stereo CLAP or VST3 effect. Load defaults starts a separate process with your Windows permissions. One effect processes the master mix. External instruments are unsupported.

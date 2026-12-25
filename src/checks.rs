@@ -1358,3 +1358,64 @@ fn playlist_automation_is_shared_with_mixer_and_one_undo_per_stroke() {
         assert_eq!(a.project, data);
     }
 }
+
+#[test]
+fn quick_add_chain_edit_automate_and_reorder_one_undo() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let p = Project::empty();
+        let mut a = Studio::new(p.clone(), false);
+        frame(&mut a, &c, vec![], size);
+        press(&mut a, &c, egui::Key::F8, Modifiers::NONE);
+        frame(&mut a, &c, vec![Event::Text("high-pass".into())], size);
+        press(&mut a, &c, egui::Key::Enter, Modifiers::NONE);
+        let tap = |a: &mut Studio, label| tap_label(a, &c, size, label);
+        assert_eq!(
+            a.fx.as_ref().unwrap().draft.tracks[0].chain[0].kind,
+            Processor::HighPass
+        );
+        tap(&mut a, "Drive");
+        tap(&mut a, "Bypass");
+        tap(&mut a, "Automate mix");
+        for _ in 0..4 {
+            frame(&mut a, &c, vec![], size);
+        }
+        let pos = pos2(size[0] / 2., size[1] / 2.);
+        for pressed in [true, false] {
+            frame(
+                &mut a,
+                &c,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                size,
+            );
+        }
+        tap(&mut a, "Back to chain");
+        tap(&mut a, "Move up");
+        assert_eq!(a.project, p);
+        tap(&mut a, "Apply changes");
+        assert_eq!(a.undo.len(), 1);
+        let chain = &a.project.tracks[0].chain;
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0].kind, Processor::Drive);
+        assert!(chain[0].bypass);
+        assert_eq!(chain[0].mix_lane.0.len(), 1);
+        let full = a.project.clone();
+        a.add_effect(Processor::Width);
+        tap(&mut a, "Remove slot");
+        tap(&mut a, "Remove slot");
+        tap(&mut a, "Cancel   Esc");
+        assert_eq!(a.project, full);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, full);
+    }
+}

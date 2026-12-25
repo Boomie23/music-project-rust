@@ -1762,3 +1762,84 @@ fn playlist_audio_bounds_copy_route_fades_and_old_project() {
     assert_eq!(Project::load(&file).unwrap(), p);
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn chain_dsp_order_bypass_mute_and_per_slot_automation() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    p.place_audio(zone_sample("Chain", 18000, -9000, 48000), 0, 0, 0, 8)
+        .unwrap();
+    let render = |p: &Project| {
+        let mut engine = Engine::new(RATE, p);
+        (0..16000)
+            .map(|_| engine.frame(p, Mode::Song, true))
+            .collect::<Vec<_>>()
+    };
+    let dry = render(&p);
+    for kind in Processor::ALL {
+        let mut slot = EffectSlot::new(kind);
+        if kind == Processor::Crusher {
+            slot.amount = 3;
+        }
+        p.tracks[0].chain = vec![slot];
+        let wet = render(&p);
+        assert!(wet.iter().flatten().all(|v| v.is_finite()));
+        assert_ne!(dry, wet, "{kind:?}");
+        p.tracks[0].chain[0].bypass = true;
+        assert_eq!(dry, render(&p));
+        p.tracks[0].chain[0].bypass = false;
+        p.tracks[0].chain[0].mix = 0;
+        assert_eq!(dry, render(&p));
+    }
+    let mut width = EffectSlot::new(Processor::Width);
+    width.amount = 0;
+    width.mix_lane.edit(0, Some(0));
+    width.mix_lane.edit(2, Some(100));
+    p.tracks[0].chain = vec![width, EffectSlot::new(Processor::Drive)];
+    let automated = render(&p);
+    assert!(automated[100][1] < 0.);
+    assert_eq!(automated[14500][0], automated[14500][1]);
+    p.tracks[0].chain.swap(0, 1);
+    let reversed = render(&p);
+    assert!((automated[14500][0] - reversed[14500][0]).abs() > 0.001);
+    let file = temp("chain.music");
+    let audio = temp("chain.wav");
+    p.save(&file).unwrap();
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(p, saved);
+    export(&saved, Mode::Song, &audio).unwrap();
+    let mut reader = hound::WavReader::open(&audio).unwrap();
+    for (got, want) in reader.samples::<i16>().zip(reversed.iter().flatten()) {
+        assert_eq!(got.unwrap(), (want * 32760.).round() as i16);
+    }
+    drop(reader);
+    p.tracks[0].mute = true;
+    assert!(render(&p).iter().all(|v| *v == [0.; 2]));
+    std::fs::remove_file(audio).unwrap();
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn channel_effect_limits_and_version_six_migration() {
+    let mut p = Project::empty();
+    p.place_audio(zone_sample("Legacy", 1000, 0, 1500), 0, 0, 0, 1)
+        .unwrap();
+    let file = temp("version-six.music");
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy["version"] = 6.into();
+    std::fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert_eq!(p, Project::load(&file).unwrap());
+    let saved = p.clone();
+    p.tracks[0].chain = vec![EffectSlot::new(Processor::Crusher); MAX_EFFECTS];
+    p.validate().unwrap();
+    p.tracks[0].chain.push(EffectSlot::new(Processor::Drive));
+    assert!(p.save(&file).is_err());
+    p.tracks[0].chain.truncate(1);
+    p.tracks[0].chain[0].amount = 1;
+    assert!(p.save(&file).is_err());
+    p.tracks[0].chain[0].amount = 16;
+    p.tracks[0].chain[0].mix_lane.edit(SONG_STEPS, Some(-1));
+    assert!(p.save(&file).is_err());
+    assert_eq!(saved, Project::load(&file).unwrap());
+    std::fs::remove_file(file).unwrap();
+}

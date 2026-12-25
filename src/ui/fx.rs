@@ -1,4 +1,5 @@
 use super::*;
+mod chain;
 mod zones;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -7,11 +8,13 @@ pub(crate) enum Page {
     Sampler,
     Zones,
     Effects,
+    Chain,
     Level,
     Pan,
 }
 
 pub(crate) struct FxEditor {
+    chain: chain::Panel,
     apply_error: Option<String>,
     length: u16,
     task: Option<mpsc::Receiver<Result<Sample, String>>>,
@@ -34,6 +37,7 @@ impl Studio {
     pub(crate) fn open_fx(&mut self, index: usize, page: Page) {
         self.select(index);
         self.fx = Some(FxEditor {
+            chain: chain::Panel::default(),
             apply_error: None,
             length: 100,
             wave: Wave::default(),
@@ -129,14 +133,15 @@ impl Studio {
             );
         });
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut editor.page, Page::Effects, "Inserts & sends");
+            ui.selectable_value(&mut editor.page, Page::Effects, "EQ & sends");
+            ui.selectable_value(&mut editor.page, Page::Chain, "Chain");
             ui.selectable_value(&mut editor.page, Page::Sound, "Sound");
             if editor.draft.tracks[index].sample.is_some() {
                 ui.selectable_value(&mut editor.page, Page::Sampler, "Sampler");
                 ui.selectable_value(&mut editor.page, Page::Zones, "Zones");
             }
-            ui.selectable_value(&mut editor.page, Page::Level, "Volume lane");
-            ui.selectable_value(&mut editor.page, Page::Pan, "Pan lane");
+            ui.selectable_value(&mut editor.page, Page::Level, "Volume");
+            ui.selectable_value(&mut editor.page, Page::Pan, "Pan");
         });
         ui.separator();
         let track = &mut editor.draft.tracks[index];
@@ -176,7 +181,18 @@ impl Studio {
             self.revision |= effects(ui, index, track, &self.project.tracks);
         } else {
             let playhead = (self.transport.mode == Mode::Song).then_some(self.step);
-            self.revision |= automation(ui, track, editor.page, &mut editor.bar, playhead);
+            if editor.page == Page::Chain {
+                self.revision |= editor
+                    .chain
+                    .show(ui, &mut track.chain, &mut editor.bar, playhead);
+            } else {
+                let (lane, min, base) = if editor.page == Page::Level {
+                    (&mut track.level_lane, 0, track.level as i16)
+                } else {
+                    (&mut track.pan_lane, -100, track.pan as i16)
+                };
+                self.revision |= automation(ui, lane, min, base, &mut editor.bar, playhead);
+            }
         }
         ui.separator();
         if let Some(e) = &editor.apply_error {
@@ -281,7 +297,7 @@ fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, tracks: &[Track])
             .text("Wet mix"),
     );
     ui.separator();
-    ui.colored_label(ORANGE, "03    POST-FADER SENDS");
+    ui.colored_label(ORANGE, "04    POST-FADER SENDS");
     ui.add(
         egui::Slider::new(&mut track.echo, 0..=100)
             .suffix("%")
@@ -299,15 +315,12 @@ fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, tracks: &[Track])
 
 fn automation(
     ui: &mut egui::Ui,
-    track: &mut Track,
-    page: Page,
+    lane: &mut Lane,
+    min: i16,
+    base: i16,
     bar: &mut usize,
     playhead: Option<usize>,
 ) -> bool {
-    let (lane, min, base) = match page {
-        Page::Level => (&mut track.level_lane, 0, track.level as i16),
-        _ => (&mut track.pan_lane, -100, track.pan as i16),
-    };
     let mut changed = false;
     ui.horizontal(|ui| {
         let mut number = *bar + 1;

@@ -9,7 +9,8 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
+pub const MAX_EFFECTS: usize = 10;
 pub const MAX_AUDIO_CLIPS: usize = 512;
 pub const AUDIO_CLOCK: u32 = 48_000;
 pub const MAX_ZONES: usize = 15;
@@ -267,8 +268,86 @@ impl Envelope {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Processor {
+    Drive,
+    HighPass,
+    LowPass,
+    Width,
+    Crusher,
+    Tremolo,
+}
+impl Processor {
+    pub const ALL: [Self; 6] = [
+        Self::Drive,
+        Self::HighPass,
+        Self::LowPass,
+        Self::Width,
+        Self::Crusher,
+        Self::Tremolo,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Drive => "Drive",
+            Self::HighPass => "High-pass",
+            Self::LowPass => "Low-pass",
+            Self::Width => "Stereo width",
+            Self::Crusher => "Bitcrusher",
+            Self::Tremolo => "Tremolo",
+        }
+    }
+    pub fn range(self) -> std::ops::RangeInclusive<u16> {
+        match self {
+            Self::Drive => 0..=30,
+            Self::HighPass | Self::LowPass => 20..=20000,
+            Self::Width => 0..=200,
+            Self::Crusher => 2..=16,
+            Self::Tremolo => 1..=200,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectSlot {
+    pub kind: Processor,
+    pub amount: u16,
+    pub mix: u8,
+    pub bypass: bool,
+    #[serde(default, skip_serializing_if = "Lane::empty")]
+    pub mix_lane: Lane,
+}
+impl Lane {
+    fn empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+impl EffectSlot {
+    pub fn new(kind: Processor) -> Self {
+        let amount = match kind {
+            Processor::Drive => 6,
+            Processor::HighPass => 120,
+            Processor::LowPass => 3000,
+            Processor::Width => 140,
+            Processor::Crusher => 6,
+            Processor::Tremolo => 40,
+        };
+        Self {
+            kind,
+            amount,
+            mix: 100,
+            bypass: false,
+            mix_lane: Lane::default(),
+        }
+    }
+    fn valid(&self) -> bool {
+        self.kind.range().contains(&self.amount) && self.mix <= 100 && self.mix_lane.valid(0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<EffectSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<Zone>,
     #[serde(default, skip_serializing_if = "Sampler::unchanged")]
@@ -529,6 +608,7 @@ impl Track {
             sampler: Sampler::default(),
             envelope: Envelope::default(),
             insert: Insert::default(),
+            chain: vec![],
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
             midi_program: None,
@@ -1166,6 +1246,8 @@ impl Project {
         for (index, t) in self.tracks.iter().enumerate() {
             if !t.envelope.valid()
                 || !t.insert.valid(index, self.tracks.len())
+                || t.chain.len() > MAX_EFFECTS
+                || !t.chain.iter().all(EffectSlot::valid)
                 || !t.level_lane.valid(0)
                 || !t.pan_lane.valid(-100)
             {
@@ -1268,8 +1350,11 @@ impl Project {
             }
             p.version = 2;
         }
-        if matches!(p.version, 2..=5) {
-            if !p.audio_sources.is_empty() || !p.audio_clips.is_empty() {
+        if matches!(p.version, 2..=6) {
+            if p.tracks.iter().any(|t| !t.chain.is_empty()) {
+                return Err("Channel effect chains require project version 7.".into());
+            }
+            if p.version < 6 && (!p.audio_sources.is_empty() || !p.audio_clips.is_empty()) {
                 return Err("Playlist audio requires project version 6.".into());
             }
             if p.version < 5 && p.tracks.iter().any(|t| !t.zones.is_empty()) {

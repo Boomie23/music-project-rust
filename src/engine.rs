@@ -524,6 +524,9 @@ impl Engine {
         for (i, t) in p.tracks.iter().enumerate() {
             self.strips[i].configure(t.insert, self.rate);
             let audible = p.audible(i);
+            self.strips[i]
+                .chain
+                .configure(if audible { &t.chain } else { &[] }, self.rate);
             let v = if audible { t.level as f32 * 0.01 } else { 0. };
             let pan = (t.pan as f32 * 0.01 + 1.) * TAU / 8.;
             let cutoff = 70. * 260f32.powf(t.cutoff as f32 * 0.01);
@@ -549,7 +552,12 @@ impl Engine {
     fn automate(&mut self, p: &Project) {
         let duration = self.next.saturating_sub(self.step_start).max(1) as f32;
         let elapsed = self.frame.saturating_sub(self.step_start) as f32;
-        for (m, t) in self.mix.iter_mut().zip(&p.tracks) {
+        for (i, (m, t)) in self.mix.iter_mut().zip(&p.tracks).enumerate() {
+            if m.audible && !t.chain.is_empty() {
+                self.strips[i]
+                    .chain
+                    .automate(&t.chain, self.step, duration, elapsed);
+            }
             if !m.audible || t.level_lane.0.is_empty() && t.pan_lane.0.is_empty() {
                 continue;
             }
@@ -819,6 +827,9 @@ impl Engine {
         }
         for (i, m) in self.mix.iter_mut().enumerate().take(p.tracks.len()) {
             let signal = self.strips[i].compress(i, &samples);
+            let signal = self.strips[i]
+                .chain
+                .process(signal, running && mode == Mode::Song);
             let (left, right) = self.controls[i].levels();
             let l = signal[0] * m.left * left;
             let r = signal[1] * m.right * right;
