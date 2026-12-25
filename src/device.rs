@@ -141,6 +141,10 @@ where
     let mut effect: Option<Live> = None;
     let mut transport = Transport::default();
     let mut bank = Project::empty();
+    // Bank auditions share the fixed-size mix and meter arrays.
+    const {
+        assert!(BANK.len() <= MAX_TRACKS);
+    }
     bank.tracks = BANK.iter().map(|s| Track::new(*s)).collect();
     let mut audition = Engine::new(rate, &bank);
     let mut remaining = 0;

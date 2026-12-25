@@ -1260,3 +1260,41 @@ fn older_effects_have_no_overrides_and_invalid_parameter_lists_are_rejected() {
         fx
     );
 }
+
+#[test]
+fn expanded_instruments_keep_their_voice_on_reopen_and_render() {
+    let path = temp("voices.music");
+    let wav = temp("voices.wav");
+    let mut peaks = Vec::new();
+    for sound in &BANK[12..] {
+        let mut p = Project::empty();
+        p.tempo = 240;
+        let mut track = Track::new(*sound);
+        track.echo = 0;
+        peaks.push(music_project::engine::peaks(&track));
+        p.tracks = vec![track];
+        p.patterns[0].notes.push(Note::new(0, 0, sound.root(), 4));
+        p.save(&path).unwrap();
+        let loaded = Project::load(&path).unwrap();
+        assert_eq!(loaded, p);
+        let mode = Mode::Pattern(0);
+        export(&loaded, mode, &wav).unwrap();
+        let mut file = hound::WavReader::open(&wav).unwrap();
+        let mut e = Engine::new(RATE, &loaded);
+        let mut samples = file.samples::<i16>();
+        for _ in 0..RATE {
+            for sample in e.frame(&loaded, mode, true) {
+                assert_eq!(
+                    samples.next().unwrap().unwrap(),
+                    (sample * 32760.).round() as i16
+                );
+            }
+        }
+        assert!(samples.next().is_none());
+    }
+    for (i, p) in peaks.iter().enumerate() {
+        assert!(!peaks[..i].contains(p));
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(wav).unwrap();
+}

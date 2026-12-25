@@ -25,7 +25,16 @@ fn program_changes_apply_at_note_on_and_round_trip() {
     assert_eq!(p.tracks[0].sound, Sound::Bass);
     assert_eq!(p.tracks[1].sound, Sound::Saw);
     assert_eq!(p.patterns[0].notes[0], Note::new(0, 0, 60, 2));
-    for sound in [Sound::Keys, Sound::Pad, Sound::Bell, Sound::Pluck] {
+    for sound in [
+        Sound::Keys,
+        Sound::Pad,
+        Sound::Bell,
+        Sound::Pluck,
+        Sound::Marimba,
+        Sound::Organ,
+        Sound::Flute,
+        Sound::Strings,
+    ] {
         let track = p.tracks.len();
         p.tracks.push(Track::new(sound));
         p.patterns[0].notes.push(Note::new(track, 2, 67, 1));
@@ -187,7 +196,7 @@ fn meter_tempo_controls_and_unmapped_program_survive_project_and_song_export() {
     fs::write(
         &midi_file,
         format0(&[
-            0, 0xff, 0x58, 4, 3, 2, 24, 8, 0, 0xc0, 73, 0, 0xb0, 7, 111, 0, 10, 64, 0, 0x90, 60,
+            0, 0xff, 0x58, 4, 3, 2, 24, 8, 0, 0xc0, 74, 0, 0xb0, 7, 111, 0, 10, 64, 0, 0x90, 60,
             99, 0x83, 0x60, 0xff, 0x51, 3, 15, 66, 64, 0, 0xff, 0x58, 4, 6, 3, 24, 8, 0, 0xe0, 0,
             96, 0, 0xb0, 64, 127, 120, 0x80, 60, 80, 120, 0xb0, 64, 0, 0, 0xff, 0x2f, 0,
         ]),
@@ -212,7 +221,7 @@ fn meter_tempo_controls_and_unmapped_program_survive_project_and_song_export() {
             unit: 8
         }
     );
-    assert_eq!(p.tracks[0].midi_program, Some(73));
+    assert_eq!(p.tracks[0].midi_program, Some(74));
     assert_eq!(p.tracks[0].sound, Sound::Keys);
     assert_eq!(p.tracks[0].controls.len(), 5);
     assert_eq!(
@@ -230,7 +239,7 @@ fn meter_tempo_controls_and_unmapped_program_survive_project_and_song_export() {
     assert_eq!(p.tempos, q.tempos);
     assert_eq!(p.meters, q.meters);
     assert_eq!(p.tracks[0].controls, q.tracks[0].controls);
-    assert_eq!(q.tracks[0].midi_program, Some(73));
+    assert_eq!(q.tracks[0].midi_program, Some(74));
     midi::export(&saved, Mode::Pattern(0), &midi_file).unwrap();
     let single = midi::import(&midi_file).unwrap();
     assert!(single.tempos.is_empty() && single.tracks[0].controls.is_empty());

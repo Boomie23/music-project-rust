@@ -61,9 +61,13 @@ pub enum Sound {
     Pad,
     Saw,
     Bell,
+    Marimba,
+    Organ,
+    Flute,
+    Strings,
     Sample,
 }
-pub const BANK: [Sound; 12] = [
+pub const BANK: [Sound; 16] = [
     Sound::Kick,
     Sound::Snare,
     Sound::Clap,
@@ -76,6 +80,10 @@ pub const BANK: [Sound; 12] = [
     Sound::Pad,
     Sound::Saw,
     Sound::Bell,
+    Sound::Marimba,
+    Sound::Organ,
+    Sound::Flute,
+    Sound::Strings,
 ];
 impl Sound {
     pub fn name(self) -> &'static str {
@@ -92,6 +100,10 @@ impl Sound {
             Self::Pad => "Air Pad",
             Self::Saw => "Saw Lead",
             Self::Bell => "Bell",
+            Self::Marimba => "Marimba",
+            Self::Organ => "Tonewheel Organ",
+            Self::Flute => "Reed Flute",
+            Self::Strings => "Warm Strings",
             Self::Sample => "Sample",
         }
     }
@@ -103,14 +115,23 @@ impl Sound {
             Self::Clap => 39,
             Self::Snare => 38,
             Self::Rim => 37,
-            Self::Bell | Self::Pluck => 72,
+            Self::Bell | Self::Pluck | Self::Flute => 72,
             _ => 60,
         }
     }
     pub fn melodic(self) -> bool {
         matches!(
             self,
-            Self::Bass | Self::Keys | Self::Pluck | Self::Pad | Self::Saw | Self::Bell
+            Self::Bass
+                | Self::Keys
+                | Self::Pluck
+                | Self::Pad
+                | Self::Saw
+                | Self::Bell
+                | Self::Marimba
+                | Self::Organ
+                | Self::Flute
+                | Self::Strings
         )
     }
 }
@@ -287,8 +308,8 @@ impl Track {
             sound,
             sample: None,
             level: match sound {
-                Sound::Keys | Sound::Pad => 41,
-                Sound::Pluck | Sound::Bell => 48,
+                Sound::Keys | Sound::Pad | Sound::Strings | Sound::Organ => 41,
+                Sound::Pluck | Sound::Bell | Sound::Marimba | Sound::Flute => 48,
                 Sound::Hat | Sound::OpenHat | Sound::Clap => 56,
                 _ => 78,
             },

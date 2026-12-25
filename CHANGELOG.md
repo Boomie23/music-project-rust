@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Four additional synthesized instruments bring the bank to 16 sounds. The Browser scrolls independently of the Rack. The new voices work with MIDI program changes.
+
 - F1 shows the application version and source revision. Windows packages carry the same identifiers and include a checksum for the executable.
 - The package script keeps previous builds. See [Version control and rollback](README.md#version-control-and-rollback).
 

@@ -62,7 +62,7 @@
 
 ## Rack and sounds
 
-**Browser** Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
+**Browser** The instrument arrows and mouse wheel reveal more voices, including Marimba, Tonewheel Organ, Reed Flute and Warm Strings. Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
 
 **Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.
 

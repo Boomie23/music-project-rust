@@ -927,3 +927,47 @@ fn guide_fits_at_both_sizes_and_does_not_play_or_edit_while_searching() {
         assert_eq!(before, a.project);
     }
 }
+
+#[test]
+fn instrument_pages_and_picker_reach_the_entire_bank() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ctx = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        let original = a.project.clone();
+        frame(&mut a, &ctx, vec![], size);
+        let tap = |a: &mut Studio, pos: Pos2| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &ctx,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+        };
+        let row = ((size[1] - 330.) / 12.).clamp(28., 45.);
+        tap(&mut a, pos2(178., 180. + row * 6.));
+        assert_eq!(a.instrument_scroll, 4);
+        tap(&mut a, pos2(175., 196. + row * 11.5));
+        assert_eq!(a.project.tracks.last().unwrap().sound, Sound::Strings);
+        a.travel(false);
+        assert_eq!(a.project, original);
+        tap(&mut a, pos2(145., 180. + row * 6.));
+        assert_eq!(a.instrument_scroll, 0);
+        for sound in &BANK[12..] {
+            press(&mut a, &ctx, egui::Key::F8, Modifiers::NONE);
+            frame(&mut a, &ctx, vec![Event::Text(sound.name().into())], size);
+            press(&mut a, &ctx, egui::Key::Enter, Modifiers::NONE);
+            assert_eq!(a.project.tracks[a.track].sound, *sound);
+            a.travel(false);
+        }
+    }
+}

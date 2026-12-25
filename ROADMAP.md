@@ -10,7 +10,7 @@ The local baseline tag `v0.2.1` points to `541839e`. Before the 0.3 work, local 
 
 Use the FL Studio workflow as the feature target and LYNX as the upstream rewrite reference. The percentages below cover only the initial milestones. Track broader coverage by working user tasks and their tests.
 
-1. Instruments and sampling. Expand the sound bank, edit sample playback regions and root notes, then support slicing and multisample zones.
+1. Instruments and sampling. The bank now includes ten pitched voices and six drum sounds. Next, edit sample playback regions and root notes, then support slicing and multisample zones.
 2. Arrangement. Place audio directly on Playlist lanes, split clips and edit fades and automation in context.
 3. Mixing and plug-ins. Add instrument hosting with note input, per-channel effect chains, flexible routing and parameter automation.
 4. Production workflow. Expand Piano Roll tools, browsing, project history and recovery. Verify each feature through playback, save, reopen and export.

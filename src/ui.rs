@@ -747,17 +747,33 @@ impl Studio {
             self.help = true
         }
         let dy = ((bottom - 300.) / 12.).clamp(28., 45.);
-        for (i, sound) in BANK.iter().copied().enumerate() {
-            let y = NAV + 29. + dy * i as f32 + if i >= 6 { 37. } else { 0. };
-            if i == 0 || i == 6 {
-                s.text(
-                    20.,
-                    y - 16.,
-                    if i == 0 { "DRUMS" } else { "INSTRUMENTS" },
-                    12.,
-                    DIM,
-                )
-            }
+        let heading = NAV + 50. + dy * 6.;
+        let last = BANK.len().saturating_sub(12);
+        s.text(20., NAV + 13., "DRUMS", 12., DIM);
+        s.text(20., heading, "INSTRUMENTS", 12., DIM);
+        if s.over(rect(0., heading - 12., SIDEBAR, dy * 6. + 28.))
+            && s.wheel != 0.
+            && self.drag.is_none()
+        {
+            self.instrument_scroll = self
+                .instrument_scroll
+                .saturating_add_signed(if s.wheel > 0. { -1 } else { 1 })
+                .min(last);
+        }
+        if s.button(rect(132., heading - 12., 27., 24.), "<", RAISED, DIM) {
+            self.instrument_scroll = self.instrument_scroll.saturating_sub(6);
+        }
+        if s.button(rect(165., heading - 12., 27., 24.), ">", RAISED, DIM) {
+            self.instrument_scroll = (self.instrument_scroll + 6).min(last);
+        }
+        for row_index in 0..12 {
+            let i = if row_index < 6 {
+                row_index
+            } else {
+                row_index + self.instrument_scroll
+            };
+            let sound = BANK[i];
+            let y = NAV + 29. + dy * row_index as f32 + if i >= 6 { 37. } else { 0. };
             let row = rect(10., y, 182., dy - 1.);
             let c = color(if i > 4 { i - 1 } else { i });
             if s.hover(row) {

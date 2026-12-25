@@ -18,7 +18,7 @@ The Windows package includes **User-Guide.html** and **Shortcuts.html**. Open ei
 
 ## Sounds and projects
 
-The Browser has twelve built-in sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
+The Browser has 16 built-in sounds. Use the arrows beside Instruments or scroll over that list to reach Marimba, Tonewheel Organ, Reed Flute and Warm Strings. F8 searches all sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
 
 Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV elsewhere or use **Import WAV** to add it. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
 
@@ -137,7 +137,7 @@ Long notes remain editable in pieces of up to eight bars. Contiguous pieces on t
 
 SONG retains controller changes and pitch bends per imported part at their absolute song positions. Playback applies MIDI volume, expression, pan, sustain and melodic pitch bend (±2 semitones). Other CC numbers pass through to MIDI export. The file limit is 32,768 controller messages after splitting parts. Moving a clip leaves its song-level controls and tempo markers in place. PAT excludes song-level events.
 
-Keys, Bass, Pluck, Pad, Saw and Bell use zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Other imported programs use Keys for playback and keep their original program number for export until you replace the sound. Program changes create separate parts for new notes within each track and MIDI channel. Channel 10 separates percussion by key.
+Keys, Bass, Pluck, Pad, Saw and Bell use zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Marimba, Tonewheel Organ, Reed Flute and Warm Strings use 12, 16, 73 and 48 respectively. Other imported programs use Keys for playback and keep their original program number for export until you replace the sound. Program changes create separate parts for new notes within each track and MIDI channel. Channel 10 separates percussion by key.
 
 The project limits apply after separating parts, including 16 channels, pitches C0–B7, 4,096 notes per pattern and 128 bars. Export reserves channel 10 for percussion, leaving 15 pitched channels. Overlapping copies of the same pitch on one channel can have ambiguous durations in MIDI. The importer pairs them in onset order.
 

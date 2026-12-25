@@ -163,6 +163,7 @@ impl Voice {
             self.gate += 1;
             self.length += 1;
         }
+        let mut frequency = self.pitch;
         let x = if s.melodic() || self.slide != 0 {
             let phase = (self.age as f64 + self.bend_offset) as f32 / rate * self.pitch;
             let mut bend = if s.melodic() { controls.bend } else { 1. };
@@ -171,6 +172,7 @@ impl Voice {
                 bend *= 2f32.powf(progress * self.slide as f32 / 12.);
             }
             self.bend_offset += (bend - 1.) as f64;
+            frequency *= bend;
             phase
         } else {
             time * self.pitch
@@ -180,6 +182,15 @@ impl Voice {
         let mut right = None;
         let result = if s.melodic() {
             let a = TAU * x;
+            // Taper partials before Nyquist as pitch bends cross the limit.
+            let partial = |ratio: f32| {
+                let margin = (0.49 * rate - frequency * ratio) / (0.05 * rate);
+                if margin <= 0. {
+                    0.
+                } else {
+                    (a * ratio).sin() * margin.min(1.)
+                }
+            };
             let y = match s {
                 Sound::Bass => {
                     let b = a + 0.75 * (1. - (-100. * time).exp());
@@ -218,6 +229,43 @@ impl Voice {
                 Sound::Bell => {
                     0.74 * (a + 2.55 * (a * 3.51).sin() * (-6. * time).exp()).sin()
                         * (-2.3 * time).exp()
+                }
+                Sound::Marimba => {
+                    // A short, velocity-sensitive strike over a resonant bar.
+                    let body = partial(1.) * 0.8 * (-3.6 * time).exp();
+                    let strike = 0.36 * partial(3.99) * (-16. * time).exp()
+                        + 0.17 * partial(9.23) * (-43. * time).exp();
+                    body + self.gain * strike
+                }
+                Sound::Organ => {
+                    let drawbars = 0.18 * partial(0.5)
+                        + 0.48 * partial(1.)
+                        + 0.19 * partial(2.)
+                        + 0.12 * partial(3.)
+                        + 0.08 * partial(4.)
+                        + 0.04 * partial(6.);
+                    (drawbars + 0.24 * partial(3.) * (-11. * time).exp())
+                        * (0.96 + 0.04 * (TAU * 5.7 * time).sin())
+                }
+                Sound::Flute => {
+                    let breath = 1. - (-62. * time).exp();
+                    let vibrato = 0.1 * (1. - (-5. * time).exp()) * (TAU * 5.2 * time).sin();
+                    let tone = (a + vibrato).sin()
+                        * ((0.49 * rate - frequency) / (0.05 * rate)).clamp(0., 1.);
+                    (0.72 * tone
+                        + 0.18 * partial(2.) * (0.5 + self.gain)
+                        + 0.1 * partial(3.) * (-5. * time).exp())
+                        * breath
+                }
+                Sound::Strings => {
+                    let section = 0.21 * (partial(0.996) + partial(1.004))
+                        + 0.17 * partial(1.)
+                        + 0.095 * (partial(1.993) + partial(2.007))
+                        + 0.085 * partial(3.002)
+                        + 0.06 * partial(4.01)
+                        + 0.04 * partial(4.98)
+                        + 0.03 * partial(7.);
+                    section * (1. - (-17. * time).exp())
                 }
                 _ => 0.,
             };
