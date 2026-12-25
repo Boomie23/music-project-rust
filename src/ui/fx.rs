@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Page {
     Sound,
+    Sampler,
     Effects,
     Level,
     Pan,
@@ -15,6 +16,8 @@ pub(crate) struct FxEditor {
     pub draft: Project,
     page: Page,
     bar: usize,
+    peaks: Vec<f32>,
+    left_edge: bool,
 }
 
 impl Studio {
@@ -22,6 +25,8 @@ impl Studio {
         self.select(index);
         self.fx = Some(FxEditor {
             length: 100,
+            peaks: Vec::new(),
+            left_edge: true,
             task: None,
             message: String::new(),
             draft: self.project.clone(),
@@ -41,7 +46,8 @@ impl Studio {
         self.revision = true;
         let old = &self.project.tracks[self.track];
         let new = &editor.draft.tracks[self.track];
-        let changed_sound = old.sound != new.sound || old.sample != new.sample;
+        let changed_sound =
+            old.sound != new.sound || old.sample != new.sample || old.sampler != new.sampler;
         if apply && old != new {
             self.before();
             self.project = editor.draft;
@@ -61,7 +67,12 @@ impl Studio {
         if let Some(rx) = &editor.task {
             match rx.try_recv() {
                 Ok(Ok(sample)) => {
-                    editor.draft.tracks[index].sample = Some(Arc::new(sample));
+                    let t = &mut editor.draft.tracks[index];
+                    if let Some(old) = &t.sample {
+                        t.sampler.rescale(old.pcm.len(), sample.pcm.len());
+                    }
+                    t.sample = Some(Arc::new(sample));
+                    editor.peaks.clear();
                     editor.message = "Stretch complete. Preview or apply to keep it.".into();
                     editor.length = 100;
                     editor.task = None;
@@ -96,12 +107,21 @@ impl Studio {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut editor.page, Page::Effects, "Inserts & sends");
             ui.selectable_value(&mut editor.page, Page::Sound, "Sound");
+            if editor.draft.tracks[index].sample.is_some() {
+                ui.selectable_value(&mut editor.page, Page::Sampler, "Sampler");
+            }
             ui.selectable_value(&mut editor.page, Page::Level, "Volume lane");
             ui.selectable_value(&mut editor.page, Page::Pan, "Pan lane");
         });
         ui.separator();
         let track = &mut editor.draft.tracks[index];
-        if editor.page == Page::Sound {
+        if editor.page == Page::Sampler {
+            let before = track.sampler;
+            if sampler_panel(ui, track, &mut editor.peaks, &mut editor.left_edge) {
+                self.preview = Some(Audition::Channel(index, track.root()));
+            }
+            self.revision |= before != track.sampler;
+        } else if editor.page == Page::Sound {
             let (changed, restart, preview) = sound_panel(ui, index, editor);
             self.revision |= changed;
             if restart {
@@ -109,10 +129,7 @@ impl Studio {
                 self.transport.start = self.step;
             }
             if preview {
-                self.preview = Some(Audition::Channel(
-                    index,
-                    editor.draft.tracks[index].sound.root(),
-                ));
+                self.preview = Some(Audition::Channel(index, editor.draft.tracks[index].root()));
             }
         } else if editor.page == Page::Effects {
             self.revision |= effects(ui, index, track, &self.project.tracks);
@@ -433,4 +450,96 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
         ui.label(short(&editor.message, 65));
     }
     (changed, restart, preview)
+}
+
+fn sampler_panel(ui: &mut egui::Ui, t: &mut Track, peaks: &mut Vec<f32>, left: &mut bool) -> bool {
+    let Some(sample) = &t.sample else {
+        return false;
+    };
+    let n = sample.pcm.len();
+    let s = &mut t.sampler;
+    let mut end = s.stop(n) as u32;
+    if peaks.is_empty() {
+        for k in 0..440 {
+            let a = k * n / 440;
+            let b = ((k + 1) * n / 440).max(a + 1);
+            let peak = sample.pcm[a..b]
+                .iter()
+                .chain(sample.right.get(a..b).unwrap_or_default())
+                .map(|x| x.unsigned_abs())
+                .max()
+                .unwrap_or_default();
+            peaks.push(peak as f32 / 32768.);
+        }
+    }
+    ui.label("Drag the nearest edge to trim playback. The original audio stays intact.");
+    let (r, response) =
+        ui.allocate_exact_size(egui::vec2(440., 96.), egui::Sense::click_and_drag());
+    if let Some(pos) = response.interact_pointer_pos() {
+        let frame = (((pos.x - r.left()) / r.width()).clamp(0., 1.) * n as f32).round() as u32;
+        if response.drag_started() || response.clicked() {
+            let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+            *left = (origin.x - r.left()) / r.width() < (s.start + end) as f32 / (2. * n as f32);
+        }
+        if response.dragged() || response.clicked() {
+            if *left {
+                s.start = frame.min(end - 1)
+            } else {
+                end = frame.clamp(s.start + 1, n as u32)
+            }
+        }
+    }
+    let painter = ui.painter();
+    painter.rect_filled(r, 3., egui::Color32::from_gray(23));
+    let x = |i: u32| r.left() + r.width() * i as f32 / n as f32;
+    let (a, b) = (x(s.start), x(end));
+    for (k, v) in peaks.iter().enumerate() {
+        let px = r.left() + k as f32 + 0.5;
+        let h = (v * 46.).max(0.5);
+        painter.line_segment(
+            [
+                egui::pos2(px, r.center().y - h),
+                egui::pos2(px, r.center().y + h),
+            ],
+            (1., if (a..b).contains(&px) { ORANGE } else { DIM }),
+        );
+    }
+    for px in [a, b] {
+        painter.vline(px, r.y_range(), (2., ORANGE));
+    }
+    ui.add(egui::Slider::new(&mut s.start, 0..=end - 1).text("Start frame"));
+    ui.add(egui::Slider::new(&mut end, s.start + 1..=n as u32).text("End frame (exclusive)"));
+    ui.horizontal(|ui| {
+        if ui.button("Full sample").clicked() {
+            s.start = 0;
+            end = n as u32;
+        }
+        ui.label(format!(
+            "{:.3} s at root",
+            (end - s.start) as f64 / sample.rate as f64
+        ));
+        ui.checkbox(&mut s.reverse, "Reverse");
+    });
+    s.end = (end != n as u32).then_some(end);
+    ui.horizontal(|ui| {
+        ui.add(egui::Slider::new(&mut s.root, 12..=107).text("Root"));
+        ui.label(keyname(s.root));
+    });
+    ui.horizontal(|ui| {
+        for (mode, label) in [
+            (Playback::OneShot, "One shot"),
+            (Playback::Gate, "Gate"),
+            (Playback::Loop, "Loop"),
+            (Playback::PingPong, "Ping-pong"),
+        ] {
+            ui.selectable_value(&mut s.mode, mode, label);
+        }
+    });
+    ui.label(match s.mode {
+        Playback::OneShot => "Play through the region unless decay or the envelope ends it.",
+        Playback::Gate => "Stop on key release or at the end of the region.",
+        Playback::Loop => "Repeat the region while the note is held.",
+        Playback::PingPong => "Alternate direction while the note is held.",
+    });
+    ui.button("Preview at root").clicked()
 }

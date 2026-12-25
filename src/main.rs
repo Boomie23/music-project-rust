@@ -296,7 +296,7 @@ impl Studio {
             .filter(|n| n.track == i)
             .collect::<Vec<_>>();
         let key = if notes.is_empty() {
-            t.sound.root()
+            t.root()
         } else {
             (notes.iter().map(|n| n.key as usize).sum::<usize>() / notes.len()) as u8
         };
@@ -595,7 +595,7 @@ impl Studio {
         });
     }
     fn replace_track(&mut self, i: usize, t: Track) {
-        let root = t.sound.root();
+        let root = t.root();
         self.before();
         self.project.set_sound(i, t);
         self.select(i);
@@ -617,7 +617,7 @@ impl Studio {
         self.select(i);
         self.scroll = i.saturating_sub(7);
         self.goto(View::Rack);
-        self.preview(self.project.tracks[i].sound.root());
+        self.preview(self.project.tracks[i].root());
     }
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
@@ -794,7 +794,7 @@ impl Studio {
         }
         for (delta, k) in TYPING_KEYS.into_iter().enumerate() {
             if key(k) {
-                let pitch = self.project.tracks[self.track].sound.root() + delta as u8;
+                let pitch = self.project.tracks[self.track].keyboard_root() + delta as u8;
                 self.preview(pitch)
             }
         }

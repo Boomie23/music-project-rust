@@ -332,7 +332,7 @@ impl Studio {
                     if let Some(index) = TYPING_KEYS.iter().position(|k| k == key) {
                         input.push(Event {
                             channel: 16,
-                            key: self.project.tracks[self.track].sound.root() + index as u8,
+                            key: self.project.tracks[self.track].keyboard_root() + index as u8,
                             velocity: if *pressed { 100 } else { 0 },
                         });
                     }

@@ -80,6 +80,10 @@
 
 **Choke** Channels with the same choke number cut each other off. Use this for sounds that should never overlap. Choose Off to let them ring.
 
+**Sampler** Open Sound on a WAV channel. Drag near either waveform edge or adjust the start and end frames. The end frame is excluded. Full sample restores the entire region. Reverse changes playback direction. Root sets the key that plays at the original pitch. Preview at root checks your edit.
+
+**Playback modes** One shot plays through the region. Gate stops early on release. Loop repeats while held. Ping-pong plays forward and backward. Use Sound for the envelope, stretch and presets. Apply commits the draft as one edit. Esc cancels it. Abrupt loop boundaries can click, so trim near quiet points.
+
 **Sound** Turn on the envelope to shape onset and release. Attack sets the rise time, decay moves to the sustain level, and release sets the fade after a note ends. A short sample can finish sooner.
 
 **Presets / Stretch** Save preset writes a portable .sound file. Open preset previews it while keeping mixer settings. Stretch sample changes length while approximately preserving pitch. Apply changes keeps the edit. Esc cancels the draft.

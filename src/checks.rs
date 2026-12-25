@@ -971,3 +971,68 @@ fn instrument_pages_and_picker_reach_the_entire_bank() {
         }
     }
 }
+
+#[test]
+fn sampler_trim_apply_cancel_undo() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        let mut t = Track::new(Sound::Sample);
+        t.sample = Some(
+            Sample {
+                pcm: vec![500; 1000],
+                right: vec![],
+                rate: 44100,
+            }
+            .into(),
+        );
+        p.set_sound(0, t);
+        let mut a = Studio::new(p.clone(), false);
+        let tap = |a: &mut Studio, pos: Pos2| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+        };
+        for apply in [false, true] {
+            frame(&mut a, &c, vec![], size);
+            tap(
+                &mut a,
+                pos2(244. + (size[0] - 244.) * 0.34 + 190., size[1] - 170.),
+            );
+            for _ in 0..4 {
+                frame(&mut a, &c, vec![], size);
+            }
+            let rect = c
+                .memory(|m| m.area_rect(egui::Id::new("Mixer insert")))
+                .unwrap();
+            assert!(
+                rect.top() >= 0.
+                    && rect.bottom() <= size[1]
+                    && rect.left() >= 0.
+                    && rect.right() <= size[0]
+            );
+            tap(&mut a, rect.min + egui::vec2(95., 142.));
+            assert!(a.fx.as_ref().unwrap().draft.tracks[0].sampler.start > 0);
+            assert_eq!(a.project, p);
+            a.close_fx(apply);
+            assert_eq!(a.undo.len(), usize::from(apply));
+            if apply {
+                a.travel(false);
+            }
+            assert_eq!(a.project, p);
+        }
+    }
+}

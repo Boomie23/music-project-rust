@@ -23,16 +23,17 @@ impl Entry {
                 let mut sound = Track::new(Sound::Sample);
                 sound.name.clone_from(&src.name);
                 sound.sample.clone_from(&src.sample);
+                sound.sampler = src.sampler;
                 sound
             }
         })
     }
 
-    fn preview(self) -> Option<Audition> {
+    fn preview(self, project: &Project) -> Option<Audition> {
         Some(match self {
             Self::Effects => return None,
             Self::Bank(i) => Audition::Bank(i),
-            Self::Sample(i) => Audition::Channel(i, Sound::Sample.root()),
+            Self::Sample(i) => Audition::Channel(i, project.tracks[i].root()),
         })
     }
 }
@@ -92,7 +93,7 @@ impl Studio {
                 let n = results.len();
                 if n != 0 && (up || down) {
                     picker.selected = (picker.selected + if down { 1 } else { n - 1 }) % n;
-                    self.preview = results[picker.selected].0.preview();
+                    self.preview = results[picker.selected].0.preview(&self.project);
                 }
                 ui.separator();
                 egui::ScrollArea::vertical()
@@ -106,7 +107,7 @@ impl Studio {
                             let row = ui.selectable_label(picker.selected == i, label);
                             if row.clicked() {
                                 picker.selected = i;
-                                self.preview = entry.preview();
+                                self.preview = entry.preview(&self.project);
                             }
                             if row.double_clicked() && (can_add || matches!(entry, Entry::Effects))
                             {

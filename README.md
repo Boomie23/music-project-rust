@@ -40,7 +40,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
-| Ctrl+I / Ctrl+E | Import WAV / Export WAV |
+| Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse and held loops. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
@@ -163,7 +163,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Version 1 and 2 projects migrate on open. Saves use version 3, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–3 migrate on open. Saves use version 4, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

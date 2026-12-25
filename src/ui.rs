@@ -1031,7 +1031,7 @@ impl Studio {
                 if selected { c } else { FG },
             ) {
                 self.select(i);
-                self.preview(self.project.tracks[i].sound.root());
+                self.preview(self.project.tracks[i].root());
                 if s.double {
                     self.goto(View::Piano);
                     return;
@@ -1045,7 +1045,7 @@ impl Studio {
             // Once the part contains pitched or sustained notes, show its score instead
             // of mapping an entire chord to a single destructive toggle.
             let notes = &self.project.patterns[self.pattern].notes;
-            let root = self.project.tracks[i].sound.root();
+            let root = self.project.tracks[i].root();
             if notes
                 .iter()
                 .any(|n| n.track == i && (n.key != root || n.len > 1))
@@ -1125,7 +1125,7 @@ impl Studio {
                     }
                     if let Some(Drag::Steps(paint)) = self.drag {
                         if (s.down || s.erase || s.pressed || s.right) && paint != active {
-                            let root = self.project.tracks[i].sound.root();
+                            let root = self.project.tracks[i].root();
                             self.project.patterns[self.pattern].pad(i, offset + j, root, paint);
                             self.touch();
                             if !self.transport.running && paint {
@@ -1184,7 +1184,7 @@ impl Studio {
         }
         if s.button(rect(s.w - 307., y, 109., 31.), "Fill every 4", RAISED, FG) {
             self.before();
-            let key = self.project.tracks[self.track].sound.root();
+            let key = self.project.tracks[self.track].root();
             for step in (offset..offset + STEPS).step_by(4) {
                 self.project.patterns[self.pattern].pad(self.track, step, key, true)
             }
@@ -1263,10 +1263,10 @@ impl Studio {
             s.wave(sample.shrink(5.), waveform, c)
         }
         if s.hover(sample) && s.clicked {
-            self.preview(t.sound.root())
+            self.preview(t.root())
         }
         if s.small(rect(LEFT + sw - 81., y + 12., 81., 28.), "Preview", false) {
-            self.preview(self.project.tracks[index].sound.root())
+            self.preview(self.project.tracks[index].root())
         }
         let x = LEFT + sw + 20.;
         let cw = (w - sw - 20.) / 6.;
@@ -1300,7 +1300,14 @@ impl Studio {
             self.rename_channel(index);
         }
         if s.small(rect(x + 164., y + 11., 57., 28.), "Sound", false) {
-            self.open_fx(index, Page::Sound);
+            self.open_fx(
+                index,
+                if self.project.tracks[index].sample.is_some() {
+                    Page::Sampler
+                } else {
+                    Page::Sound
+                },
+            );
         }
         if self.project.tracks.len() > 1
             && s.button(

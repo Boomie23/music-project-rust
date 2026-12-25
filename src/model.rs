@@ -9,7 +9,7 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 pub const SONG_STEPS: usize = BARS * STEPS as usize;
 pub const MAX_CONTROLS: usize = 32768;
 
@@ -266,6 +266,8 @@ impl Envelope {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default, skip_serializing_if = "Sampler::unchanged")]
+    pub sampler: Sampler,
     #[serde(default)]
     pub envelope: Envelope,
     #[serde(default)]
@@ -294,9 +296,84 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Playback {
+    #[default]
+    OneShot,
+    Gate,
+    Loop,
+    PingPong,
+}
+impl Playback {
+    pub fn repeats(self) -> bool {
+        matches!(self, Self::Loop | Self::PingPong)
+    }
+}
+
+/// Non-destructive range in source frames. The end is exclusive and an
+/// omitted end follows the full source through time stretching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sampler {
+    pub root: u8,
+    pub start: u32,
+    pub end: Option<u32>,
+    pub reverse: bool,
+    pub mode: Playback,
+}
+impl Default for Sampler {
+    fn default() -> Self {
+        Self {
+            root: 60,
+            start: 0,
+            end: None,
+            reverse: false,
+            mode: Playback::OneShot,
+        }
+    }
+}
+impl Sampler {
+    fn unchanged(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn stop(self, frames: usize) -> usize {
+        self.end.map_or(frames, |end| end as usize)
+    }
+    fn valid(self, sample: Option<&Sample>) -> bool {
+        let Some(sample) = sample else {
+            return self.unchanged();
+        };
+        let end = self.stop(sample.pcm.len());
+        (12..=107).contains(&self.root) && (self.start as usize) < end && end <= sample.pcm.len()
+    }
+    pub fn rescale(&mut self, old: usize, new: usize) {
+        if old == 0 || new == 0 {
+            return;
+        }
+        let scale = |v: u32| ((u64::from(v) * new as u64 + old as u64 / 2) / old as u64) as u32;
+        self.start = scale(self.start).min(new as u32 - 1);
+        self.end = self.end.map(|v| scale(v).clamp(self.start + 1, new as u32));
+    }
+}
 impl Track {
+    pub fn root(&self) -> u8 {
+        if self.sound == Sound::Sample {
+            self.sampler.root
+        } else {
+            self.sound.root()
+        }
+    }
+    pub fn keyboard_root(&self) -> u8 {
+        let root = self.root();
+        if root > 95 {
+            root - 12
+        } else {
+            root
+        }
+    }
     pub fn new(sound: Sound) -> Self {
         Self {
+            sampler: Sampler::default(),
             envelope: Envelope::default(),
             insert: Insert::default(),
             level_lane: Lane::default(),
@@ -671,7 +748,7 @@ impl Project {
     }
     pub fn set_sound(&mut self, i: usize, t: Track) {
         let old = &self.tracks[i];
-        let delta = t.sound.root() as i16 - old.sound.root() as i16;
+        let delta = t.root() as i16 - old.root() as i16;
         for a in &mut self.patterns {
             for n in &mut a.notes {
                 if n.track == i {
@@ -684,6 +761,7 @@ impl Project {
             old.name = t.name;
         }
         old.sample = t.sample;
+        old.sampler = t.sampler;
         old.midi_program = t.midi_program;
         old.sound = t.sound;
     }
@@ -771,6 +849,7 @@ impl Project {
                 || !(-100..=100).contains(&t.pan)
                 || !(-24..=24).contains(&t.tune)
                 || (t.sound == Sound::Sample) != t.sample.is_some()
+                || !t.sampler.valid(t.sample.as_deref())
                 || t.sample.as_ref().is_some_and(|s| s.validate().is_err())
             {
                 return Err("Invalid track or sample".into());
@@ -827,7 +906,7 @@ impl Project {
             }
             p.version = 2;
         }
-        if p.version == 2 {
+        if matches!(p.version, 2 | 3) {
             p.version = VERSION;
         }
         p.validate()?;
@@ -914,6 +993,8 @@ pub fn load_wav(path: &Path) -> Result<Track, String> {
 /// stay with the destination channel.
 #[derive(Serialize, Deserialize)]
 struct Preset {
+    #[serde(default)]
+    sampler: Sampler,
     version: u8,
     name: String,
     sound: Sound,
@@ -925,7 +1006,8 @@ struct Preset {
 }
 impl Preset {
     fn validate(&self) -> Result<(), String> {
-        if self.version != 1
+        if !matches!(self.version, 1 | 2)
+            || !self.sampler.valid(self.sample.as_deref())
             || self.name.len() > 512
             || self.name.trim().is_empty()
             || !self.envelope.valid()
@@ -943,7 +1025,8 @@ impl Preset {
 impl Track {
     pub fn save_preset(&self, path: &Path) -> Result<(), String> {
         let preset = Preset {
-            version: 1,
+            version: 2,
+            sampler: self.sampler,
             name: self.name.clone(),
             sound: self.sound,
             sample: self.sample.clone(),
@@ -969,6 +1052,7 @@ impl Project {
         let preset: Preset = serde_json::from_slice(&data).map_err(err)?;
         preset.validate()?;
         let mut sound = Track::new(preset.sound);
+        sound.sampler = preset.sampler;
         sound.sample = preset.sample;
         sound.name = preset.name;
         self.set_sound(track, sound);

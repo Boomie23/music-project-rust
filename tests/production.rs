@@ -130,6 +130,46 @@ fn portable_sample_and_project_roundtrip() {
     p.save(&file).unwrap();
     std::fs::remove_file(wav).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy["version"] = 3.into();
+    let data = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&file, &data).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    assert_eq!(std::fs::read(&file).unwrap(), data);
+    let preset = temp("sampler.preset");
+    let settings = Sampler {
+        root: 48,
+        start: 1,
+        end: Some(2),
+        reverse: true,
+        mode: Playback::PingPong,
+    };
+    p.tracks[0].sampler = settings;
+    p.tracks[0].save_preset(&preset).unwrap();
+    let mut restored = Project::empty();
+    restored.load_preset(1, &preset).unwrap();
+    assert_eq!(restored.tracks[1].sampler, settings);
+    std::fs::remove_file(preset).unwrap();
+    for invalid in [
+        Sampler {
+            start: 2,
+            ..settings
+        },
+        Sampler {
+            end: Some(3),
+            ..settings
+        },
+        Sampler {
+            root: 108,
+            ..settings
+        },
+    ] {
+        restored.tracks[1].sampler = invalid;
+        assert!(restored.validate().is_err());
+    }
+    let mut resized = settings;
+    resized.rescale(2, 1);
+    assert_eq!((resized.start, resized.end), (0, Some(1)));
     p.tempo = 95;
     p.save(&file).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);

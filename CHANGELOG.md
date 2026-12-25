@@ -2,6 +2,7 @@
 
 ## 0.3.0 · In development
 
+- The Sampler edits playback without changing the source WAV. Projects now save as version 4 and presets as version 2. Open older files and use Save As to keep copies for previous builds.
 - Four additional synthesized instruments bring the bank to 16 sounds. The Browser scrolls independently of the Rack. The new voices work with MIDI program changes.
 
 - F1 shows the application version and source revision. Windows packages carry the same identifiers and include a checksum for the executable.
