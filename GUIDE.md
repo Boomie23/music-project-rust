@@ -160,6 +160,8 @@
 
 ## Devices and recording
 
+**MIDI routing** Press Ctrl+F8 and choose an incoming channel from 1 to 16. Select a destination or Follow selected channel. Monitoring and pattern recording share the assignment. The typing keyboard still plays the selected sound.
+
 **Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Windows may adjust the request. Applying stops playback and mutes monitoring.
 
 **Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.

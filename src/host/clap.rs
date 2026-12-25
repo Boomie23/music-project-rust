@@ -4,7 +4,7 @@ use clap_sys::{
     audio_buffer::*,
     entry::*,
     events::*,
-    ext::{audio_ports::*, gui::*, latency::*, params::*, state::*},
+    ext::{audio_ports::*, gui::*, latency::*, note_ports::*, params::*, state::*},
     factory::plugin_factory::*,
     host::*,
     plugin::*,
@@ -67,20 +67,69 @@ unsafe extern "C" fn restart(h: *const clap_host) {
         .restart
         .store(true, Release);
 }
+enum Musical {
+    Note(clap_event_note),
+    Midi(clap_event_midi),
+}
+impl Musical {
+    fn new(e: NoteEvent, midi: bool) -> Self {
+        let on = e.velocity != 0;
+        let header = clap_event_header {
+            time: e.offset as u32,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            flags: 0,
+            size: std::mem::size_of::<clap_event_note>() as u32,
+            type_: if on {
+                CLAP_EVENT_NOTE_ON
+            } else {
+                CLAP_EVENT_NOTE_OFF
+            },
+        };
+        if midi {
+            Self::Midi(clap_event_midi {
+                header: clap_event_header {
+                    type_: CLAP_EVENT_MIDI,
+                    size: std::mem::size_of::<clap_event_midi>() as u32,
+                    ..header
+                },
+                port_index: 0,
+                data: [
+                    (if on { 0x90 } else { 0x80 }) | e.channel,
+                    e.key,
+                    e.velocity,
+                ],
+            })
+        } else {
+            Self::Note(clap_event_note {
+                header,
+                note_id: -1,
+                port_index: 0,
+                channel: e.channel as i16,
+                key: e.key as i16,
+                velocity: e.velocity as f64 / 127.,
+            })
+        }
+    }
+}
+struct Input<'a> {
+    values: &'a [clap_event_param_value],
+    notes: &'a [Musical],
+}
 unsafe extern "C" fn size(list: *const clap_input_events) -> u32 {
-    (*list)
-        .ctx
-        .cast::<Vec<clap_event_param_value>>()
-        .as_ref()
-        .map_or(0, |v| v.len() as u32)
+    let data = &*(*list).ctx.cast::<Input>();
+    (data.values.len() + data.notes.len()) as u32
 }
 unsafe extern "C" fn event(list: *const clap_input_events, index: u32) -> *const clap_event_header {
-    (*list)
-        .ctx
-        .cast::<Vec<clap_event_param_value>>()
-        .as_ref()
-        .and_then(|v| v.get(index as usize))
-        .map_or(null(), |e| &e.header)
+    let data = &*(*list).ctx.cast::<Input>();
+    let i = index as usize;
+    if let Some(v) = data.values.get(i) {
+        return &v.header;
+    }
+    match data.notes.get(i - data.values.len()) {
+        Some(Musical::Note(e)) => &e.header,
+        Some(Musical::Midi(e)) => &e.header,
+        None => null(),
+    }
 }
 unsafe extern "C" fn push(_: *const clap_output_events, _: *const clap_event_header) -> bool {
     false
@@ -111,6 +160,9 @@ unsafe extern "C" fn read(stream: *const clap_istream, data: *mut c_void, n: u64
 }
 
 struct Instance {
+    instrument: bool,
+    midi: bool,
+    notes: Vec<Musical>,
     values: Vec<clap_event_param_value>,
     pending: bool,
     plugin: *const clap_plugin,
@@ -186,6 +238,9 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             return Err("CLAP initialization failed".into());
         }
         let mut instance = Instance {
+            instrument: request.instrument,
+            midi: false,
+            notes: Vec::with_capacity(MAX_EVENTS),
             values: Vec::new(),
             pending: false,
             plugin: null(),
@@ -242,14 +297,14 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
                         break;
                     }
                 }
-                if instrument {
+                if instrument != request.instrument {
                     continue;
                 }
             }
             selected = Some((desc, id));
             break;
         }
-        let (desc, id) = selected.ok_or("No matching CLAP effect")?;
+        let (desc, id) = selected.ok_or("No matching CLAP plug-in for that role")?;
         let name = CStr::from_ptr(desc.name).to_string_lossy().to_string();
         let p = factory.create_plugin.ok_or("Missing create_plugin")?(
             factory,
@@ -321,6 +376,25 @@ impl Instance {
             .as_ref()
             .ok_or("CLAP has no audio ports")?;
         for input in [true, false] {
+            if input && self.instrument {
+                if ports.count.ok_or("Missing port count")?(p, true) != 0 {
+                    return Err("Choose an instrument with no audio input.".into());
+                }
+                let notes = ext(p, CLAP_EXT_NOTE_PORTS.as_ptr())
+                    .cast::<clap_plugin_note_ports>()
+                    .as_ref()
+                    .ok_or("Missing CLAP note ports")?;
+                let mut info: clap_note_port_info = std::mem::zeroed();
+                if notes.count.ok_or("No note port count")?(p, true) == 0
+                    || !notes.get.ok_or("No note port info")?(p, 0, true, &mut info)
+                    || info.supported_dialects & (CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI)
+                        == 0
+                {
+                    return Err("The first input must accept CLAP or MIDI notes.".into());
+                }
+                self.midi = info.supported_dialects & CLAP_NOTE_DIALECT_CLAP == 0;
+                continue;
+            }
             let mut bus: clap_audio_port_info = std::mem::zeroed();
             if ports.count.ok_or("Missing port count")?(p, input) != 1
                 || !ports.get.ok_or("No port info")?(p, 0, input, &mut bus)
@@ -511,7 +585,12 @@ impl Processor for Instance {
     fn info(&self) -> &Info {
         &self.info
     }
-    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
+    fn process_notes(
+        &mut self,
+        input: &Audio,
+        reset: bool,
+        notes: &[NoteEvent],
+    ) -> Result<Audio, String> {
         unsafe {
             let p = &*self.plugin;
             if self.flags.callback.swap(false, AcqRel) {
@@ -539,13 +618,20 @@ impl Processor for Instance {
                 latency: 0,
                 constant_mask: 0,
             };
-            let in_events = clap_input_events {
-                ctx: if self.pending || reset {
-                    self.pending = false;
-                    std::ptr::from_ref(&self.values).cast_mut().cast()
+            self.notes.clear();
+            self.notes
+                .extend(notes.iter().map(|&e| Musical::new(e, self.midi)));
+            let mut events = Input {
+                values: if self.pending || reset {
+                    &self.values
                 } else {
-                    null_mut()
+                    &[]
                 },
+                notes: &self.notes,
+            };
+            self.pending = false;
+            let in_events = clap_input_events {
+                ctx: std::ptr::from_mut(&mut events).cast(),
                 size: Some(size),
                 get: Some(event),
             };
@@ -559,9 +645,9 @@ impl Processor for Instance {
                 steady_time: self.frames,
                 frames_count: BLOCK as u32,
                 transport: null(),
-                audio_inputs: &input,
+                audio_inputs: if self.instrument { null() } else { &input },
                 audio_outputs: &mut output,
-                audio_inputs_count: 1,
+                audio_inputs_count: u32::from(!self.instrument),
                 audio_outputs_count: 1,
                 in_events: &in_events,
                 out_events: &out_events,

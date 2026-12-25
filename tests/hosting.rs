@@ -274,3 +274,46 @@ fn editorless_vst3_gain_is_editable_portable_and_rendered() {
     .into();
     assert!(Session::spawn(app(), &fixture("gain.vst3"), 48000, Some(fx)).is_err());
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn note_offsets_velocity_channel_release_and_reset() {
+    for name in ["notes.vst3", "notes.clap", "midi.clap"] {
+        let mut s = Session::instrument(app(), &fixture(name), 48000, None).unwrap();
+        let on = NoteEvent {
+            offset: 17,
+            channel: 12,
+            key: 60,
+            velocity: 87,
+        };
+        let off = NoteEvent {
+            offset: 237,
+            velocity: 0,
+            ..on
+        };
+        let silent = [[0.; 2]; BLOCK];
+        assert!(s.process_notes(&silent, false, &[off, on]).is_err());
+        assert!(s
+            .process_notes(&silent, false, &[NoteEvent { channel: 16, ..on }])
+            .is_err());
+        let block = s.process_notes(&silent, false, &[on, off]).unwrap();
+        for (i, pair) in block.into_iter().enumerate() {
+            assert_eq!(
+                pair,
+                if (17..237).contains(&i) {
+                    [87. / 127., 0.75]
+                } else {
+                    [0.; 2]
+                },
+                "{name} at {i}"
+            );
+        }
+        s.process_notes(&silent, false, &[on]).unwrap();
+        assert_eq!(s.process(&silent, false).unwrap()[0], [87. / 127., 0.75]);
+        assert_eq!(s.process(&silent, true).unwrap(), silent);
+        assert!(Session::spawn(app(), &fixture(name), 48000, None).is_err());
+    }
+    for name in ["gain.vst3", "probe.clap"] {
+        assert!(Session::instrument(app(), &fixture(name), 48000, None).is_err());
+    }
+}

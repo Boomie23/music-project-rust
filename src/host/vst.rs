@@ -9,6 +9,53 @@ use vst3::{Class, ComPtr, ComWrapper, Steinberg::Vst::*, Steinberg::*};
 mod controller;
 mod message;
 
+struct Events(Vec<NoteEvent>);
+impl Class for Events {
+    type Interfaces = (IEventList,);
+}
+impl IEventListTrait for Events {
+    unsafe fn getEventCount(&self) -> i32 {
+        self.0.len() as i32
+    }
+    unsafe fn getEvent(&self, index: i32, dst: *mut Event) -> tresult {
+        let Some(n) = self.0.get(index as usize) else {
+            return kInvalidArgument;
+        };
+        if dst.is_null() {
+            return kInvalidArgument;
+        }
+        let mut event: Event = std::mem::zeroed();
+        event.sampleOffset = n.offset as i32;
+        let channel = n.channel as i16;
+        let pitch = n.key as i16;
+        if n.velocity == 0 {
+            event.r#type = Event_::EventTypes_::kNoteOffEvent as u16;
+            event.__field0.noteOff = NoteOffEvent {
+                channel,
+                pitch,
+                velocity: 0.,
+                noteId: -1,
+                tuning: 0.,
+            };
+        } else {
+            event.r#type = Event_::EventTypes_::kNoteOnEvent as u16;
+            event.__field0.noteOn = NoteOnEvent {
+                channel,
+                pitch,
+                velocity: n.velocity as f32 / 127.,
+                noteId: -1,
+                tuning: 0.,
+                length: 0,
+            };
+        }
+        dst.write(event);
+        kResultOk
+    }
+    unsafe fn addEvent(&self, _: *mut Event) -> tresult {
+        kResultFalse
+    }
+}
+
 struct Application;
 impl Class for Application {
     type Interfaces = (IHostApplication,);
@@ -139,6 +186,7 @@ impl Drop for Module {
     }
 }
 struct Instance {
+    instrument: bool,
     info: Info,
     changes: Option<ComWrapper<controller::Changes>>,
     pending: bool,
@@ -243,6 +291,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             latency: 0,
         };
         let mut plugin = Instance {
+            instrument: request.instrument,
             info,
             changes: None,
             pending: false,
@@ -268,17 +317,34 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
         if c.getState(writer.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
             plugin.info.effect.state = Arc::new(writer.0.lock().map_err(err)?.get_ref().clone());
         }
-        if c.getBusCount(0, 0) != 1
+        let inputs = i32::from(!request.instrument);
+        if c.getBusCount(0, 0) != inputs
             || c.getBusCount(0, 1) != 1
             || p.canProcessSampleSize(0) != kResultOk
         {
-            return Err("Requires a 32-bit stereo VST3 effect with one input and output".into());
+            return Err("Requires stereo VST3 output and matching input layout (no audio input for instruments).".into());
+        }
+        if request.instrument && (c.getBusCount(1, 0) < 1 || c.activateBus(1, 0, 0, 1) != kResultOk)
+        {
+            return Err("VST3 event input unavailable".into());
         }
         // Stereo speaker mask = left | right. A fixed stereo processor
         // may decline a bus change and still expose the correct layout.
         let (mut a, mut b) = (3, 3);
-        p.setBusArrangements(&mut a, 1, &mut b, 1);
+        p.setBusArrangements(
+            if request.instrument {
+                null_mut()
+            } else {
+                &mut a
+            },
+            inputs,
+            &mut b,
+            1,
+        );
         for direction in [0, 1] {
+            if direction == 0 && request.instrument {
+                continue;
+            }
             let mut bus: BusInfo = std::mem::zeroed();
             if c.getBusInfo(0, direction, 0, &mut bus) != kResultOk
                 || bus.channelCount != 2
@@ -340,7 +406,12 @@ impl Processor for Instance {
     fn info(&self) -> &Info {
         &self.info
     }
-    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
+    fn process_notes(
+        &mut self,
+        input: &Audio,
+        reset: bool,
+        notes: &[NoteEvent],
+    ) -> Result<Audio, String> {
         let changes = if reset || self.pending {
             self.pending = false;
             self.changes.as_ref().map_or(null_mut(), |c| {
@@ -349,7 +420,7 @@ impl Processor for Instance {
         } else {
             null_mut()
         };
-        self.run(input, reset, changes)
+        self.run(input, reset, changes, notes)
     }
 }
 impl Instance {
@@ -358,6 +429,7 @@ impl Instance {
         input: &Audio,
         reset: bool,
         changes: *mut IParameterChanges,
+        notes: &[NoteEvent],
     ) -> Result<Audio, String> {
         unsafe {
             if reset {
@@ -382,17 +454,22 @@ impl Instance {
             };
             let mut i = bus(a.as_mut_ptr());
             let mut o = bus(b.as_mut_ptr());
+            let events = self
+                .instrument
+                .then(|| ComWrapper::new(Events(notes.to_vec())));
             let mut block = ProcessData {
                 processMode: 0,
                 symbolicSampleSize: 0,
                 numSamples: BLOCK as i32,
-                numInputs: 1,
+                numInputs: i32::from(!self.instrument),
                 numOutputs: 1,
-                inputs: &mut i,
+                inputs: if self.instrument { null_mut() } else { &mut i },
                 outputs: &mut o,
                 inputParameterChanges: changes,
                 outputParameterChanges: null_mut(),
-                inputEvents: null_mut(),
+                inputEvents: events.as_ref().map_or(null_mut(), |e| {
+                    e.as_com_ref::<IEventList>().unwrap().as_ptr()
+                }),
                 outputEvents: null_mut(),
                 processContext: null_mut(),
             };

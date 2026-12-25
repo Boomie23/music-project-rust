@@ -1579,3 +1579,36 @@ fn build_selected_chord_then_strum_and_reject_out_of_range_roots() {
     a.travel(false);
     assert_eq!(a.project, p);
 }
+
+#[test]
+fn midi_routes_record_distinct_tracks_and_adjust_on_removal() {
+    let mut p = Project::empty();
+    p.midi_routes[0] = Some(6);
+    p.midi_routes[15] = Some(3);
+    let mut app = Studio::new(p.clone(), false);
+    app.select(2);
+    let mut audio = engine::Engine::new(engine::RATE, &p);
+    app.begin_take(engine::RATE);
+    capture(
+        &mut app,
+        &mut audio,
+        0,
+        &[[0x90, 60, 101], [0x9f, 60, 82], [0x91, 65, 57]],
+    );
+    capture(&mut app, &mut audio, 2, &[[0x80, 60, 0], [0x91, 65, 0]]);
+    app.finish_take();
+    let notes = &app.project.patterns[0].notes;
+    assert_eq!(notes.len(), 3);
+    for (track, v) in [(6, 101), (3, 82), (2, 57)] {
+        assert!(notes
+            .iter()
+            .any(|n| n.track == track && n.velocity == v && n.len == 2));
+    }
+    app.travel(false);
+    assert_eq!(app.project, p);
+    p.remove_track(3);
+    assert_eq!(p.midi_routes[15], None);
+    assert_eq!(p.midi_routes[0], Some(5));
+    p.midi_routes[0] = Some(100);
+    assert!(p.validate().is_err());
+}

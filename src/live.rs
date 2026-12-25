@@ -65,7 +65,13 @@ impl Buffer {
         }
         self.frame = engine.position();
         for e in self.pending.drain(..) {
-            engine.monitor(p, transport.track, e.channel, e.key, e.velocity);
+            engine.monitor(
+                p,
+                e.destination(p, transport.track),
+                e.channel,
+                e.key,
+                e.velocity,
+            );
             if self.generation.is_some() {
                 if self.captured.len() < CAPACITY {
                     self.captured.push((self.frame, e));
@@ -77,20 +83,29 @@ impl Buffer {
     }
 }
 
+impl Event {
+    fn destination(self, p: &Project, focus: usize) -> usize {
+        p.midi_routes
+            .get(self.channel as usize)
+            .copied()
+            .flatten()
+            .unwrap_or(focus)
+    }
+}
 struct Take {
     original: Project,
     rate: u32,
-    held: BTreeMap<(u8, u8), (usize, u8)>,
+    held: BTreeMap<(u8, u8), (usize, u8, usize)>,
     full: bool,
 }
 
 impl Take {
     fn event(&mut self, part: &mut Pattern, track: usize, snap: u8, at: usize, e: Event) {
         let id = (e.channel, e.key);
-        if let Some((start, velocity)) = self.held.remove(&id) {
+        if let Some((start, velocity, destination)) = self.held.remove(&id) {
             self.write(
                 part,
-                track,
+                destination,
                 e.key,
                 velocity,
                 start,
@@ -98,7 +113,8 @@ impl Take {
             );
         }
         if e.velocity > 0 {
-            self.held.insert(id, (at, e.velocity));
+            self.held
+                .insert(id, (at, e.velocity, e.destination(&self.original, track)));
         }
     }
     fn write(
@@ -139,6 +155,7 @@ impl Take {
 
 #[derive(Default)]
 pub struct Live {
+    pub route_channel: u8,
     pub input: Input,
     pub dialog: bool,
     pub ports: Vec<(String, MidiInputPort)>,
@@ -289,10 +306,10 @@ impl Studio {
             take.event(part, self.track, snap, end, e);
         }
         drop(input);
-        for ((_, key), (start, velocity)) in std::mem::take(&mut take.held) {
+        for ((_, key), (start, velocity, destination)) in std::mem::take(&mut take.held) {
             take.write(
                 part,
-                self.track,
+                destination,
                 key,
                 velocity,
                 start,

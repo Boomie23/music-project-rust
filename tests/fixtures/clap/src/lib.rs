@@ -1,7 +1,10 @@
 //! Isolated test effect. Two samples of latency, preset gain and deliberate
 //! failure modes. Never registered, installed or shipped by the DAW.
+mod vst;
 use clap_sys::{
     entry::*,
+    events::*,
+    ext::note_ports::*,
     ext::{audio_ports::*, latency::*, state::*},
     factory::plugin_factory::*,
     host::*,
@@ -25,7 +28,11 @@ unsafe fn effect<'a>(p: *const clap_plugin) -> &'a mut Effect {
 unsafe extern "C" fn init(path: *const c_char) -> bool {
     let path = CStr::from_ptr(path).to_bytes();
     MODE.store(
-        if path.ends_with(b"exit.clap") {
+        if path.ends_with(b"notes.clap") {
+            5
+        } else if path.ends_with(b"midi.clap") {
+            6
+        } else if path.ends_with(b"exit.clap") {
             1
         } else if path.ends_with(b"stall.clap") {
             2
@@ -128,6 +135,40 @@ unsafe extern "C" fn process(p: *const clap_plugin, b: *const clap_process) -> i
         _ => {}
     }
     let s = effect(p);
+    if MODE.load(Relaxed) >= 5 {
+        let list = &*(*b).in_events;
+        let count = list.size.unwrap()(list);
+        let mut next = 0;
+        for i in 0..(*b).frames_count {
+            while next < count {
+                let event = list.get.unwrap()(list, next);
+                if (*event).time > i {
+                    break;
+                }
+                match (*event).type_ {
+                    CLAP_EVENT_NOTE_ON => {
+                        let e = &*event.cast::<clap_event_note>();
+                        s.history[0] = [e.velocity as f32, e.channel as f32 / 16.];
+                    }
+                    CLAP_EVENT_NOTE_OFF => s.history[0] = [0.; 2],
+                    CLAP_EVENT_MIDI => {
+                        let e = &*event.cast::<clap_event_midi>();
+                        s.history[0] = if e.data[0] & 240 == 144 {
+                            [e.data[2] as f32 / 127., (e.data[0] & 15) as f32 / 16.]
+                        } else {
+                            [0.; 2]
+                        };
+                    }
+                    _ => {}
+                }
+                next += 1;
+            }
+            for ch in 0..2 {
+                *(*(*(*b).audio_outputs).data32.add(ch)).add(i as usize) = s.history[0][ch];
+            }
+        }
+        return CLAP_PROCESS_CONTINUE;
+    }
     for i in 0..(*b).frames_count as usize {
         for ch in 0..2 {
             let x = *(*(*(*b).audio_inputs).data32.add(ch)).add(i);
@@ -146,11 +187,35 @@ unsafe extern "C" fn load(p: *const clap_plugin, r: *const clap_istream) -> bool
     (*r).read.unwrap()(r, std::ptr::addr_of_mut!(effect(p).gain).cast(), 1) == 1
 }
 unsafe extern "C" fn delay(_: *const clap_plugin) -> u32 {
-    2
+    if MODE.load(Relaxed) >= 5 {
+        0
+    } else {
+        2
+    }
 }
-unsafe extern "C" fn ports(_: *const clap_plugin, _: bool) -> u32 {
-    1
+unsafe extern "C" fn ports(_: *const clap_plugin, input: bool) -> u32 {
+    u32::from(!input || MODE.load(Relaxed) < 5)
 }
+unsafe extern "C" fn note_count(_: *const clap_plugin, input: bool) -> u32 {
+    u32::from(input)
+}
+unsafe extern "C" fn note_info(
+    _: *const clap_plugin,
+    _: u32,
+    _: bool,
+    info: *mut clap_note_port_info,
+) -> bool {
+    (*info).supported_dialects = if MODE.load(Relaxed) == 5 {
+        CLAP_NOTE_DIALECT_CLAP
+    } else {
+        CLAP_NOTE_DIALECT_MIDI
+    };
+    true
+}
+static NOTES: clap_plugin_note_ports = clap_plugin_note_ports {
+    count: Some(note_count),
+    get: Some(note_info),
+};
 unsafe extern "C" fn info(
     _: *const clap_plugin,
     _: u32,
@@ -171,7 +236,9 @@ static STATE: clap_plugin_state = clap_plugin_state {
 };
 unsafe extern "C" fn ext(_: *const clap_plugin, id: *const c_char) -> *const c_void {
     let id = CStr::from_ptr(id);
-    if id == CLAP_EXT_GUI {
+    if id == CLAP_EXT_NOTE_PORTS && MODE.load(Relaxed) >= 5 {
+        std::ptr::addr_of!(NOTES).cast()
+    } else if id == CLAP_EXT_GUI {
         std::ptr::addr_of!(GUI).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         std::ptr::addr_of!(PORTS).cast()

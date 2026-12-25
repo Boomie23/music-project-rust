@@ -9,7 +9,7 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 8;
+pub const VERSION: u8 = 9;
 pub const MAX_EFFECTS: usize = 10;
 pub const MAX_AUDIO_CLIPS: usize = 512;
 pub const AUDIO_CLOCK: u32 = 48_000;
@@ -346,6 +346,12 @@ impl EffectSlot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<MasterEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_fx: Option<MasterEffect>,
+    #[serde(default)]
+    pub note_channel: u8,
     /// None feeds the master. Otherwise the post-fader output feeds a channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<usize>,
@@ -613,6 +619,9 @@ impl Track {
             insert: Insert::default(),
             chain: vec![],
             output: None,
+            instrument: None,
+            plugin_fx: None,
+            note_channel: 0,
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
             midi_program: None,
@@ -749,6 +758,8 @@ impl MasterEffect {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default)]
+    pub midi_routes: [Option<usize>; 16],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio_sources: Vec<AudioSource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -870,6 +881,7 @@ impl Project {
             audio_sources: vec![],
             audio_clips: vec![],
             master_fx: None,
+            midi_routes: [None; 16],
             tempos: vec![],
             meters: vec![],
             title: "Untitled".into(),
@@ -1242,6 +1254,13 @@ impl Project {
             return;
         }
         self.tracks.remove(index);
+        for route in &mut self.midi_routes {
+            match route {
+                Some(i) if *i == index => *route = None,
+                Some(i) if *i > index => *i -= 1,
+                _ => {}
+            }
+        }
         for c in &mut self.audio_clips {
             if c.track > index {
                 c.track -= 1;
@@ -1274,6 +1293,14 @@ impl Project {
         if let Some(fx) = &self.master_fx {
             fx.validate()?;
         }
+        if self
+            .midi_routes
+            .iter()
+            .flatten()
+            .any(|&i| i >= self.tracks.len())
+        {
+            return Err("Unknown MIDI destination.".into());
+        }
         if self.version != VERSION
             || !(40..=240).contains(&self.tempo)
             || self.swing > 100
@@ -1303,6 +1330,12 @@ impl Project {
         }
         let mut controls = 0;
         for (index, t) in self.tracks.iter().enumerate() {
+            if t.note_channel >= 16 {
+                return Err("Invalid instrument MIDI channel.".into());
+            }
+            for plugin in t.instrument.iter().chain(&t.plugin_fx) {
+                plugin.validate()?;
+            }
             if t.output
                 .is_some_and(|target| !self.can_route(index, target))
             {
@@ -1414,8 +1447,15 @@ impl Project {
             }
             p.version = 2;
         }
-        if matches!(p.version, 2..=7) {
-            if p.tracks.iter().any(|t| t.output.is_some()) {
+        if matches!(p.version, 2..=8) {
+            if p.tracks
+                .iter()
+                .any(|t| t.instrument.is_some() || t.plugin_fx.is_some() || t.note_channel != 0)
+                || p.midi_routes.iter().any(Option::is_some)
+            {
+                return Err("Channel plug-ins require version 9.".into());
+            }
+            if p.version < 8 && p.tracks.iter().any(|t| t.output.is_some()) {
                 return Err("Channel routing requires project version 8.".into());
             }
             if p.version < 7 && p.tracks.iter().any(|t| !t.chain.is_empty()) {

@@ -537,7 +537,25 @@ impl Studio {
                     }
                 });
                 ui.add_space(8.);
-                ui.label("R starts a pattern take. Play a controller or the Z–M keys. Space stops and keeps the take.");
+                ui.separator();
+                ui.label("MIDI routing for monitoring and pattern recording");
+                let mut ch=self.live.route_channel+1;
+                ui.add(egui::Slider::new(&mut ch,1..=16).text("Incoming MIDI channel"));
+                self.live.route_channel=ch-1;
+                let i=self.live.route_channel as usize;
+                let mut dest=self.project.midi_routes[i];
+                let label=|j:usize|format!("{:02}   {}",j+1,short(&self.project.tracks[j].name,22));
+                egui::ComboBox::from_id_salt("midi-routing")
+                    .width(280.).selected_text(dest.map_or("Follow selected channel".into(),label))
+                    .show_ui(ui,|ui|{
+                        ui.selectable_value(&mut dest,None,"Follow selected channel");
+                        for j in 0..self.project.tracks.len(){ui.selectable_value(&mut dest,Some(j),label(j));}
+                    });
+                if dest!=self.project.midi_routes[i]{
+                    self.before();self.project.midi_routes[i]=dest;
+                    self.live.input.lock().unwrap().clear_pending();self.stop();
+                }
+                ui.label("R starts a take. The typing keyboard follows the selection. Space stops and keeps the take.");
                 ui.horizontal(|ui| {
                     if ui.button("Refresh").clicked() { self.live.scan(); }
                     if ui.button("Close").clicked() { self.live.dialog = false; }

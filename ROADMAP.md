@@ -31,7 +31,7 @@ All 99 ordinary tests passed on Windows in both debug and release. Nextest repea
 
 ### Next milestone · external instruments
 
-- [ ] Run one instrument in a separate worker on a channel. Keep the existing master effect path available. Start with a synthetic test module and deterministic note and velocity input.
+- [x] Run a synthetic instrument in a separate worker with deterministic note and velocity input. The Windows test checks a VST3 module plus CLAP notes and MIDI fallback. Ctrl+F8 now routes MIDI monitoring and recorded notes.
 - [ ] Deliver sample-timed note starts, releases, transport resets and all-notes-off on stop. Cover loop boundaries, live monitoring, tempo changes and a lost worker.
 - [ ] Route the instrument through channel effects and groups, then verify recorded automation, preset recall, stem alignment and recovery without the installed plug-in.
 - [ ] Verify CLAP and VST3 independently with permitted local test instruments. Keep plug-in binaries out of the package.

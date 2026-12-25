@@ -1,4 +1,4 @@
-//! A single trusted stereo master effect runs in a disposable process.
+//! Each trusted instrument or effect runs in its own disposable process.
 //! The real-time callback never talks to a pipe or waits for the child.
 #[cfg(windows)]
 use crate::model::EffectValue;
@@ -25,6 +25,39 @@ mod lifetime;
 mod vst;
 pub const BLOCK: usize = 256;
 pub type Audio = [[f32; 2]; BLOCK];
+pub const MAX_EVENTS: usize = 512;
+/// Zero-based MIDI channel. A zero velocity is a release.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoteEvent {
+    pub offset: u8,
+    pub channel: u8,
+    pub key: u8,
+    pub velocity: u8,
+}
+impl NoteEvent {
+    fn pack(self) -> [u8; 4] {
+        [self.offset, self.channel, self.key, self.velocity]
+    }
+    fn unpack([offset, channel, key, velocity]: [u8; 4]) -> Self {
+        Self {
+            offset,
+            channel,
+            key,
+            velocity,
+        }
+    }
+}
+fn check_notes(notes: &[NoteEvent]) -> Result<(), String> {
+    if notes.len() > MAX_EVENTS
+        || !notes.is_sorted_by_key(|e| e.offset)
+        || notes.iter().any(|e| {
+            e.channel > 15 || e.key > 127 || e.velocity > 127 || e.offset as usize >= BLOCK
+        })
+    {
+        return Err("Invalid or overloaded instrument event block.".into());
+    }
+    Ok(())
+}
 const SILENCE: Audio = [[0.; 2]; BLOCK];
 const BYTES: usize = 8 * BLOCK;
 const BROKEN: &str = "Plug-in stopped responding or crashed. Dry audio restored.";
@@ -72,6 +105,7 @@ fn check_controls(controls: &[Control]) -> Result<(), String> {
 
 #[derive(Serialize, Deserialize)]
 struct Request {
+    instrument: bool,
     rate: u32,
     effect: Option<MasterEffect>,
 }
@@ -127,6 +161,7 @@ fn decode(bytes: &[u8; BYTES]) -> Audio {
 }
 
 pub struct Session {
+    pub instrument: bool,
     pub(crate) rate: u32,
     pid: u32,
     pub info: Info,
@@ -146,6 +181,23 @@ impl Session {
         module: &Path,
         rate: u32,
         effect: Option<MasterEffect>,
+    ) -> Result<Self, String> {
+        Self::open(exe, module, rate, effect, false)
+    }
+    pub fn instrument(
+        exe: &Path,
+        module: &Path,
+        rate: u32,
+        effect: Option<MasterEffect>,
+    ) -> Result<Self, String> {
+        Self::open(exe, module, rate, effect, true)
+    }
+    fn open(
+        exe: &Path,
+        module: &Path,
+        rate: u32,
+        effect: Option<MasterEffect>,
+        instrument: bool,
     ) -> Result<Self, String> {
         if let Some(e) = &effect {
             e.validate()?;
@@ -212,7 +264,11 @@ impl Session {
                 std::thread::sleep(Duration::from_millis(50));
             }
         });
-        let request = Request { rate, effect };
+        let request = Request {
+            rate,
+            effect,
+            instrument,
+        };
         send(&mut input, &request)?;
         let info = recv::<Result<Info, String>>(&mut output)??;
         info.check()?;
@@ -225,6 +281,7 @@ impl Session {
         }
         progress.store(2, Release);
         Ok(Self {
+            instrument,
             pid,
             rate,
             input,
@@ -290,10 +347,28 @@ impl Session {
         Ok(self.info.effect.clone())
     }
     pub fn process(&mut self, block: &Audio, reset: bool) -> Result<Audio, String> {
+        self.process_notes(block, reset, &[])
+    }
+    pub fn process_notes(
+        &mut self,
+        block: &Audio,
+        reset: bool,
+        notes: &[NoteEvent],
+    ) -> Result<Audio, String> {
+        check_notes(notes)?;
+        if !self.instrument && !notes.is_empty() {
+            return Err("Note events require an instrument.".into());
+        }
         self.progress.fetch_add(1, Release);
         let mut bytes = [0; BYTES];
+        let mut header = [0; 3 + MAX_EVENTS * 4];
+        header[0] = if reset { 2 } else { 1 };
+        header[1..3].copy_from_slice(&(notes.len() as u16).to_le_bytes());
+        for (dst, e) in header[3..].as_chunks_mut::<4>().0.iter_mut().zip(notes) {
+            dst.copy_from_slice(&e.pack());
+        }
         self.input
-            .write_all(&[if reset { 2 } else { 1 }])
+            .write_all(&header[..3 + notes.len() * 4])
             .and_then(|_| self.input.write_all(&encode(block)))
             .and_then(|_| self.input.flush())
             .and_then(|_| self.output.read_exact(&mut bytes))
@@ -321,7 +396,15 @@ trait Processor {
         hidden: bool,
         tick: &mut dyn FnMut() -> Result<(), String>,
     ) -> Result<Vec<u8>, String>;
-    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String>;
+    fn process(&mut self, input: &Audio, reset: bool) -> Result<Audio, String> {
+        self.process_notes(input, reset, &[])
+    }
+    fn process_notes(
+        &mut self,
+        input: &Audio,
+        reset: bool,
+        notes: &[NoteEvent],
+    ) -> Result<Audio, String>;
 }
 #[cfg(windows)]
 fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
@@ -397,10 +480,23 @@ pub fn run_child(path: PathBuf) {
         if !matches!(cmd[0], 1 | 2) {
             break;
         }
-        if stdin.read_exact(&mut bytes).is_err() {
+        let mut len = [0; 2];
+        if stdin.read_exact(&mut len).is_err() {
             break;
         }
-        let Ok(block) = plugin.process(&decode(&bytes), cmd[0] == 2) else {
+        let n = u16::from_le_bytes(len) as usize;
+        let mut data = [0; MAX_EVENTS * 4];
+        if n > MAX_EVENTS || stdin.read_exact(&mut data[..4 * n]).is_err() {
+            break;
+        }
+        let mut notes = [NoteEvent::default(); MAX_EVENTS];
+        for (dst, raw) in notes[..n].iter_mut().zip(data.as_chunks::<4>().0) {
+            *dst = NoteEvent::unpack(*raw);
+        }
+        if check_notes(&notes[..n]).is_err() || stdin.read_exact(&mut bytes).is_err() {
+            break;
+        }
+        let Ok(block) = plugin.process_notes(&decode(&bytes), cmd[0] == 2, &notes[..n]) else {
             break;
         };
         if stdout

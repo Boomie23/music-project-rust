@@ -157,6 +157,8 @@ While you edit, the app schedules a recovery snapshot 30 seconds after the first
 
 After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
 
+In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixed channel or follow the selection. One pattern take can capture several destinations. The computer keyboard follows the selection. Removing a destination restores the default for its inputs.
+
 ## Piano Roll editing
 
 Click **Tools** or press **Ctrl+T**. The tools affect selected notes, or the whole current channel if nothing is selected. Ctrl+Q moves starts to the nearest available snap grid line without shortening notes. Ctrl+L joins each group to the following start, leaving the final group unchanged. Ctrl+U chops notes into repeats at the snap interval.
@@ -177,7 +179,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–7 migrate on open. Saves use version 8, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–8 migrate on open. Saves use version 9, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

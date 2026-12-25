@@ -13,7 +13,7 @@ try {
     cargo build --offline --locked --manifest-path tests/fixtures/clap/Cargo.toml --target-dir $target
     if ($LASTEXITCODE) { throw 'Failed to build CLAP test module.' }
     Copy-Item -LiteralPath (Join-Path $target 'debug\examples\gain.dll') -Destination (Join-Path $target 'gain.vst3')
-    foreach ($file in 'probe.clap','exit.clap','stall.clap','noisy.clap','hold.clap') {
+    foreach ($file in 'probe.clap','exit.clap','stall.clap','noisy.clap','hold.clap','notes.clap','midi.clap','notes.vst3') {
         Copy-Item -LiteralPath (Join-Path $target 'debug\probe_effect.dll') -Destination (Join-Path $target $file)
     }
     $profile = @()

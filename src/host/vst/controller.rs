@@ -227,6 +227,7 @@ impl Controller {
             &SILENCE,
             false,
             changes.as_com_ref::<IParameterChanges>().unwrap().as_ptr(),
+            &[],
         )?;
         Ok(())
     }
