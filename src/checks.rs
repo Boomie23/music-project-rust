@@ -1025,7 +1025,7 @@ fn sampler_trim_apply_cancel_undo() {
                     && rect.left() >= 0.
                     && rect.right() <= size[0]
             );
-            tap(&mut a, rect.min + egui::vec2(95., 142.));
+            tap(&mut a, rect.min + egui::vec2(15., 142.));
             assert!(a.fx.as_ref().unwrap().draft.tracks[0].sampler.start > 0);
             assert_eq!(a.project, p);
             a.close_fx(apply);

@@ -321,6 +321,8 @@ pub struct Sampler {
     pub reverse: bool,
     pub mode: Playback,
     pub slices: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cuts: Option<[u32; 15]>,
 }
 impl Default for Sampler {
     fn default() -> Self {
@@ -331,6 +333,7 @@ impl Default for Sampler {
             reverse: false,
             mode: Playback::OneShot,
             slices: 1,
+            cuts: None,
         }
     }
 }
@@ -347,9 +350,29 @@ impl Sampler {
             .min(16)
             .min(108u8.saturating_sub(self.root) as usize) as u8
     }
-    pub fn slice_boundary(self, frames: usize, i: u8) -> usize {
+    pub fn slice_boundary(&self, frames: usize, i: u8) -> usize {
+        if i > 0 && i < self.slices {
+            if let Some(cuts) = self.cuts.as_ref() {
+                return cuts[i as usize - 1] as usize;
+            }
+        }
         let start = self.start as usize;
         start + (self.stop(frames) - start) * i as usize / self.slices as usize
+    }
+    pub fn move_cut(&mut self, frames: usize, i: u8, pos: u32) {
+        if i == 0 || i >= self.slices {
+            return;
+        }
+        let lo = self.slice_boundary(frames, i - 1) as u32 + 1;
+        let hi = self.slice_boundary(frames, i + 1) as u32 - 1;
+        if self.cuts.is_none() {
+            let mut cuts = [0; 15];
+            for j in 1..self.slices {
+                cuts[j as usize - 1] = self.slice_boundary(frames, j) as u32;
+            }
+            self.cuts = Some(cuts);
+        }
+        self.cuts.as_mut().unwrap()[i as usize - 1] = pos.clamp(lo, hi);
     }
     fn valid(self, sample: Option<&Sample>) -> bool {
         let Some(sample) = sample else {
@@ -360,6 +383,14 @@ impl Sampler {
             && (self.start as usize) < end
             && end <= sample.pcm.len()
             && (1..=self.slice_limit(sample.pcm.len())).contains(&self.slices)
+            && self.cuts.is_none_or(|cuts| {
+                self.slices > 1
+                    && cuts[self.slices as usize - 1..].iter().all(|&x| x == 0)
+                    && (0..self.slices).all(|i| {
+                        self.slice_boundary(sample.pcm.len(), i)
+                            < self.slice_boundary(sample.pcm.len(), i + 1)
+                    })
+            })
     }
     pub fn rescale(&mut self, old: usize, new: usize) {
         if old == 0 || new == 0 {
@@ -369,6 +400,18 @@ impl Sampler {
         self.start = scale(self.start).min(new as u32 - 1);
         self.end = self.end.map(|v| scale(v).clamp(self.start + 1, new as u32));
         self.slices = self.slices.min(self.slice_limit(new));
+        if let Some(mut cuts) = self.cuts.take() {
+            let mut last = self.start;
+            for i in 1..self.slices {
+                let high = self.stop(new) as u32 - u32::from(self.slices - i);
+                last = scale(cuts[i as usize - 1]).clamp(last + 1, high);
+                cuts[i as usize - 1] = last;
+            }
+            cuts[self.slices as usize - 1..].fill(0);
+            if self.slices > 1 {
+                self.cuts = Some(cuts);
+            }
+        }
     }
 }
 impl Track {

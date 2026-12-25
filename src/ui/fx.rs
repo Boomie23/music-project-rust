@@ -17,7 +17,8 @@ pub(crate) struct FxEditor {
     page: Page,
     bar: usize,
     peaks: Vec<f32>,
-    left_edge: bool,
+    edge: u8,
+    no_hits: bool,
 }
 
 impl Studio {
@@ -26,7 +27,8 @@ impl Studio {
         self.fx = Some(FxEditor {
             length: 100,
             peaks: Vec::new(),
-            left_edge: true,
+            edge: 0,
+            no_hits: false,
             task: None,
             message: String::new(),
             draft: self.project.clone(),
@@ -117,7 +119,13 @@ impl Studio {
         let track = &mut editor.draft.tracks[index];
         if editor.page == Page::Sampler {
             let before = track.sampler;
-            if let Some(key) = sampler_panel(ui, track, &mut editor.peaks, &mut editor.left_edge) {
+            if let Some(key) = sampler_panel(
+                ui,
+                track,
+                &mut editor.peaks,
+                &mut editor.edge,
+                &mut editor.no_hits,
+            ) {
                 self.preview = Some(Audition::Channel(index, key));
             }
             self.revision |= before != track.sampler;
@@ -456,12 +464,14 @@ fn sampler_panel(
     ui: &mut egui::Ui,
     t: &mut Track,
     peaks: &mut Vec<f32>,
-    left: &mut bool,
+    edge: &mut u8,
+    no_hits: &mut bool,
 ) -> Option<u8> {
     let sample = t.sample.as_ref()?;
     let n = sample.pcm.len();
     let s = &mut t.sampler;
     let mut end = s.stop(n) as u32;
+    let original = (s.start, end, s.slices);
     if peaks.is_empty() {
         for k in 0..440 {
             let a = k * n / 440;
@@ -475,20 +485,27 @@ fn sampler_panel(
             peaks.push(peak as f32 / 32768.);
         }
     }
-    ui.label("Drag the nearest edge to trim playback. The original audio stays intact.");
+    ui.label("Drag orange edges to trim or white lines to move slice boundaries.");
     let (r, response) =
         ui.allocate_exact_size(egui::vec2(440., 96.), egui::Sense::click_and_drag());
     if let Some(pos) = response.interact_pointer_pos() {
         let frame = (((pos.x - r.left()) / r.width()).clamp(0., 1.) * n as f32).round() as u32;
         if response.drag_started() || response.clicked() {
             let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
-            *left = (origin.x - r.left()) / r.width() < (s.start + end) as f32 / (2. * n as f32);
+            let at = ((origin.x - r.left()) / r.width() * n as f32) as usize;
+            *edge = (0..=s.slices)
+                .min_by_key(|&i| s.slice_boundary(n, i).abs_diff(at))
+                .unwrap_or(0);
         }
         if response.dragged() || response.clicked() {
-            if *left {
+            if *edge == 0 {
                 s.start = frame.min(end - 1)
             } else {
-                end = frame.clamp(s.start + 1, n as u32)
+                if *edge >= s.slices {
+                    end = frame.clamp(s.start + 1, n as u32)
+                } else {
+                    s.move_cut(n, *edge, frame)
+                }
             }
         }
     }
@@ -547,7 +564,7 @@ fn sampler_panel(
     let limit = s.slice_limit(n);
     s.slices = s.slices.min(limit);
     ui.horizontal(|ui| {
-        ui.add(egui::Slider::new(&mut s.slices, 1..=limit).text("Equal slices"));
+        ui.add(egui::Slider::new(&mut s.slices, 1..=limit).text("Slices"));
         if s.slices == 1 {
             ui.label("Pitched playback");
         } else {
@@ -556,6 +573,30 @@ fn sampler_panel(
                 keyname(s.root),
                 keyname(s.root + s.slices - 1)
             ));
+        }
+    });
+    if original != (s.start, end, s.slices) {
+        s.cuts = None;
+        *no_hits = false;
+    }
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(limit > 1, egui::Button::new("Detect hits"))
+            .clicked()
+        {
+            *no_hits = !engine::detect_hits(sample, s);
+        }
+        if ui
+            .add_enabled(s.cuts.is_some(), egui::Button::new("Space evenly"))
+            .clicked()
+        {
+            s.cuts = None;
+            *no_hits = false;
+        }
+        if *no_hits {
+            ui.label("No separate hits found.");
+        } else if s.cuts.is_some() {
+            ui.label("Changing trim or count resets cuts.");
         }
     });
     if s.slices == 1 {

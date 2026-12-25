@@ -2,7 +2,7 @@
 
 ## 0.3.0 · In development
 
-- Play up to 16 equal slices from one sample channel with labeled audition keys.
+- Play up to 16 even, automatically detected or manually adjusted slices from one sample channel with labeled audition keys.
 - The Sampler edits playback without changing the source WAV. Projects now save as version 4 and presets as version 2. Open older files and use Save As to keep copies for previous builds.
 - Four additional synthesized instruments bring the bank to 16 sounds. The Browser scrolls independently of the Rack. The new voices work with MIDI program changes.
 

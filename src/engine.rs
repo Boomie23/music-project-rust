@@ -100,7 +100,7 @@ struct Voice {
     seed: u32,
     prev: f32,
 }
-fn sample_index(region: Sampler, frames: usize, i: usize) -> Option<usize> {
+fn sample_index(region: &Sampler, frames: usize, i: usize) -> Option<usize> {
     let start = region.start as usize;
     let len = region.stop(frames).min(frames).saturating_sub(start);
     if len == 0 {
@@ -328,7 +328,7 @@ impl Voice {
             if let Some(sample) = &track.sample {
                 let f = x * sample.rate as f32;
                 let i = f as usize;
-                let region = self.region;
+                let region = &self.region;
                 let a = sample_index(region, sample.pcm.len(), i);
                 let b = sample_index(region, sample.pcm.len(), i + 1);
                 let read = |pcm: &[i16]| {
@@ -950,7 +950,7 @@ fn bounded_sample_read_and_release() {
     };
     let indices = |s| {
         (0..7)
-            .map(|i| sample_index(s, 5, i).unwrap_or(99))
+            .map(|i| sample_index(&s, 5, i).unwrap_or(99))
             .collect::<Vec<_>>()
     };
     assert_eq!(indices(s), [1, 2, 3, 99, 99, 99, 99]);
@@ -981,4 +981,52 @@ fn bounded_sample_read_and_release() {
     assert!(engine.voices.iter().any(|v| v.age == 500 && v.length > 500));
     engine.monitor(&p, 0, 0, 60, 0);
     assert!(engine.voices.iter().all(|v| v.length <= 644));
+}
+
+/// User-requested analysis on the editor thread. Keep each attack in the new slice.
+pub fn detect_hits(sample: &Sample, region: &mut Sampler) -> bool {
+    let n = sample.pcm.len();
+    let limit = region.slice_limit(n);
+    if limit < 2 {
+        return false;
+    }
+    let start = region.start as usize;
+    let end = region.stop(n);
+    let level = |i: usize| {
+        sample.pcm[i]
+            .unsigned_abs()
+            .max(sample.right.get(i).map_or(0, |x| x.unsigned_abs())) as u32
+    };
+    let peak = (start..end).map(level).max().unwrap_or_default();
+    if peak < 64 {
+        return false;
+    }
+    let window = (sample.rate as usize / 250).max(1);
+    let gap = sample.rate as usize / 25;
+    let mut previous = 0;
+    let mut last = None;
+    let mut cuts = [0; 15];
+    let mut count = 1;
+    for a in (start..end).step_by(window) {
+        let b = end.min(a + window);
+        let current = (a..b).map(level).max().unwrap_or_default();
+        if current >= peak / 10 && current > previous * 2 && last.is_none_or(|v| a >= v + gap) {
+            let onset = (a..b).find(|&i| level(i) >= current / 5).unwrap_or(a);
+            if last.is_some() {
+                cuts[count - 1] = onset as u32;
+                count += 1;
+                if count == limit as usize {
+                    break;
+                }
+            }
+            last = Some(onset);
+        }
+        previous = current.max(previous * 3 / 4);
+    }
+    if count == 1 {
+        return false;
+    }
+    region.slices = count as u8;
+    region.cuts = Some(cuts);
+    true
 }

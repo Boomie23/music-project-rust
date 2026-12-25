@@ -140,6 +140,7 @@ fn portable_sample_and_project_roundtrip() {
     let settings = Sampler {
         root: 48,
         slices: 1,
+        cuts: None,
         start: 1,
         end: Some(2),
         reverse: true,
@@ -1409,4 +1410,53 @@ fn slices_preserve_pitch_isolate_channels_and_render_like_playback() {
     p.tracks[0].sampler.slices = 2;
     p.tracks[0].sampler.root = 107;
     assert!(p.validate().is_err());
+}
+
+#[test]
+fn detect_stereo_attacks_drag_save_and_rescale() {
+    let mut sample = Sample {
+        rate: 48000,
+        pcm: vec![0; 18000],
+        right: vec![0; 18000],
+    };
+    let mut settings = Sampler {
+        start: 500,
+        end: Some(17000),
+        slices: 2,
+        ..Default::default()
+    };
+    settings.move_cut(18000, 1, 7000);
+    let original = settings;
+    assert!(!detect_hits(&sample, &mut settings));
+    assert_eq!(settings, original);
+    sample.pcm[100] = 16000;
+    sample.pcm[901..1100].fill(20000);
+    sample.right[4500..4900].fill(-14000);
+    sample.pcm[12001..12400].fill(18000);
+    sample.right[17500] = 16000;
+    assert!(detect_hits(&sample, &mut settings));
+    assert_eq!(settings.slices, 3);
+    assert_eq!(&settings.cuts.unwrap()[..2], &[4500, 12001]);
+    settings.move_cut(18000, 1, 15000);
+    assert_eq!(settings.slice_boundary(18000, 1), 12000);
+    settings.move_cut(18000, 1, 4600);
+    let mut t = Track::new(Sound::Sample);
+    t.sample = Some(sample.into());
+    t.sampler = settings;
+    let mut p = Project::empty();
+    p.set_sound(0, t);
+    let file = temp("detected.music");
+    p.save(&file).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    p.tracks[0].sampler.cuts.as_mut().unwrap()[1] = 4600;
+    assert!(p.save(&file).is_err());
+    assert_eq!(Project::load(&file).unwrap().tracks[0].sampler, settings);
+    std::fs::remove_file(file).unwrap();
+    settings.rescale(18000, 9000);
+    assert_eq!(&settings.cuts.unwrap()[..2], &[2300, 6001]);
+    settings.rescale(9000, 2);
+    assert_eq!(settings.slices, 2);
+    assert_eq!(settings.slice_boundary(2, 1), 1);
+    settings.rescale(2, 1);
+    assert_eq!(settings.cuts, None);
 }
