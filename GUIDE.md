@@ -32,7 +32,7 @@
 
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
-**F10 / F11** Audio devices / Plug-in browser and master effect.
+**F10 / F11** Audio devices / Instruments, channel effects and master effect.
 
 **Ctrl+F8 / R / Shift+R** MIDI input / Record notes / Record a microphone or line input.
 
@@ -148,15 +148,19 @@
 
 **Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
 
-**Master plug-in · F11** Scan a folder and select a trusted Windows x64 stereo CLAP or VST3 effect. Load defaults starts a separate process with your Windows permissions. One effect processes the master mix. External instruments are unsupported.
+**Plug-ins · F11** Choose Instrument, Channel effect or Master. Select the destination track, scan a folder and select a trusted Windows x64 CLAP or VST3 file. Check its path. Load defaults starts a separate process with your Windows permissions.
 
-**Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. A crashed helper leaves dry playback. Retry reloads the last accepted settings. The added delay in F11 excludes device latency.
+**Instrument** One plug-in plays the channel’s notes and velocities in place of its built-in sound. MIDI out selects a note channel inside the plug-in. Bypass brings the original sound back. Play the pattern or close F11 to use the typing keyboard.
+
+**Channel effect** One stereo processor acts on this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
+
+**Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. If a channel host stops, the external instrument goes silent and the effect passes dry audio. Retry reloads the last accepted settings. The added delay in F11 excludes device latency.
 
 **Editor** Opens a temporary native plug-in window where supported. Close it to apply settings after validation. Cancel operation discards the changes. Playback keeps the previous settings during editing.
 
 **Controls** Search the plug-in’s editable parameters even if it has no editor. Each slider uses a percentage of the available range. Reset sets one parameter to its default. Apply controls tests your settings in a fresh host and keeps the edit as one undo step.
 
-**Reopen an effect** Projects store settings without executable paths. Select the matching trusted module in F11 and choose Restore saved effect. Reconnect or bypass before exporting.
+**Reopen a project** Projects store settings without executable paths. Choose each saved slot and the matching trusted module in F11, then choose Restore saved plug-in. Reconnect or bypass each active slot before exporting WAVs or stems.
 
 ## Devices and recording
 

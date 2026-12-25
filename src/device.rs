@@ -2,7 +2,7 @@ use crate::live::Input;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use music_project::host::Live;
 use music_project::{
-    engine::{CapturePlan, Engine, Mode, Tape},
+    engine::{self, CapturePlan, Engine, Mode, Tape},
     model::*,
 };
 use std::sync::atomic::Ordering::Relaxed;
@@ -44,6 +44,8 @@ impl Default for Transport {
 }
 #[derive(Default)]
 struct Mailbox {
+    channels: Option<Option<engine::LiveChannels>>,
+    old_channels: Option<engine::LiveChannels>,
     route: Option<Option<Live>>,
     old_route: Option<Live>,
     pending: Option<Arc<Project>>,
@@ -63,6 +65,11 @@ pub struct Device {
     pub io: io::AudioIo,
 }
 impl Device {
+    pub fn channels(&self, bank: Option<engine::LiveChannels>) {
+        let mut bus = self.bus.lock().unwrap();
+        bus.old_channels.take();
+        bus.channels = Some(bank);
+    }
     pub fn open(project: &Project, input: &Input, settings: &Settings) -> Result<Self, String> {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let (device, config, format) = settings.output_config()?;
@@ -104,6 +111,7 @@ impl Device {
         let snapshot = p.map(|s| Arc::new(s.clone()));
         let mut bus = self.bus.lock().unwrap();
         bus.retired.take();
+        bus.old_channels.take();
         bus.old_route.take();
         if snapshot.is_some() {
             bus.pending = snapshot
@@ -171,6 +179,9 @@ where
                 }
                 // Skip a UI handoff rather than waiting on a lock in the device callback.
                 if let Ok(mut bus) = events.try_lock() {
+                    if let Some(bank) = bus.channels.take() {
+                        bus.old_channels = engine.replace_channels(bank);
+                    }
                     if let Some(route) = bus.route.take() {
                         bus.old_route = std::mem::replace(&mut effect, route);
                     }

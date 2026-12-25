@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Play a VST3 or CLAP instrument on each channel, insert an external stereo processor before the mixer and export aligned WAVs and stems. Reconnect trusted modules in F11 after reopening.
+- Route incoming MIDI channels independently to instruments with Ctrl+F8. Set the outgoing note channel for each plug-in in F11.
 - Play up to 16 even, automatically detected or manually adjusted slices from one sample channel with labeled audition keys.
 - Build chords, strum, quantize, chop, join and mirror notes in Piano Roll Tools.
 - Route channels into nested mixer groups. Group mute, solo, inserts and stem export follow those routes.
@@ -9,7 +11,7 @@
 - Draw volume and pan automation directly below the Playlist, aligned to the visible bars.
 - Arrange embedded WAVs directly on Playlist lanes. Move, copy, split and fade placements, route them through the mixer and export stems.
 - Map up to 15 additional WAVs per sample channel by key and velocity. Projects and sound presets embed the complete map.
-- The Sampler edits playback without changing the source WAV. Projects now save as version 8 and presets as version 3. Open older files and use Save As to keep copies for previous builds.
+- The Sampler edits playback without changing the source WAV. Projects now save as version 9 and presets as version 3. Open older files and use Save As to keep copies for previous builds.
 - Four additional synthesized instruments bring the bank to 16 sounds. The Browser scrolls independently of the Rack. The new voices work with MIDI program changes.
 
 - F1 shows the application version and source revision. Windows packages carry the same identifiers and include a checksum for the executable.

@@ -113,6 +113,7 @@ struct Studio {
     clip_edit: Option<(usize, AudioClip)>,
     clip_waves: ui::ClipWaves,
     master: master::Master,
+    channel_hosts: master::ChannelHosts,
     flp: Option<music_project::flp::Import>,
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
@@ -187,6 +188,7 @@ impl Studio {
             clip_edit: None,
             clip_waves: Default::default(),
             master: master::Master::default(),
+            channel_hosts: Default::default(),
             flp: None,
             plugins: ui::Plugins::default(),
             fx: None,
@@ -283,6 +285,7 @@ impl Studio {
         self.touch()
     }
     fn touch(&mut self) {
+        self.master.cancel_channel_edit();
         self.dirty = true;
         if let Some(store) = &mut self.recovery {
             store.changed();
@@ -415,6 +418,7 @@ impl Studio {
     }
     fn reset(&mut self, p: Project, path: Option<PathBuf>) {
         self.forget_master();
+        self.forget_channels();
         self.project = p;
         self.rename = None;
         self.automation_open = false;
@@ -564,6 +568,7 @@ impl Studio {
                 ) {
                     let p = self.project.clone();
                     let binding = self.master.exporter(&p);
+                    let paths = self.channel_hosts.paths(&p);
                     let (tx, rx) = mpsc::channel();
                     self.exporting = Some(rx);
                     self.status = if midi {
@@ -575,8 +580,15 @@ impl Studio {
                         let result = if midi {
                             music_project::midi::export(&p, mode, &path)
                         } else {
-                            master::for_render(binding, &p)
-                                .and_then(|host| engine::export_with_effect(&p, mode, &path, host))
+                            master::for_render(binding, &p).and_then(|host| {
+                                engine::export_with_channels(
+                                    &p,
+                                    mode,
+                                    &path,
+                                    host,
+                                    master::channel_render(&paths, &p)?,
+                                )
+                            })
                         }
                         .map(|_| format!("Exported {}", path.display()));
                         let _ = tx.send(result);
@@ -611,6 +623,7 @@ impl Studio {
     fn render_stems(&mut self, parent: PathBuf, mode: Mode) {
         let project = self.project.clone();
         let binding = self.master.exporter(&project);
+        let paths = self.channel_hosts.paths(&project);
         let (tx, rx) = mpsc::channel();
         let progress = Arc::new(AtomicU8::new(0));
         self.exporting = Some(rx);
@@ -619,9 +632,14 @@ impl Studio {
         std::thread::spawn(move || {
             let result = master::for_render(binding, &project)
                 .and_then(|host| {
-                    engine::export_stems_with_effect(&project, mode, &parent, host, |percent| {
-                        progress.fetch_max(percent, Relaxed) != u8::MAX
-                    })
+                    engine::export_stems_with_channels(
+                        &project,
+                        mode,
+                        &parent,
+                        host,
+                        master::channel_render(&paths, &project)?,
+                        |percent| progress.fetch_max(percent, Relaxed) != u8::MAX,
+                    )
                 })
                 .map(|folder| format!("Exported {}", folder.display()));
             let _ = tx.send(result);
@@ -964,6 +982,7 @@ impl Studio {
                 self.status = format!("Recovery snapshot failed • {e}");
             }
         }
+        self.poll_channels();
         if let Some(device) = &self.device {
             self.transport.track = self.track;
             let (position, levels, error) = device.update(

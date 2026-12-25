@@ -1049,7 +1049,7 @@ impl Studio {
             let selected = self.track == i;
             if s.button(
                 button,
-                &short(&self.project.tracks[i].name, 16),
+                &short(channel_name(&self.project.tracks[i]), 16),
                 if selected {
                     tint(RAISED, c, 0.2)
                 } else {
@@ -1445,6 +1445,8 @@ impl Studio {
             } else {
                 let t = &self.project.tracks[i];
                 let active = t.insert != Insert::default()
+                    || t.plugin_fx.is_some()
+                    || t.instrument.is_some()
                     || t.output.is_some()
                     || !t.chain.is_empty()
                     || !t.level_lane.0.is_empty()
@@ -1462,7 +1464,10 @@ impl Studio {
             let name = if master {
                 "Master".to_string()
             } else {
-                short(&self.project.tracks[i].name, ((cw - 10.) / 7.8) as usize)
+                short(
+                    channel_name(&self.project.tracks[i]),
+                    ((cw - 10.) / 7.8) as usize,
+                )
             };
             let nr = rect(x, y + 28., cw, 25.);
             s.center(nr, &name, 14., c);
@@ -1558,4 +1563,13 @@ impl Studio {
             }
         }
     }
+}
+
+fn channel_name(track: &Track) -> &str {
+    if !track.custom_name {
+        if let Some(instrument) = track.active_instrument() {
+            return &instrument.name;
+        }
+    }
+    &track.name
 }

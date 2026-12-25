@@ -542,6 +542,12 @@ fn valid_zones(zones: &[Zone], sound: Sound) -> bool {
 }
 
 impl Track {
+    pub fn active_instrument(&self) -> Option<&MasterEffect> {
+        self.instrument.as_ref().filter(|s| !s.bypass)
+    }
+    pub fn active_plugin_fx(&self) -> Option<&MasterEffect> {
+        self.plugin_fx.as_ref().filter(|s| !s.bypass && s.wet != 0)
+    }
     pub fn zone_index(&self, key: u8, velocity: u8) -> Option<usize> {
         self.zones.iter().position(|z| z.matches(key, velocity))
     }
@@ -751,7 +757,7 @@ impl MasterEffect {
             || self.state.len() > STATE_LIMIT
             || !(self.id.starts_with("CLAP/") || self.id.starts_with("VST3/"))
         {
-            return Err("Invalid master plug-in or state size".into());
+            return Err("Invalid plug-in or state size".into());
         }
         Ok(())
     }
@@ -819,6 +825,11 @@ fn default_lanes() -> Vec<String> {
     (1..=LANES).map(|i| format!("Track {i}")).collect()
 }
 impl Project {
+    pub fn uses_channels(&self) -> bool {
+        self.tracks
+            .iter()
+            .any(|t| t.active_instrument().is_some() || t.active_plugin_fx().is_some())
+    }
     pub fn active_effect(&self) -> Option<&MasterEffect> {
         self.master_fx.as_ref().filter(|e| !e.bypass && e.wet > 0)
     }
@@ -1482,7 +1493,17 @@ impl Project {
             .chain(self.audio_sources.iter().map(|s| &s.sample))
             .map(|s| s.pcm.len() + s.right.len())
             .sum();
-        if values > 10_000_000 {
+        let states: usize = self
+            .master_fx
+            .iter()
+            .chain(
+                self.tracks
+                    .iter()
+                    .flat_map(|t| t.instrument.iter().chain(&t.plugin_fx)),
+            )
+            .map(|fx| fx.state.len())
+            .sum();
+        if values.saturating_add(states) > 10_000_000 {
             write_portable(std::io::sink(), self)?;
         }
         Ok(())

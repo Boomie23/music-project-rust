@@ -3,7 +3,9 @@
 #[cfg(windows)]
 use crate::model::EffectValue;
 use crate::model::{err, MasterEffect, CONTROL_LIMIT};
+pub(crate) mod channel;
 mod live;
+pub use channel::{Channels, Pair, Paths};
 pub use live::{Live, Monitor};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};

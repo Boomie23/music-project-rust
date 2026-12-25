@@ -317,3 +317,170 @@ fn note_offsets_velocity_channel_release_and_reset() {
         assert!(Session::instrument(app(), &fixture(name), 48000, None).is_err());
     }
 }
+
+fn channel_project(module: &str) -> (Project, Vec<Paths>) {
+    let mut p = Project::empty();
+    p.tempo = 240;
+    let mut paths = vec![Paths::default(); p.tracks.len()];
+    let instrument = fixture(module);
+    p.tracks[0].instrument = Some(
+        Session::instrument(app(), &instrument, 48000, None)
+            .unwrap()
+            .info
+            .effect
+            .clone(),
+    );
+    p.tracks[0].note_channel = 8;
+    let mut fx = run("probe.clap", None).info.effect.clone();
+    fx.state = vec![25].into();
+    fx.wet = 50;
+    p.tracks[0].plugin_fx = Some(fx);
+    paths[0] = Paths {
+        instrument: Some(instrument),
+        effect: Some(fixture("probe.clap")),
+    };
+    p.arrangement[0][0] = Some(0);
+    p.patterns[0].notes.push(Note {
+        velocity: 127,
+        ..Note::new(0, 1, 60, 2)
+    });
+    (p, paths)
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
+    use music_project::engine::{self, Mode, RATE};
+    for module in ["notes.vst3", "notes.clap"] {
+        let (mut p, paths) = channel_project(module);
+        p.tracks[0].output = Some(1);
+        p.tracks[1].name = "Bus".into();
+        p.tracks[1].chain.push(EffectSlot::new(Processor::Drive));
+        p.tracks[1].chain[0].mix_lane.edit(3, Some(12));
+        p.tracks[0].level_lane.edit(2, Some(48));
+        p.tracks[0].pan_lane.edit(3, Some(60));
+        p.patterns[0].notes.push(Note::new(2, 2, 60, 2));
+        p.tracks[2].output = Some(1);
+        p.master_fx = Some(run("probe.clap", None).info.effect.clone());
+        let project = fixture("channel.music");
+        p.save(&project).unwrap();
+        assert!(!std::fs::read_to_string(&project)
+            .unwrap()
+            .contains("host-fixtures"));
+        let loaded = Project::load(&project).unwrap();
+        assert_eq!(loaded, p);
+        let master = || Some(run("probe.clap", p.master_fx.clone()));
+        let hosts = || Some(Channels::open(app(), &loaded, &paths, RATE).unwrap());
+        let file = fixture("channel.wav");
+        engine::export_with_channels(&loaded, Mode::Song, &file, master(), hosts()).unwrap();
+        let data = std::fs::read(&file).unwrap();
+        // Equivalent stereo test pulse: velocity 127 and channel 8, 50% wet at gain 0.25.
+        let mut reference = loaded.clone();
+        reference.tracks[0].instrument = None;
+        reference.tracks[0].plugin_fx = None;
+        reference.patterns[0].notes.remove(0);
+        let mut wav = Track::new(Sound::Sample);
+        wav.sample = Some(
+            Sample {
+                rate: RATE,
+                pcm: vec![20480; 6000],
+                right: vec![10240; 6000],
+            }
+            .into(),
+        );
+        reference.place_audio(wav, 0, 1, 1, 2).unwrap();
+        let expected = fixture("channel-reference.wav");
+        engine::export_with_effect(&reference, Mode::Song, &expected, master()).unwrap();
+        let compare = |path: &Path| {
+            let other = std::fs::read(path).unwrap();
+            assert!(
+                data == other,
+                "{module}, first difference at {:?}",
+                data.iter().zip(other).position(|(a, b)| *a != b)
+            );
+        };
+        compare(&expected);
+        let folder = engine::export_stems_with_channels(
+            &loaded,
+            Mode::Song,
+            file.parent().unwrap(),
+            master(),
+            hosts(),
+            |_| true,
+        )
+        .unwrap();
+        compare(&folder.join("00 Mix.wav"));
+        let stem = folder.join("02 Bus.wav");
+        let mut reader = hound::WavReader::open(&stem).unwrap();
+        assert_eq!(
+            reader.samples::<f32>().position(|v| v.unwrap() != 0.),
+            Some(6000)
+        );
+        drop(reader);
+        for name in ["00 Mix.wav", "02 Bus.wav", "FX Echo.wav"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        std::fs::remove_dir(folder).unwrap();
+        assert!(Channels::open(app(), &loaded, &[], RATE).is_err());
+        assert!(engine::export_with_effect(&loaded, Mode::Song, &file, master()).is_err());
+        compare(&file);
+        let mut broken = paths;
+        broken[0].effect = Some(fixture("exit.clap"));
+        let channels = Channels::open(app(), &loaded, &broken, RATE).unwrap();
+        assert!(
+            engine::export_with_channels(&loaded, Mode::Song, &file, master(), Some(channels))
+                .is_err()
+        );
+        compare(&file);
+        for path in [file, expected, project] {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn channel_live_monitor_tracks_note_off_reset_and_latency() {
+    use music_project::engine::{Engine, LiveChannels, Mode, RATE};
+    let (p, paths) = channel_project("midi.clap");
+    let (bank, monitors) =
+        LiveChannels::prepare(Channels::open(app(), &p, &paths, RATE).unwrap(), 512);
+    let latency = bank.latency;
+    let m = monitors[0].as_ref().unwrap();
+    let mut e = Engine::new(RATE, &p);
+    e.replace_channels(Some(bank));
+    e.reset(&p, 0);
+    for pass in 0..2 {
+        e.monitor(&p, 0, 3, 61, 127);
+        for i in 0..latency + BLOCK * 3 {
+            if pass == 0 && i == BLOCK + 91 {
+                e.monitor(&p, 4, 3, 61, 0);
+            }
+            let sample = e.frame(&p, Mode::Song, false);
+            if i < latency {
+                assert_eq!(sample, [0.; 2]);
+            }
+            if pass == 0 && i > latency + BLOCK + 125 {
+                assert!(
+                    sample.iter().all(|v| v.abs() < 1e-12),
+                    "filter tail {sample:?}"
+                );
+            }
+            if i == latency || pass == 1 && i == latency + BLOCK + 125 {
+                assert!(sample[0] > 0.1 && sample[1] > 0.04);
+            }
+            if (i + 1) % BLOCK == 0 {
+                let start = std::time::Instant::now();
+                while m.completed() < (pass * (latency / BLOCK + 3) + ((i + 1) / BLOCK)) {
+                    assert!(!m.failed() && start.elapsed().as_secs() < 3);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+        }
+        e.reset(&p, 0);
+    }
+    for _ in 0..latency + BLOCK {
+        assert_eq!(e.frame(&p, Mode::Song, false), [0.; 2]);
+    }
+    assert!(!m.failed());
+}

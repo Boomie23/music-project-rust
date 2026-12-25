@@ -101,9 +101,20 @@ pub fn export_stems_with_effect(
     mode: Mode,
     parent: &Path,
     session: Option<Session>,
+    progress: impl FnMut(u8) -> bool,
+) -> Result<PathBuf, String> {
+    export_stems_with_channels(p, mode, parent, session, None, progress)
+}
+pub fn export_stems_with_channels(
+    p: &Project,
+    mode: Mode,
+    parent: &Path,
+    session: Option<Session>,
+    channels: Option<crate::host::Channels>,
     mut progress: impl FnMut(u8) -> bool,
 ) -> Result<PathBuf, String> {
     let frames = render_frames(p, mode)?;
+    let mut sources = Offline::new(p, frames, channels)?;
     let mut used = [false; MAX_TRACKS];
     let mut mark = |id: usize| {
         for n in &p.patterns[id].notes {
@@ -168,7 +179,13 @@ pub fn export_stems_with_effect(
             if frame.is_multiple_of(4096) && !progress((frame * 100 / frames) as u8) {
                 return Err("Stem export cancelled.".into());
             }
-            let output = engine.mix_frame(p, mode, true, Some(&mut taps));
+            let output = engine.mix_frame(
+                p,
+                mode,
+                true,
+                Some(&mut taps),
+                Offline::next(&mut sources, p, mode)?,
+            );
             for (i, writer) in &mut stems {
                 for x in taps[*i] {
                     writer.write_sample(x).map_err(err)?;

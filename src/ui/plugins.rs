@@ -64,7 +64,7 @@ impl Plugins {
         ui.set_width(540.);
         ui.label("CLAP and VST3    /    Windows x64");
         ui.small(
-            "Scanning never loads a library. Select an effect to review its path before loading.",
+            "Scanning never loads a library. Select a plug-in to review its path before loading.",
         );
         ui.horizontal(|ui| {
             if self.task.is_some() {
@@ -106,7 +106,7 @@ impl Plugins {
         );
         let query = self.search.to_lowercase();
         egui::ScrollArea::vertical()
-            .max_height(205.)
+            .max_height(165.)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let mut shown = 0;

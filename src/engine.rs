@@ -4,7 +4,10 @@ use crate::model::*;
 use std::f32::consts::TAU;
 use std::path::Path;
 
+mod channels;
 mod clips;
+pub use channels::LiveChannels;
+use channels::{Events, Inputs, Offline};
 mod fx;
 pub use clips::{clip_steps, cut_audio};
 mod recording;
@@ -12,7 +15,7 @@ pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
 mod stretch;
 use crate::host::{Session, BLOCK};
-pub use stems::{export_stems, export_stems_with_effect};
+pub use stems::{export_stems, export_stems_with_channels, export_stems_with_effect};
 pub use stretch::stretch;
 mod song;
 pub use song::song_boundary;
@@ -90,6 +93,7 @@ pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
 }
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    external: Option<(u8, u8)>,
     zone: Option<usize>,
     region: Sampler,
     envelope: Envelope,
@@ -188,6 +192,7 @@ impl Voice {
             life
         };
         Self {
+            external: None,
             zone,
             region,
             envelope: t.envelope,
@@ -437,6 +442,8 @@ struct Mix {
     slope: [f32; 2],
 }
 pub struct Engine {
+    events: Events,
+    channel_hosts: Option<LiveChannels>,
     order: [usize; MAX_TRACKS],
     timeline: clips::Timeline,
     strips: [fx::Strip; MAX_TRACKS],
@@ -444,6 +451,9 @@ pub struct Engine {
     step_start: u64,
     song_times: Box<[u64]>,
     controls: [Performance; MAX_TRACKS],
+    mixer_controls: [Performance; MAX_TRACKS],
+    mixer_step: Option<(usize, u64)>,
+    mixer_elapsed: u64,
     prior_step: Option<usize>,
     rate: u32,
     voices: [Voice; POLYPHONY],
@@ -467,6 +477,8 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
+            events: Events::new(),
+            channel_hosts: None,
             order: [0; MAX_TRACKS],
             timeline: clips::Timeline::default(),
             strips: [fx::Strip::default(); MAX_TRACKS],
@@ -474,6 +486,9 @@ impl Engine {
             step_start: 0,
             song_times: vec![0; SONG_STEPS + 1].into_boxed_slice(),
             controls: [Performance::default(); MAX_TRACKS],
+            mixer_controls: [Performance::default(); MAX_TRACKS],
+            mixer_step: None,
+            mixer_elapsed: 0,
             prior_step: None,
             rate,
             voices: [Voice::default(); POLYPHONY],
@@ -497,6 +512,10 @@ impl Engine {
         e
     }
     pub fn reset(&mut self, p: &Project, start: usize) {
+        self.events.clear();
+        if let Some(bank) = &mut self.channel_hosts {
+            bank.reset();
+        }
         self.voices.fill(Voice::default());
         self.strips.fill(fx::Strip::default());
         for bus in &mut self.returns {
@@ -506,6 +525,8 @@ impl Engine {
         self.delay.fill([0.; 2]);
         self.click_samples = 0;
         self.prior_step = None;
+        self.mixer_step = None;
+        self.mixer_elapsed = 0;
         self.meters.fill(0.);
         self.clock = start;
         self.step = start;
@@ -560,21 +581,25 @@ impl Engine {
         for (i, bus) in self.returns.iter_mut().enumerate() {
             bus.enable(p.tracks.iter().any(|t| t.insert.sends[i] > 0));
         }
+        self.mixer_controls.fill(Performance::default());
+        if let Some((step, duration)) = self.mixer_step {
+            self.automate(p, step, duration, self.mixer_elapsed);
+        }
         if self.prior_step.is_some() {
-            self.automate(p);
             self.timeline
                 .locate(p, self.step, self.rate, &self.song_times);
         }
         self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
     }
-    fn automate(&mut self, p: &Project) {
-        let duration = self.next.saturating_sub(self.step_start).max(1) as f32;
-        let elapsed = self.frame.saturating_sub(self.step_start) as f32;
+    fn automate(&mut self, p: &Project, step: usize, duration: u64, elapsed: u64) {
+        let duration = duration.max(1) as f32;
+        let elapsed = elapsed as f32;
         for (i, (m, t)) in self.mix.iter_mut().zip(&p.tracks).enumerate() {
+            self.mixer_controls[i].advance(step, &t.controls);
             if m.audible && !t.chain.is_empty() {
                 self.strips[i]
                     .chain
-                    .automate(&t.chain, self.step, duration, elapsed);
+                    .automate(&t.chain, step, duration, elapsed);
             }
             if !m.audible || t.level_lane.0.is_empty() && t.pan_lane.0.is_empty() {
                 continue;
@@ -584,8 +609,8 @@ impl Engine {
                 let pan = (t.pan_lane.at(step, t.pan as i16) * 0.01 + 1.) * TAU / 8.;
                 [pan.cos() * v, pan.sin() * v]
             };
-            let [l, r] = gains(self.step);
-            let end = gains(self.step + 1);
+            let [l, r] = gains(step);
+            let end = gains(step + 1);
             m.slope = [(end[0] - l) / duration, (end[1] - r) / duration];
             m.left = l + m.slope[0] * elapsed;
             m.right = r + m.slope[1] * elapsed;
@@ -614,6 +639,11 @@ impl Engine {
         for voice in &mut self.voices {
             if voice.live == id {
                 voice.live = None;
+                if let Some((channel, key)) = voice.external.take() {
+                    self.events.push(voice.track, channel, key, 0);
+                    voice.length = 0;
+                    continue;
+                }
                 if voice.age >= voice.length.min(voice.cut) {
                     continue;
                 }
@@ -639,7 +669,8 @@ impl Engine {
         // One-shots play to completion. Bound a lost melodic note-off to one minute.
         let t = &p.tracks[track];
         let zone = t.zone_index(key, velocity);
-        if t.region(zone).mode != Playback::OneShot
+        if t.active_instrument().is_some()
+            || t.region(zone).mode != Playback::OneShot
             || p.tracks[track].sound.melodic()
             || p.tracks[track].envelope.enabled
         {
@@ -658,8 +689,18 @@ impl Engine {
     ) -> Option<usize> {
         let track = &p.tracks[n.track];
         let s = track.region(zone);
-        if s.slices > 1 && n.key.wrapping_sub(s.root) >= s.slices {
+        let external = track.active_instrument().is_some();
+        if !external && s.slices > 1 && n.key.wrapping_sub(s.root) >= s.slices {
             return None;
+        }
+        if external {
+            for v in &mut self.voices {
+                if v.track == n.track && v.external == Some((track.note_channel, n.key)) {
+                    self.events.push(v.track, track.note_channel, n.key, 0);
+                    v.external = None;
+                    v.length = 0;
+                }
+            }
         }
         // Fade competing voices over 3 ms without changing their synthesis envelopes.
         if track.choke != 0 && p.audible(n.track) {
@@ -687,7 +728,24 @@ impl Engine {
                     .unwrap()
                     .0
             });
-        self.voices[idx] = Voice::trigger(n, track, self.rate, gate, zone);
+        let old = &self.voices[idx];
+        if let Some((ch, key)) = old.external {
+            self.events.push(old.track, ch, key, 0);
+        }
+        self.voices[idx] = if external {
+            self.events
+                .push(n.track, track.note_channel, n.key, n.velocity);
+            Voice {
+                external: Some((track.note_channel, n.key)),
+                track: n.track,
+                gate,
+                length: gate.saturating_add(1),
+                cut: u32::MAX,
+                ..Default::default()
+            }
+        } else {
+            Voice::trigger(n, track, self.rate, gate, zone)
+        };
         self.voices[idx].live = live;
         Some(idx)
     }
@@ -706,7 +764,9 @@ impl Engine {
                     .iter_mut()
                     .find(|v| v.track == n.track && v.link == Some((lane, id, n.key, pos)))
                 {
-                    if (p.tracks[n.track].sound.melodic() || v.region.mode.repeats())
+                    if (v.external.is_some()
+                        || p.tracks[n.track].sound.melodic()
+                        || v.region.mode.repeats())
                         && v.age < v.length.min(v.cut)
                     {
                         let tail = v.length.saturating_sub(v.gate);
@@ -741,16 +801,6 @@ impl Engine {
         };
         let pos = self.step;
         let bar = pos / STEPS as usize;
-        let meter = if mode == Mode::Song {
-            p.meter_at(pos)
-        } else {
-            Meter::default()
-        };
-        let beat = 16 / meter.unit as usize;
-        if self.click && (pos - meter.step).is_multiple_of(beat) {
-            self.click_samples = self.rate / 25;
-            self.accent = (pos - meter.step).is_multiple_of(beat * meter.beats as usize);
-        }
         match mode {
             Mode::Pattern(i) => {
                 if let Some(part) = p.patterns.get(i) {
@@ -792,19 +842,16 @@ impl Engine {
         if mode == Mode::Song {
             self.step_start = self.frame;
             self.timeline.locate(p, pos, self.rate, &self.song_times);
-            self.automate(p);
         }
     }
     pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
-        self.mix_frame(p, mode, running, None)
+        self.mix_frame(p, mode, running, None, None)
     }
-    fn mix_frame(
-        &mut self,
-        p: &Project,
-        mode: Mode,
-        running: bool,
-        mut stems: Option<&mut [[f32; 2]; MAX_TRACKS + 3]>,
-    ) -> [f32; 2] {
+    pub fn replace_channels(&mut self, hosts: Option<LiveChannels>) -> Option<LiveChannels> {
+        self.events.clear();
+        std::mem::replace(&mut self.channel_hosts, hosts)
+    }
+    fn raw(&mut self, p: &Project, mode: Mode, running: bool) -> Inputs {
         if running {
             if self.frame >= self.next {
                 self.sequence(p, mode)
@@ -818,6 +865,16 @@ impl Engine {
         }
         let rate = self.rate as f32;
         for v in &mut self.voices {
+            if let Some((ch, key)) = v.external {
+                if v.age >= v.gate.min(v.cut) {
+                    self.events.push(v.track, ch, key, 0);
+                    v.external = None;
+                    v.length = 0;
+                } else {
+                    v.age += 1;
+                }
+                continue;
+            }
             if v.age < v.length.min(v.cut) {
                 if let Some(t) = p.tracks.get(v.track) {
                     let [l, r] = v.tick(t, rate, self.controls[v.track]);
@@ -827,6 +884,57 @@ impl Engine {
                     v.length = 0;
                 }
             }
+        }
+        samples
+    }
+    fn mix_frame(
+        &mut self,
+        p: &Project,
+        mode: Mode,
+        running: bool,
+        mut stems: Option<&mut [[f32; 2]; MAX_TRACKS + 3]>,
+        rendered: Option<Inputs>,
+    ) -> [f32; 2] {
+        let boundary = running && self.frame >= self.next;
+        let mut samples = self.raw(p, mode, running);
+        let mut marker = boundary.then(|| (self.step, self.next.saturating_sub(self.frame - 1)));
+        if let Some(bank) = &mut self.channel_hosts {
+            bank.process(&mut samples, &self.events);
+            marker = bank.clock(marker);
+        }
+        if let Some(ready) = rendered {
+            samples = ready;
+        }
+        self.events.advance();
+        if let Some((pos, duration)) = marker {
+            let meter = if mode == Mode::Song {
+                p.meter_at(pos)
+            } else {
+                Meter::default()
+            };
+            let beat = 16 / meter.unit as usize;
+            if self.click && (pos - meter.step).is_multiple_of(beat) {
+                self.click_samples = self.rate / 25;
+                self.accent = (pos - meter.step).is_multiple_of(beat * meter.beats as usize);
+            }
+            if mode == Mode::Song {
+                if self.mixer_step.map(|(step, _)| step + 1) != Some(pos) {
+                    self.mixer_controls.fill(Performance::default());
+                }
+                self.mixer_step = marker;
+                self.mixer_elapsed = 0;
+                self.automate(p, pos, duration, 0);
+            }
+        }
+        if self
+            .channel_hosts
+            .as_ref()
+            .is_some_and(|bank| bank.priming())
+        {
+            return [0.; 2];
+        }
+        if running && mode == Mode::Song {
+            self.mixer_elapsed += 1;
         }
         let mut output = [0.; 2];
         let mut send = [0.; 2];
@@ -858,7 +966,7 @@ impl Engine {
             let signal = self.strips[i]
                 .chain
                 .process(signal, running && mode == Mode::Song);
-            let (left, right) = self.controls[i].levels();
+            let (left, right) = self.mixer_controls[i].levels();
             let l = signal[0] * m.left * left;
             let r = signal[1] * m.right * right;
             if running && mode == Mode::Song {
@@ -895,7 +1003,7 @@ impl Engine {
         self.head = (self.head + 1) % self.delay.len();
         let tick = if self.click_samples > 0 {
             self.click_samples -= 1;
-            let seconds = self.click_samples as f32 / rate;
+            let seconds = self.click_samples as f32 / self.rate as f32;
             (seconds * TAU * if self.accent { 1580. } else { 1040. }).sin() * seconds * 5.
         } else {
             0.
@@ -991,7 +1099,17 @@ pub fn export_with_effect(
     path: &Path,
     session: Option<Session>,
 ) -> Result<(), String> {
+    export_with_channels(p, mode, path, session, None)
+}
+pub fn export_with_channels(
+    p: &Project,
+    mode: Mode,
+    path: &Path,
+    session: Option<Session>,
+    channels: Option<crate::host::Channels>,
+) -> Result<(), String> {
     let frames = render_frames(p, mode)?;
+    let mut sources = Offline::new(p, frames, channels)?;
     atomic_write(path, |out| {
         let spec = hound::WavSpec {
             channels: 2,
@@ -1005,7 +1123,7 @@ pub fn export_with_effect(
             p,
             frames,
             session,
-            |_| Ok(engine.frame(p, mode, true)),
+            |_| Ok(engine.mix_frame(p, mode, true, None, Offline::next(&mut sources, p, mode)?)),
             |output| {
                 for value in output {
                     writer

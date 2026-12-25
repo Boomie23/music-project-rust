@@ -12,7 +12,7 @@ Use the FL Studio workflow as the feature target and LYNX as the upstream rewrit
 
 1. Instruments and sampling. The bank now includes ten pitched voices and six drum sounds. Sampler playback now supports non-destructive trim, root notes, reverse, one shot, gate, loop and ping-pong. Both editor sizes passed trim, cancel, apply and undo tests. Equal slicing maps up to 16 regions to consecutive notes on one channel. A stereo slice test verified project reopening and exact playback-to-WAV agreement. Detect hits and draggable boundaries support uneven slices. Detection uses amplitude rises and can miss overlapping attacks. A base WAV and up to 15 extra WAVs can share one channel with key ranges, velocity layers and independent playback settings. Tests cover multi-file drops, undo, both editor sizes, zone priority, portable presets and exact export playback.
 2. Arrangement. Playlist lanes accept WAV drops, moves, copies, splits and clip settings for fades, gain, offset, length and mixer routing. A 44.1 kHz file split across a tempo change matched the unsplit mix at the 48 kHz export rate. The Playlist and Mixer share SONG volume and pan lanes. Headless checks at both editor sizes cover drawing, erasing and one undo per stroke.
-3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. External effects still run on the master. Channels can feed other channels for nested groups. The output menu rejects cycles and the final bus stem includes routed sources once. Next, add external instrument hosting with note input and per-channel plug-in processing.
+3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. F11 adds one external instrument and one source effect per channel, plus the master processor. Channels can feed other channels for nested groups. The output menu rejects cycles and the final bus stem includes routed sources once. Channel plug-ins use separate workers and delay compensation for live and offline audio.
 4. Production workflow. Piano Roll Tools adds quantize, legato, chop, timing and pitch reflection, eight chord shapes and two strum directions. Next, expand browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
 ## Progress checkpoint · December 25, 2026
@@ -33,7 +33,7 @@ All 99 ordinary tests passed on Windows in both debug and release. Nextest repea
 
 - [x] Run a synthetic instrument in a separate worker with deterministic note and velocity input. The Windows test checks a VST3 module plus CLAP notes and MIDI fallback. Ctrl+F8 now routes MIDI monitoring and recorded notes.
 - [ ] Deliver sample-timed note starts, releases, transport resets and all-notes-off on stop. Cover loop boundaries, live monitoring, tempo changes and a lost worker.
-- [ ] Route the instrument through channel effects and groups, then verify recorded automation, preset recall, stem alignment and recovery without the installed plug-in.
+- [x] Route the instrument through channel effects and groups. VST3 and CLAP test pulses match reference audio through automated level, pan, group effects and master processing. Reopen, missing modules, undo, stem alignment and preservation of existing files after host failure passed on Windows.
 - [ ] Verify CLAP and VST3 independently with permitted local test instruments. Keep plug-in binaries out of the package.
 
 ## 0.1 · Playable first build

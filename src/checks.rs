@@ -1612,3 +1612,42 @@ fn midi_routes_record_distinct_tracks_and_adjust_on_removal() {
     p.midi_routes[0] = Some(100);
     assert!(p.validate().is_err());
 }
+
+#[test]
+fn disconnected_channel_slots_are_editable_and_undoable_in_f11() {
+    for size in [[1050., 690.], [1536., 914.]] {
+        let ctx = Context::default();
+        let mut p = Project::empty();
+        let fx = MasterEffect {
+            id: "CLAP/test".into(),
+            name: "Missing".into(),
+            state: vec![31].into(),
+            parameters: Arc::default(),
+            wet: 60,
+            bypass: false,
+        };
+        p.tracks[3].instrument = Some(fx.clone());
+        p.tracks[3].plugin_fx = Some(fx);
+        let mut a = Studio::new(p.clone(), false);
+        a.select(3);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        tap_label(&mut a, &ctx, size, "Instrument");
+        tap_label(&mut a, &ctx, size, "Bypass");
+        assert!(a.project.tracks[3].active_instrument().is_none());
+        assert_eq!(a.undo.len(), 1);
+        tap_label(&mut a, &ctx, size, "Channel effect");
+        tap_label(&mut a, &ctx, size, "Remove");
+        assert!(a.project.tracks[3].plugin_fx.is_none());
+        assert_eq!(a.undo.len(), 2);
+        tap_label(&mut a, &ctx, size, "Close");
+        assert!(!a.plugins.open);
+        a.travel(false);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        assert!(a
+            .channel_hosts
+            .paths(&p)
+            .iter()
+            .all(|s| s.instrument.is_none() && s.effect.is_none()));
+    }
+}

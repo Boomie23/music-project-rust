@@ -2,6 +2,9 @@
 //! never executes a DLL path supplied by a file.
 use super::*;
 use music_project::host::{Control, Live, Monitor, Session};
+mod channels;
+use channels::Slot;
+pub(crate) use channels::{channel_render, ChannelHosts};
 
 enum Operation {
     Defaults,
@@ -47,6 +50,7 @@ impl Draft {
 }
 
 struct Pending {
+    slot: Slot,
     _cancel: CancelOnDrop,
     op: Operation,
     rx: mpsc::Receiver<Result<Reply, String>>,
@@ -77,6 +81,7 @@ impl Binding {
 }
 #[derive(Default)]
 pub(crate) struct Master {
+    slot: Slot,
     pending: Option<Pending>,
     binding: Option<Binding>,
     notice: String,
@@ -85,6 +90,19 @@ pub(crate) struct Master {
     draft: Option<Draft>,
 }
 impl Master {
+    pub fn cancel_channel_edit(&mut self) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.slot != Slot::Master)
+        {
+            self.pending = None;
+            self.notice = "Project changed. Please retry.".into();
+        }
+        if self.slot != Slot::Master {
+            self.draft = None;
+        }
+    }
     pub fn discard_draft(&mut self) -> bool {
         self.draft.take().is_some()
     }
@@ -105,8 +123,21 @@ pub(crate) fn for_render(path: Option<PathBuf>, p: &Project) -> Result<Option<Se
     };
     let path =
         path.ok_or("Reconnect the effect in F11 or explicitly bypass it before exporting.")?;
-    let exe = std::env::current_exe().map_err(err)?;
+    let exe = program()?;
     Session::spawn(&exe, &path, engine::RATE, Some(fx.clone())).map(Some)
+}
+fn program() -> Result<PathBuf, String> {
+    #[cfg(not(test))]
+    return std::env::current_exe().map_err(err);
+    // The Rust test runner does not implement the application's host CLI.
+    #[cfg(test)]
+    Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(if cfg!(debug_assertions) {
+            "target/debug"
+        } else {
+            "target/release"
+        })
+        .join("music-project.exe"))
 }
 impl Studio {
     pub(crate) fn forget_master(&mut self) {
@@ -126,12 +157,15 @@ impl Studio {
         )
     }
     fn start_master(&mut self, path: PathBuf, op: Operation) {
+        self.start_slot(Slot::Master, path, op)
+    }
+    fn start_slot(&mut self, slot: Slot, path: PathBuf, op: Operation) {
         if self.master.busy() {
             return;
         }
         let (tx, rx) = mpsc::channel();
         let rate = self.device.as_ref().map_or(engine::RATE, |d| d.rate);
-        let expected = self.project.master_fx.clone();
+        let expected = slot.get(&self.project).cloned();
         let editing = matches!(op, Operation::Editor);
         let inspect = matches!(op, Operation::Inspect);
         let config = match &op {
@@ -145,6 +179,7 @@ impl Studio {
         self.master.draft = None;
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.master.pending = Some(Pending {
+            slot,
             _cancel: CancelOnDrop(cancel.clone()),
             op,
             rx,
@@ -160,27 +195,21 @@ impl Studio {
         .into();
         self.master.selection = None;
         std::thread::spawn(move || {
-            #[cfg(not(test))]
-            let program = std::env::current_exe();
-            // A Rust test runner does not implement the application's host CLI.
-            #[cfg(test)]
-            let program = std::io::Result::Ok(
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join(if cfg!(debug_assertions) {
-                        "target/debug"
+            let session = program().and_then(|exe| {
+                let open = |config| {
+                    if matches!(slot, Slot::Instrument(_)) {
+                        Session::instrument(&exe, &path, rate, config)
                     } else {
-                        "target/release"
-                    })
-                    .join("music-project.exe"),
-            );
-            let session = program.map_err(err).and_then(|exe| {
-                let mut session = Session::spawn(&exe, &path, rate, config)?;
+                        Session::spawn(&exe, &path, rate, config)
+                    }
+                };
+                let mut session = open(config)?;
                 if inspect {
                     return session.controls().map(Reply::Controls);
                 }
                 if editing {
                     let preset = session.edit(false, &cancel)?;
-                    session = Session::spawn(&exe, &path, rate, Some(preset))?;
+                    session = open(Some(preset))?;
                 }
                 // Test one silent block before replacing a working insert.
                 session.process(&[[0.; 2]; music_project::host::BLOCK], false)?;
@@ -245,7 +274,11 @@ impl Studio {
             Err(_) => Err("Host worker stopped".into()),
         };
         let request = self.master.pending.take().unwrap();
-        if request.expected != self.project.master_fx || request.device != device_id {
+        let slot = request.slot;
+        if !slot.valid(&self.project)
+            || request.expected.as_ref() != slot.get(&self.project)
+            || request.device != device_id
+        {
             self.master.notice = "Device or project changed. Please retry.".into();
             return;
         }
@@ -280,12 +313,26 @@ impl Studio {
                     }
                 }
             }
-            if self.project.master_fx.as_ref() != Some(&fx) {
+            if slot.get(&self.project) != Some(&fx) {
+                let mut next = self.project.clone();
+                slot.set(&mut next, Some(fx.clone()));
+                if let Err(e) = next.validate().and_then(|_| next.check_sample_budget()) {
+                    self.master.notice = e;
+                    return;
+                }
                 self.before();
+                self.project = next;
+            } else {
+                fx = slot.get(&self.project).unwrap().clone();
             }
-            self.project.master_fx = Some(fx.clone());
             fx
         };
+        if slot != Slot::Master {
+            self.channel_hosts.bind(slot, &effect, request.path);
+            self.master.notice.clear();
+            self.status = "Channel plug-in connected    /    F11 for settings".into();
+            return;
+        }
         let monitor = self.device.as_ref().map(|device| {
             let (mut bridge, monitor) = Live::new(session, device.io.stats.frames.load(Relaxed));
             bridge.reset();
@@ -305,7 +352,8 @@ impl Studio {
     }
 
     fn control_panel(&mut self, ui: &mut egui::Ui) {
-        let Some(fx) = self.project.master_fx.clone() else {
+        let slot = self.master.slot;
+        let Some(fx) = slot.get(&self.project).cloned() else {
             self.master.draft = None;
             return;
         };
@@ -372,8 +420,8 @@ impl Studio {
             .inner;
         if apply {
             let values = draft.values(&fx);
-            if let Some(binding) = self.master.binding.as_ref().filter(|b| b.matches(&fx)) {
-                self.start_master(binding.path.clone(), Operation::Apply(Arc::new(values)));
+            if let Some(path) = self.slot_path(slot, &fx) {
+                self.start_slot(slot, path, Operation::Apply(Arc::new(values)));
             }
         } else if cancel {
             self.master.discard_draft();
@@ -383,7 +431,15 @@ impl Studio {
     pub(crate) fn master_panel(&mut self, ui: &mut egui::Ui) {
         ui.set_width(540.);
         ui.horizontal(|ui| {
-            ui.colored_label(ui::MASTER_COLOR, "MASTER EFFECT");
+            let mut slot = self.master.slot;
+            ui.add_enabled_ui(!self.master.busy() && self.master.draft.is_none(), |ui| {
+                ui.selectable_value(&mut slot, Slot::Master, "Master");
+                ui.selectable_value(&mut slot, Slot::Instrument(self.track), "Instrument");
+                ui.selectable_value(&mut slot, Slot::Effect(self.track), "Channel effect");
+            });
+            if slot != self.master.slot {
+                self.select_slot(slot);
+            }
             if ui
                 .button(if self.transport.running {
                     "Pause"
@@ -400,7 +456,17 @@ impl Studio {
             self.control_panel(ui);
             return;
         }
-        if let Some(fx) = self.project.master_fx.clone() {
+        if !busy {
+            let slot = self.master.slot.on_track(self.track);
+            if slot != self.master.slot {
+                self.select_slot(slot);
+            }
+        }
+        let mut slot = self.master.slot;
+        if slot != Slot::Master {
+            self.channel_panel(ui, slot, busy);
+            slot = self.master.slot;
+        } else if let Some(fx) = self.project.master_fx.clone() {
             let binding = self.master.binding.as_ref().filter(|b| b.matches(&fx));
             let label = match binding {
                 Some(b) if b.failed && busy => "Reconnecting • dry".into(),
@@ -493,11 +559,12 @@ impl Studio {
             ui.label(ui::abbreviate(&path.to_string_lossy(), 75))
                 .on_hover_text(path.display().to_string());
             ui.horizontal(|ui| {
-                if self.project.master_fx.is_some() && ui.button("Restore saved effect").clicked() {
-                    self.connect_master(path.clone(), true);
+                if slot.get(&self.project).is_some() && ui.button("Restore saved plug-in").clicked()
+                {
+                    self.start_slot(slot, path.clone(), Operation::Restore);
                 }
                 if ui.button("Load defaults").clicked() {
-                    self.connect_master(path, false);
+                    self.start_slot(slot, path, Operation::Defaults);
                 }
                 if ui.button("Cancel").clicked() {
                     self.master.selection = None;
