@@ -82,6 +82,8 @@
 
 **Sampler** Open Sound on a WAV channel. Drag near either waveform edge or adjust the start and end frames. The end frame is excluded. Full sample restores the entire region. Reverse changes playback direction. Root sets the key that plays at the original pitch. Preview at root checks your edit.
 
+**Equal slices** For a drum loop, try 4, 8 or 16 slices. The first slice plays on Root. Each higher key plays the next slice at the same pitch. Click the labeled keys to audition, then Apply and draw those notes in the Piano Roll. Keys outside the displayed range are silent. Reverse acts inside each slice. Set the count to 1 to play the whole selection at different pitches again. The slice count is limited by the frames and keys available above Root.
+
 **Playback modes** One shot plays through the region. Gate stops early on release. Loop repeats while held. Ping-pong plays forward and backward. Use Sound for the envelope, stretch and presets. Apply commits the draft as one edit. Esc cancels it. Abrupt loop boundaries can click, so trim near quiet points.
 
 **Sound** Turn on the envelope to shape onset and release. Attack sets the rise time, decay moves to the sustain level, and release sets the fade after a note ends. A short sample can finish sooner.

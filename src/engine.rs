@@ -83,6 +83,7 @@ pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
 }
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    region: Sampler,
     envelope: Envelope,
     slide: i8,
     slide_frames: u32,
@@ -128,7 +129,20 @@ fn sample_index(region: Sampler, frames: usize, i: usize) -> Option<usize> {
 impl Voice {
     fn trigger(note: Note, t: &Track, rate: u32, gate: u32) -> Self {
         let tune = t.tune as f32 + note.key as f32;
-        let pitch = 2f32.powf((tune - t.root() as f32) / 12.);
+        let mut region = t.sampler;
+        let mut transpose = tune - t.root() as f32;
+        if region.slices > 1 {
+            let i = note.key.wrapping_sub(region.root);
+            if i >= region.slices {
+                return Self::default();
+            }
+            let frames = t.sample.as_ref().map_or(0, |s| s.pcm.len());
+            let start = region.slice_boundary(frames, i);
+            region.end = Some(region.slice_boundary(frames, i + 1) as u32);
+            region.start = start as u32;
+            transpose = t.tune as f32;
+        }
+        let pitch = 2f32.powf(transpose / 12.);
         let decay = 0.15 + 0.017 * t.decay as f32;
         let seconds = match t.sound {
             Sound::Kick => 0.62,
@@ -137,9 +151,7 @@ impl Voice {
             Sound::OpenHat => 0.72,
             Sound::Rim => 0.21,
             Sound::Sample => t.sample.as_ref().map_or(0., |s| {
-                (t.sampler.stop(s.pcm.len()) - t.sampler.start as usize) as f32
-                    / s.rate as f32
-                    / pitch
+                (region.stop(s.pcm.len()) - region.start as usize) as f32 / s.rate as f32 / pitch
             }),
             _ => 0.19,
         };
@@ -163,6 +175,7 @@ impl Voice {
             life
         };
         Self {
+            region,
             envelope: t.envelope,
             slide: note.slide,
             slide_frames: gate.max(1),
@@ -315,7 +328,7 @@ impl Voice {
             if let Some(sample) = &track.sample {
                 let f = x * sample.rate as f32;
                 let i = f as usize;
-                let region = track.sampler;
+                let region = self.region;
                 let a = sample_index(region, sample.pcm.len(), i);
                 let b = sample_index(region, sample.pcm.len(), i + 1);
                 let read = |pcm: &[i16]| {
@@ -581,8 +594,18 @@ impl Engine {
             self.trigger(p, note);
         }
     }
-    fn start_voice(&mut self, p: &Project, n: Note, gate: u32, live: Option<(u8, u8)>) -> usize {
+    fn start_voice(
+        &mut self,
+        p: &Project,
+        n: Note,
+        gate: u32,
+        live: Option<(u8, u8)>,
+    ) -> Option<usize> {
         let track = &p.tracks[n.track];
+        let s = track.sampler;
+        if s.slices > 1 && n.key.wrapping_sub(s.root) >= s.slices {
+            return None;
+        }
         // Fade competing voices over 3 ms without changing their synthesis envelopes.
         if track.choke != 0 && p.audible(n.track) {
             for v in &mut self.voices {
@@ -611,7 +634,7 @@ impl Engine {
             });
         self.voices[idx] = Voice::trigger(n, track, self.rate, gate);
         self.voices[idx].live = live;
-        idx
+        Some(idx)
     }
     fn song_note(&mut self, p: &Project, lane: usize, pos: usize, n: Note) {
         let end = pos + n.len as usize;
@@ -641,8 +664,9 @@ impl Engine {
                 }
             }
         }
-        let i = self.start_voice(p, n, gate, None);
-        self.voices[i].link = link;
+        if let Some(i) = self.start_voice(p, n, gate, None) {
+            self.voices[i].link = link;
+        }
     }
     fn sequence(&mut self, p: &Project, mode: Mode) {
         let len = match mode {

@@ -139,6 +139,7 @@ fn portable_sample_and_project_roundtrip() {
     let preset = temp("sampler.preset");
     let settings = Sampler {
         root: 48,
+        slices: 1,
         start: 1,
         end: Some(2),
         reverse: true,
@@ -1337,4 +1338,75 @@ fn expanded_instruments_keep_their_voice_on_reopen_and_render() {
     }
     std::fs::remove_file(path).unwrap();
     std::fs::remove_file(wav).unwrap();
+}
+
+#[test]
+fn slices_preserve_pitch_isolate_channels_and_render_like_playback() {
+    let mut p = Project::empty();
+    let mut t = Track::new(Sound::Sample);
+    let mut pcm = vec![0; 2003];
+    let mut right = pcm.clone();
+    pcm[1..1001].fill(14000);
+    right[1001..2002].fill(-14000);
+    t.sample = Some(
+        Sample {
+            rate: RATE,
+            pcm,
+            right,
+        }
+        .into(),
+    );
+    t.sampler = Sampler {
+        start: 1,
+        end: Some(2002),
+        slices: 2,
+        reverse: true,
+        mode: Playback::Loop,
+        ..Default::default()
+    };
+    assert_eq!(t.sampler.slice_boundary(2003, 1), 1001);
+    p.set_sound(0, t);
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 60, 1),
+        Note::new(0, 2, 61, 1),
+        Note::new(0, 4, 62, 1),
+    ];
+    let file = temp("sliced.music");
+    let wav = temp("sliced.wav");
+    p.save(&file).unwrap();
+    let loaded = Project::load(&file).unwrap();
+    assert_eq!(loaded, p);
+    export(&loaded, Mode::Pattern(0), &wav).unwrap();
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let mut samples = reader.samples::<i16>();
+    let mut e = Engine::new(RATE, &p);
+    let checks = [0, 2, 4].map(|step| boundary(step, RATE, &p) + 2500);
+    for i in 0..boundary(16, RATE, &p) {
+        let frame = e.frame(&p, Mode::Pattern(0), true);
+        for x in frame {
+            assert_eq!(
+                samples.next().unwrap().unwrap(),
+                (x * 32760.).round() as i16
+            );
+        }
+        if i == checks[0] {
+            assert!(frame[0] > 0.01 && frame[1].abs() < 0.0001, "{frame:?}");
+        }
+        if i == checks[1] {
+            assert!(frame[1] < -0.01 && frame[0].abs() < 0.0001, "{frame:?}");
+        }
+        if i == checks[2] {
+            assert_eq!(frame, [0.; 2]);
+        }
+    }
+    drop(reader);
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(wav).unwrap();
+    for count in [0, 17] {
+        p.tracks[0].sampler.slices = count;
+        assert!(p.validate().is_err());
+    }
+    p.tracks[0].sampler.slices = 2;
+    p.tracks[0].sampler.root = 107;
+    assert!(p.validate().is_err());
 }

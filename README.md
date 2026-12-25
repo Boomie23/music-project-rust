@@ -40,7 +40,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
-| Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse and held loops. |
+| Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |

@@ -117,8 +117,8 @@ impl Studio {
         let track = &mut editor.draft.tracks[index];
         if editor.page == Page::Sampler {
             let before = track.sampler;
-            if sampler_panel(ui, track, &mut editor.peaks, &mut editor.left_edge) {
-                self.preview = Some(Audition::Channel(index, track.root()));
+            if let Some(key) = sampler_panel(ui, track, &mut editor.peaks, &mut editor.left_edge) {
+                self.preview = Some(Audition::Channel(index, key));
             }
             self.revision |= before != track.sampler;
         } else if editor.page == Page::Sound {
@@ -452,10 +452,13 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
     (changed, restart, preview)
 }
 
-fn sampler_panel(ui: &mut egui::Ui, t: &mut Track, peaks: &mut Vec<f32>, left: &mut bool) -> bool {
-    let Some(sample) = &t.sample else {
-        return false;
-    };
+fn sampler_panel(
+    ui: &mut egui::Ui,
+    t: &mut Track,
+    peaks: &mut Vec<f32>,
+    left: &mut bool,
+) -> Option<u8> {
+    let sample = t.sample.as_ref()?;
     let n = sample.pcm.len();
     let s = &mut t.sampler;
     let mut end = s.stop(n) as u32;
@@ -541,5 +544,43 @@ fn sampler_panel(ui: &mut egui::Ui, t: &mut Track, peaks: &mut Vec<f32>, left: &
         Playback::Loop => "Repeat the region while the note is held.",
         Playback::PingPong => "Alternate direction while the note is held.",
     });
-    ui.button("Preview at root").clicked()
+    let limit = s.slice_limit(n);
+    s.slices = s.slices.min(limit);
+    ui.horizontal(|ui| {
+        ui.add(egui::Slider::new(&mut s.slices, 1..=limit).text("Equal slices"));
+        if s.slices == 1 {
+            ui.label("Pitched playback");
+        } else {
+            ui.label(format!(
+                "{} to {}",
+                keyname(s.root),
+                keyname(s.root + s.slices - 1)
+            ));
+        }
+    });
+    if s.slices == 1 {
+        return ui.button("Preview at root").clicked().then_some(s.root);
+    }
+    for i in 1..s.slices {
+        ui.painter().vline(
+            x(s.slice_boundary(n, i) as u32),
+            r.y_range(),
+            (1., egui::Color32::WHITE),
+        );
+    }
+    let mut preview = None;
+    for row in (0..s.slices).step_by(8) {
+        ui.horizontal(|ui| {
+            for i in row..(row + 8).min(s.slices) {
+                let key = s.root + i;
+                if ui
+                    .add_sized([45., 22.], egui::Button::new(keyname(key)))
+                    .clicked()
+                {
+                    preview = Some(key);
+                }
+            }
+        });
+    }
+    preview
 }

@@ -986,6 +986,7 @@ fn sampler_trim_apply_cancel_undo() {
             }
             .into(),
         );
+        t.sampler.slices = 16;
         p.set_sound(0, t);
         let mut a = Studio::new(p.clone(), false);
         let tap = |a: &mut Studio, pos: Pos2| {

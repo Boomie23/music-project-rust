@@ -320,6 +320,7 @@ pub struct Sampler {
     pub end: Option<u32>,
     pub reverse: bool,
     pub mode: Playback,
+    pub slices: u8,
 }
 impl Default for Sampler {
     fn default() -> Self {
@@ -329,6 +330,7 @@ impl Default for Sampler {
             end: None,
             reverse: false,
             mode: Playback::OneShot,
+            slices: 1,
         }
     }
 }
@@ -339,12 +341,25 @@ impl Sampler {
     pub fn stop(self, frames: usize) -> usize {
         self.end.map_or(frames, |end| end as usize)
     }
+    pub fn slice_limit(self, frames: usize) -> u8 {
+        self.stop(frames)
+            .saturating_sub(self.start as usize)
+            .min(16)
+            .min(108u8.saturating_sub(self.root) as usize) as u8
+    }
+    pub fn slice_boundary(self, frames: usize, i: u8) -> usize {
+        let start = self.start as usize;
+        start + (self.stop(frames) - start) * i as usize / self.slices as usize
+    }
     fn valid(self, sample: Option<&Sample>) -> bool {
         let Some(sample) = sample else {
             return self.unchanged();
         };
         let end = self.stop(sample.pcm.len());
-        (12..=107).contains(&self.root) && (self.start as usize) < end && end <= sample.pcm.len()
+        (12..=107).contains(&self.root)
+            && (self.start as usize) < end
+            && end <= sample.pcm.len()
+            && (1..=self.slice_limit(sample.pcm.len())).contains(&self.slices)
     }
     pub fn rescale(&mut self, old: usize, new: usize) {
         if old == 0 || new == 0 {
@@ -353,6 +368,7 @@ impl Sampler {
         let scale = |v: u32| ((u64::from(v) * new as u64 + old as u64 / 2) / old as u64) as u32;
         self.start = scale(self.start).min(new as u32 - 1);
         self.end = self.end.map(|v| scale(v).clamp(self.start + 1, new as u32));
+        self.slices = self.slices.min(self.slice_limit(new));
     }
 }
 impl Track {
