@@ -28,7 +28,9 @@ Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. WAV import keeps 
 
 Select a channel in the Rack or Mixer and click **Sound**. Turn on the volume envelope to set attack, decay, sustain and release for new notes. A short sample or drum can finish before the envelope ends. **Audition** plays a preview. **Apply changes** keeps your edits as a single undo step.
 
-**Save preset** writes a portable .sound file with the instrument, embedded WAV, pitch, voice decay, cutoff and envelope. **Open preset** previews it on the selected channel while keeping that channel's mixer, routing and automation. Saving a preset writes the file immediately, even if you later cancel the channel edit.
+**Sound → Zones** maps up to 15 extra WAVs over the base sample. Drop files together or click Add WAV. Click the map to test pitch and velocity. Each zone has its own note and velocity ranges, root, trim, direction and playback mode. Earlier rows take priority. Unmatched notes use the base, including its slice map. Stretch and slicing edit the base only.
+
+**Save preset** writes a portable version 3 .sound file with the instrument, all embedded WAVs and mappings, pitch, voice decay, cutoff and envelope. Presets up to 128 MB are supported, including versions 1 and 2. **Open preset** previews it on the selected channel while keeping that channel's mixer, routing and automation. Saving a preset writes the file immediately, even if you later cancel the channel edit.
 
 To stretch a sample, set the new length to 50–200% and choose **Stretch sample**. The worker aligns overlapping waveform segments across both channels to keep pitch approximately constant. Short transients and very large changes can introduce artifacts. The source must be at least 40 ms and the result must fit within 30 seconds. Applying replaces the embedded copy. The original WAV stays untouched.
 
@@ -163,7 +165,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–3 migrate on open. Saves use version 4, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–4 migrate on open. Saves use version 5, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

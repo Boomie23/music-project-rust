@@ -86,6 +86,12 @@
 
 **Detect hits** Try this on a drum loop. It looks for sudden attacks on either channel, at least 40 ms apart, and maps the first 16 hits or as many as fit above Root. The first slice keeps any leading silence. Trim that silence first. Quiet or overlapping hits can be missed. Drag a white line to correct a boundary or choose Space evenly. Changing trim or slice count resets custom cuts. Stretch rescales them.
 
+**Zones** Open Sound on a WAV channel and choose Zones. Drop up to 15 extra WAVs or choose Add WAV. Each starts on a single key. Click low or high on the map to hear softer or harder notes. The base sample plays where no zone matches. The Sampler tab previews the base even where a zone covers it.
+
+**Velocity layers** For two recordings of one note, set the base to the softer WAV and add the louder WAV in Zones. Set its Root to the recorded note, click All keys, then Hard. Velocities 1–63 play the base, 64–127 play the louder sample. Adjust the range to taste in the Piano Roll.
+
+**Zone priority** Move up gives a zone priority where ranges overlap. Edit playback adjusts its trim, pitch, direction and loop. Back to map returns to the ranges. Apply commits the whole draft. Save preset on the Sound tab includes all WAVs and zones. The project and preset each have a 128 MB limit.
+
 **Playback modes** One shot plays through the region. Gate stops early on release. Loop repeats while held. Ping-pong plays forward and backward. Use Sound for the envelope, stretch and presets. Apply commits the draft as one edit. Esc cancels it. Abrupt loop boundaries can click, so trim near quiet points.
 
 **Sound** Turn on the envelope to shape onset and release. Attack sets the rise time, decay moves to the sustain level, and release sets the fade after a note ends. A short sample can finish sooner.

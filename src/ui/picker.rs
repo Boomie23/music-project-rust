@@ -24,6 +24,7 @@ impl Entry {
                 sound.name.clone_from(&src.name);
                 sound.sample.clone_from(&src.sample);
                 sound.sampler = src.sampler;
+                sound.zones.clone_from(&src.zones);
                 sound
             }
         })

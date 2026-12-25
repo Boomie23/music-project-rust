@@ -1460,3 +1460,145 @@ fn detect_stereo_attacks_drag_save_and_rescale() {
     settings.rescale(2, 1);
     assert_eq!(settings.cuts, None);
 }
+
+fn zone_sample(name: &str, left: i16, right: i16, frames: usize) -> Track {
+    let mut t = Track::new(Sound::Sample);
+    t.name = name.into();
+    t.sample = Some(
+        Sample {
+            rate: RATE,
+            pcm: vec![left; frames],
+            right: vec![right; frames],
+        }
+        .into(),
+    );
+    t
+}
+
+#[test]
+fn zone_velocity_and_pitch_route_the_same_in_saved_patterns_and_exports() {
+    let mut p = Project::empty();
+    let mut t = zone_sample("Base", 12000, 12000, 6000);
+    t.add_zone(zone_sample("Soft", 24000, 0, 500)).unwrap();
+    t.add_zone(zone_sample("Hard", 0, 20000, 2000)).unwrap();
+    for z in &mut t.zones {
+        z.low = 60;
+        z.high = 72;
+        z.sampler.root = 60;
+    }
+    t.zones[0].hard = 63;
+    t.zones[0].sampler.mode = Playback::Loop;
+    t.zones[1].soft = 64;
+    assert_eq!(t.zone_index(60, 1), Some(0));
+    assert_eq!(t.zone_index(72, 63), Some(0));
+    assert_eq!(t.zone_index(60, 64), Some(1));
+    assert_eq!(t.zone_index(72, 127), Some(1));
+    assert_eq!(t.zone_index(59, 63), None);
+    assert_eq!(t.zone_index(73, 64), None);
+    assert_eq!(t.zone_index(60, 0), None);
+    p.set_sound(0, t);
+    p.patterns[0].notes = [(60, 63), (60, 64), (72, 127), (59, 100)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (key, velocity))| Note {
+            velocity,
+            ..Note::new(0, 2 * i as u8, key, 1)
+        })
+        .collect();
+    let file = temp("zones.music");
+    let preset = temp("zones.sound");
+    let wav = temp("zones.wav");
+    p.save(&file).unwrap();
+    let loaded = Project::load(&file).unwrap();
+    assert_eq!(p, loaded);
+    p.tracks[0].save_preset(&preset).unwrap();
+    let mut second = Project::empty();
+    second.tracks[1].pan = -20;
+    second.load_preset(1, &preset).unwrap();
+    assert_eq!(second.tracks[1].zones, p.tracks[0].zones);
+    assert_eq!(second.tracks[1].pan, -20);
+    second.set_sound(1, Track::new(Sound::Kick));
+    assert!(second.tracks[1].zones.is_empty());
+    export(&loaded, Mode::Pattern(0), &wav).unwrap();
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let mut samples = reader.samples::<i16>();
+    let mut e = Engine::new(RATE, &p);
+    let at = [0, 2, 4, 6].map(|step| boundary(step, RATE, &p));
+    for i in 0..boundary(16, RATE, &p) {
+        let f = e.frame(&p, Mode::Pattern(0), true);
+        for x in f {
+            assert_eq!(
+                samples.next().unwrap().unwrap(),
+                (x * 32760.).round() as i16
+            );
+        }
+        if i == at[0] + 3000 {
+            assert!(f[0] > 0.01 && f[1].abs() < 0.0001);
+        }
+        if i == at[1] + 1500 || i == at[2] + 500 {
+            assert!(f[1] > 0.01 && f[0].abs() < 0.0001);
+        }
+        if i == at[2] + 1500 {
+            assert_eq!(f, [0.; 2]);
+        }
+        if i == at[3] + 500 {
+            assert!(f[0] > 0.01 && f[1] > 0.01);
+        }
+    }
+    drop(reader);
+    for path in [file, preset, wav] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn zone_limits_invalid_ranges_old_versions_and_priority() {
+    let mut t = zone_sample("Original", 0, 0, 12);
+    t.sampler.root = 107;
+    for _ in 0..MAX_ZONES {
+        t.add_zone(zone_sample("Test", 1000, 0, 20)).unwrap();
+    }
+    assert_eq!(t.zones[0].low, 12);
+    let full = t.clone();
+    assert!(t.add_zone(zone_sample("Overflow", 0, 0, 32)).is_err());
+    assert_eq!(full, t);
+    t.zones.truncate(2);
+    t.zones[0].high = 107;
+    assert_eq!(t.zone_index(13, 100), Some(0));
+    t.zones.swap(0, 1);
+    assert_eq!(t.zone_index(13, 100), Some(0));
+    assert_eq!(t.zone_index(14, 100), Some(1));
+    let mut p = Project::empty();
+    p.set_sound(0, t);
+    let file = temp("invalid-zone.music");
+    let sound = temp("invalid-zone.sound");
+    p.save(&file).unwrap();
+    p.tracks[0].save_preset(&sound).unwrap();
+    for (field, val) in [("low", 108), ("high", 11), ("soft", 0), ("hard", 128)] {
+        let mut bad = serde_json::to_value(&p).unwrap();
+        bad["tracks"][0]["zones"][0][field] = val.into();
+        let broken: Project = serde_json::from_value(bad).unwrap();
+        assert!(broken.save(&file).is_err());
+        assert!(broken.tracks[0].save_preset(&sound).is_err());
+    }
+    assert_eq!(p, Project::load(&file).unwrap());
+    let mut preset: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&sound).unwrap()).unwrap();
+    preset["version"] = 2.into();
+    std::fs::write(&sound, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let saved = p.clone();
+    assert!(p.load_preset(0, &sound).is_err());
+    assert_eq!(p, saved);
+    preset.as_object_mut().unwrap().remove("zones");
+    std::fs::write(&sound, serde_json::to_vec(&preset).unwrap()).unwrap();
+    p.load_preset(0, &sound).unwrap();
+    assert!(p.tracks[0].zones.is_empty());
+    let mut old = serde_json::to_value(&p).unwrap();
+    old["version"] = 4.into();
+    let data = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&file, &data).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    assert_eq!(data, std::fs::read(&file).unwrap());
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(sound).unwrap();
+}

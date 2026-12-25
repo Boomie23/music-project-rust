@@ -9,7 +9,8 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
+pub const MAX_ZONES: usize = 15;
 pub const SONG_STEPS: usize = BARS * STEPS as usize;
 pub const MAX_CONTROLS: usize = 32768;
 
@@ -266,6 +267,8 @@ impl Envelope {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<Zone>,
     #[serde(default, skip_serializing_if = "Sampler::unchanged")]
     pub sampler: Sampler,
     #[serde(default)]
@@ -414,7 +417,95 @@ impl Sampler {
         }
     }
 }
+/// First match wins. The original source handles any notes outside the map.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Zone {
+    pub name: String,
+    pub sample: Arc<Sample>,
+    pub sampler: Sampler,
+    pub low: u8,
+    pub high: u8,
+    pub soft: u8,
+    pub hard: u8,
+}
+impl Zone {
+    fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.len() <= 512
+            && (12..=107).contains(&self.low)
+            && (self.low..=107).contains(&self.high)
+            && (1..=127).contains(&self.soft)
+            && (self.soft..=127).contains(&self.hard)
+            && self.sample.validate().is_ok()
+            && self.sampler.slices == 1
+            && self.sampler.valid(Some(&self.sample))
+    }
+
+    pub fn matches(&self, key: u8, velocity: u8) -> bool {
+        (self.low..=self.high).contains(&key) && (self.soft..=self.hard).contains(&velocity)
+    }
+}
+
+fn valid_zones(zones: &[Zone], sound: Sound) -> bool {
+    zones.is_empty()
+        || (sound == Sound::Sample && zones.len() <= MAX_ZONES && zones.iter().all(Zone::valid))
+}
+
 impl Track {
+    pub fn zone_index(&self, key: u8, velocity: u8) -> Option<usize> {
+        self.zones.iter().position(|z| z.matches(key, velocity))
+    }
+
+    pub fn source(&self, zone: Option<usize>) -> Option<&Sample> {
+        match zone {
+            Some(i) => self.zones.get(i).map(|z| z.sample.as_ref()),
+            None => self.sample.as_deref(),
+        }
+    }
+
+    pub fn region(&self, zone: Option<usize>) -> &Sampler {
+        zone.and_then(|i| self.zones.get(i))
+            .map_or(&self.sampler, |z| &z.sampler)
+    }
+
+    pub fn add_zone(&mut self, source: Track) -> Result<usize, String> {
+        if self.sound != Sound::Sample || self.sample.is_none() {
+            return Err("Load a base sample first.".into());
+        }
+        if self.zones.len() >= MAX_ZONES {
+            return Err("All 15 additional sample slots are in use.".into());
+        }
+        let next = self
+            .zones
+            .last()
+            .map_or(self.root().saturating_add(self.sampler.slices), |z| {
+                z.high.saturating_add(1)
+            });
+        let key = (12..=107)
+            .cycle()
+            .skip(next.saturating_sub(12) as usize)
+            .take(96)
+            .find(|&k| self.zones.iter().all(|z| !(z.low..=z.high).contains(&k)))
+            .unwrap_or(self.root());
+        let zone = Zone {
+            name: source.name,
+            sample: source.sample.ok_or("Choose a WAV to add a zone.")?,
+            sampler: Sampler {
+                root: key,
+                ..Default::default()
+            },
+            low: key,
+            high: key,
+            soft: 1,
+            hard: 127,
+        };
+        if !zone.valid() {
+            return Err("Invalid sample zone.".into());
+        }
+        self.zones.push(zone);
+        Ok(self.zones.len() - 1)
+    }
+
     pub fn root(&self) -> u8 {
         if self.sound == Sound::Sample {
             self.sampler.root
@@ -432,6 +523,7 @@ impl Track {
     }
     pub fn new(sound: Sound) -> Self {
         Self {
+            zones: vec![],
             sampler: Sampler::default(),
             envelope: Envelope::default(),
             insert: Insert::default(),
@@ -820,6 +912,7 @@ impl Project {
             old.name = t.name;
         }
         old.sample = t.sample;
+        old.zones = t.zones;
         old.sampler = t.sampler;
         old.midi_program = t.midi_program;
         old.sound = t.sound;
@@ -909,6 +1002,7 @@ impl Project {
                 || !(-24..=24).contains(&t.tune)
                 || (t.sound == Sound::Sample) != t.sample.is_some()
                 || !t.sampler.valid(t.sample.as_deref())
+                || !valid_zones(&t.zones, t.sound)
                 || t.sample.as_ref().is_some_and(|s| s.validate().is_err())
             {
                 return Err("Invalid track or sample".into());
@@ -965,21 +1059,66 @@ impl Project {
             }
             p.version = 2;
         }
-        if matches!(p.version, 2 | 3) {
+        if matches!(p.version, 2..=4) {
+            if p.tracks.iter().any(|t| !t.zones.is_empty()) {
+                return Err("Sample zones require project version 5.".into());
+            }
             p.version = VERSION;
         }
         p.validate()?;
         Ok(p)
     }
+    /// Leave room for notes, automation and effect state. When a large set of
+    /// WAVs could reach the limit, check the exact encoded size before Apply.
+    pub fn check_sample_budget(&self) -> Result<(), String> {
+        let values: usize = self
+            .tracks
+            .iter()
+            .flat_map(|t| t.sample.iter().chain(t.zones.iter().map(|z| &z.sample)))
+            .map(|s| s.pcm.len() + s.right.len())
+            .sum();
+        if values > 10_000_000 {
+            write_portable(std::io::sink(), self)?;
+        }
+        Ok(())
+    }
     pub fn save(&self, path: &Path) -> Result<(), String> {
         self.validate()?;
-        let json = serde_json::to_vec(self).map_err(err)?;
-        if json.len() > 128 * 1024 * 1024 {
-            return Err("Project exceeds 128 MB. Use shorter WAV samples.".into());
-        }
-        atomic_write(path, |out| out.write_all(&json).map_err(err))
+        atomic_write(path, |out| write_portable(out, self))
     }
 }
+// Stream rather than building a potentially huge intermediate Vec. Both file
+// types have the same size ceiling on read, write and recovery.
+struct LimitedWriter<W> {
+    out: W,
+    remaining: usize,
+}
+impl<W: Write> Write for LimitedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.len() > self.remaining {
+            return Err(std::io::Error::other(
+                "File exceeds 128 MB. Use shorter WAV samples.",
+            ));
+        }
+        let count = self.out.write(buf)?;
+        self.remaining -= count;
+        Ok(count)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
+}
+fn write_portable(out: impl Write, value: &impl Serialize) -> Result<(), String> {
+    serde_json::to_writer(
+        LimitedWriter {
+            out,
+            remaining: 128 * 1024 * 1024,
+        },
+        value,
+    )
+    .map_err(err)
+}
+
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -1052,6 +1191,8 @@ pub fn load_wav(path: &Path) -> Result<Track, String> {
 /// stay with the destination channel.
 #[derive(Serialize, Deserialize)]
 struct Preset {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    zones: Vec<Zone>,
     #[serde(default)]
     sampler: Sampler,
     version: u8,
@@ -1065,7 +1206,9 @@ struct Preset {
 }
 impl Preset {
     fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1 | 2)
+        if !matches!(self.version, 1..=3)
+            || (self.version < 3 && !self.zones.is_empty())
+            || !valid_zones(&self.zones, self.sound)
             || !self.sampler.valid(self.sample.as_deref())
             || self.name.len() > 512
             || self.name.trim().is_empty()
@@ -1084,7 +1227,8 @@ impl Preset {
 impl Track {
     pub fn save_preset(&self, path: &Path) -> Result<(), String> {
         let preset = Preset {
-            version: 2,
+            version: 3,
+            zones: self.zones.clone(),
             sampler: self.sampler,
             name: self.name.clone(),
             sound: self.sound,
@@ -1095,8 +1239,7 @@ impl Track {
             envelope: self.envelope,
         };
         preset.validate()?;
-        let data = serde_json::to_vec(&preset).map_err(err)?;
-        atomic_write(path, |out| out.write_all(&data).map_err(err))
+        atomic_write(path, |out| write_portable(out, &preset))
     }
 }
 impl Project {
@@ -1112,6 +1255,7 @@ impl Project {
         preset.validate()?;
         let mut sound = Track::new(preset.sound);
         sound.sampler = preset.sampler;
+        sound.zones = preset.zones;
         sound.sample = preset.sample;
         sound.name = preset.name;
         self.set_sound(track, sound);
@@ -1122,4 +1266,17 @@ impl Project {
         t.decay = preset.decay;
         Ok(())
     }
+}
+
+#[test]
+fn size_limit_refuses_the_whole_overflowing_chunk() {
+    let mut bytes = Vec::new();
+    let mut out = LimitedWriter {
+        out: &mut bytes,
+        remaining: 5,
+    };
+    out.write_all(&[1, 2, 3]).unwrap();
+    assert!(out.write_all(&[4, 5, 6]).is_err());
+    out.write_all(&[4, 5]).unwrap();
+    assert_eq!(bytes, [1, 2, 3, 4, 5]);
 }

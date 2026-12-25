@@ -12,7 +12,9 @@ pub use io::{enumerate, Endpoint, Settings};
 
 #[derive(Clone, Copy)]
 pub enum Audition {
+    Base(usize, u8),
     Channel(usize, u8),
+    Mapped(usize, u8, u8),
     Bank(usize),
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -205,9 +207,20 @@ where
                     engine.song_loop = transport.song_loop;
                     if let Some(cmd) = bus.preview.take() {
                         match cmd {
+                            Audition::Base(i, key) if i < p.tracks.len() => {
+                                engine.preview_base(&p, Note::new(i, 0, key, 3))
+                            }
                             Audition::Channel(i, key) if i < p.tracks.len() => {
                                 engine.trigger(&p, Note::new(i, 0, key, 3))
                             }
+                            Audition::Mapped(i, key, velocity) if i < p.tracks.len() => engine
+                                .trigger(
+                                    &p,
+                                    Note {
+                                        velocity,
+                                        ..Note::new(i, 0, key, 3)
+                                    },
+                                ),
                             Audition::Bank(i) if i < bank.tracks.len() => {
                                 audition.reset(&bank, 0);
                                 audition.trigger(&bank, Note::new(i, 0, BANK[i].root(), 4));

@@ -1,21 +1,30 @@
 use super::*;
+mod zones;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Page {
     Sound,
     Sampler,
+    Zones,
     Effects,
     Level,
     Pan,
 }
 
 pub(crate) struct FxEditor {
+    apply_error: Option<String>,
     length: u16,
     task: Option<mpsc::Receiver<Result<Sample, String>>>,
     message: String,
     pub draft: Project,
     page: Page,
     bar: usize,
+    zones: zones::Editor,
+    wave: Wave,
+}
+
+#[derive(Default)]
+struct Wave {
     peaks: Vec<f32>,
     edge: u8,
     no_hits: bool,
@@ -25,10 +34,10 @@ impl Studio {
     pub(crate) fn open_fx(&mut self, index: usize, page: Page) {
         self.select(index);
         self.fx = Some(FxEditor {
+            apply_error: None,
             length: 100,
-            peaks: Vec::new(),
-            edge: 0,
-            no_hits: false,
+            wave: Wave::default(),
+            zones: zones::Editor::default(),
             task: None,
             message: String::new(),
             draft: self.project.clone(),
@@ -42,14 +51,27 @@ impl Studio {
     }
 
     pub(crate) fn close_fx(&mut self, apply: bool) {
-        let Some(editor) = self.fx.take() else {
+        let Some(mut editor) = self.fx.take() else {
             return;
         };
+        if apply {
+            if let Err(e) = editor
+                .draft
+                .validate()
+                .and_then(|_| editor.draft.check_sample_budget())
+            {
+                editor.apply_error = Some(e);
+                self.fx = Some(editor);
+                return;
+            }
+        }
         self.revision = true;
         let old = &self.project.tracks[self.track];
         let new = &editor.draft.tracks[self.track];
-        let changed_sound =
-            old.sound != new.sound || old.sample != new.sample || old.sampler != new.sampler;
+        let changed_sound = old.sound != new.sound
+            || old.sample != new.sample
+            || old.sampler != new.sampler
+            || old.zones != new.zones;
         if apply && old != new {
             self.before();
             self.project = editor.draft;
@@ -74,7 +96,7 @@ impl Studio {
                         t.sampler.rescale(old.pcm.len(), sample.pcm.len());
                     }
                     t.sample = Some(Arc::new(sample));
-                    editor.peaks.clear();
+                    editor.wave = Wave::default();
                     editor.message = "Stretch complete. Preview or apply to keep it.".into();
                     editor.length = 100;
                     editor.task = None;
@@ -111,22 +133,33 @@ impl Studio {
             ui.selectable_value(&mut editor.page, Page::Sound, "Sound");
             if editor.draft.tracks[index].sample.is_some() {
                 ui.selectable_value(&mut editor.page, Page::Sampler, "Sampler");
+                ui.selectable_value(&mut editor.page, Page::Zones, "Zones");
             }
             ui.selectable_value(&mut editor.page, Page::Level, "Volume lane");
             ui.selectable_value(&mut editor.page, Page::Pan, "Pan lane");
         });
         ui.separator();
         let track = &mut editor.draft.tracks[index];
-        if editor.page == Page::Sampler {
+        if editor.page == Page::Zones {
+            let change = editor.zones.show(ui, track);
+            self.revision |= change.changed;
+            if change.restart {
+                self.transport.generation += 1;
+                self.transport.start = self.step;
+            }
+            if let Some((key, velocity)) = change.preview {
+                self.preview = Some(Audition::Mapped(index, key, velocity));
+            }
+        } else if editor.page == Page::Sampler {
             let before = track.sampler;
             if let Some(key) = sampler_panel(
                 ui,
-                track,
-                &mut editor.peaks,
-                &mut editor.edge,
-                &mut editor.no_hits,
+                track.sample.as_deref().unwrap(),
+                &mut track.sampler,
+                &mut editor.wave,
+                None,
             ) {
-                self.preview = Some(Audition::Channel(index, key));
+                self.preview = Some(Audition::Base(index, key));
             }
             self.revision |= before != track.sampler;
         } else if editor.page == Page::Sound {
@@ -146,6 +179,9 @@ impl Studio {
             self.revision |= automation(ui, track, editor.page, &mut editor.bar, playhead);
         }
         ui.separator();
+        if let Some(e) = &editor.apply_error {
+            ui.colored_label(ORANGE, e);
+        }
         let busy = editor.task.is_some();
         ui.horizontal(|ui| {
             if ui
@@ -358,6 +394,8 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
                         changed = true;
                         restart = true;
                         editor.length = 100;
+                        editor.wave = Wave::default();
+                        editor.zones = zones::Editor::default();
                         editor.message = "Preset loaded. Apply to keep the sound.".into();
                     }
                     Err(e) => editor.message = e,
@@ -462,14 +500,17 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
 
 fn sampler_panel(
     ui: &mut egui::Ui,
-    t: &mut Track,
-    peaks: &mut Vec<f32>,
-    edge: &mut u8,
-    no_hits: &mut bool,
+    sample: &Sample,
+    s: &mut Sampler,
+    wave: &mut Wave,
+    zone: Option<(u8, u8)>,
 ) -> Option<u8> {
-    let sample = t.sample.as_ref()?;
+    let Wave {
+        peaks,
+        edge,
+        no_hits,
+    } = wave;
     let n = sample.pcm.len();
-    let s = &mut t.sampler;
     let mut end = s.stop(n) as u32;
     let original = (s.start, end, s.slices);
     if peaks.is_empty() {
@@ -485,7 +526,11 @@ fn sampler_panel(
             peaks.push(peak as f32 / 32768.);
         }
     }
-    ui.label("Drag orange edges to trim or white lines to move slice boundaries.");
+    ui.label(if zone.is_some() {
+        "Drag the orange edges to trim this zone."
+    } else {
+        "Drag orange edges to trim or white lines to move slice boundaries."
+    });
     let (r, response) =
         ui.allocate_exact_size(egui::vec2(440., 96.), egui::Sense::click_and_drag());
     if let Some(pos) = response.interact_pointer_pos() {
@@ -561,6 +606,13 @@ fn sampler_panel(
         Playback::Loop => "Repeat the region while the note is held.",
         Playback::PingPong => "Alternate direction while the note is held.",
     });
+    if let Some((low, high)) = zone {
+        let key = s.root.clamp(low, high);
+        return ui
+            .button(format!("Preview map at {}", keyname(key)))
+            .clicked()
+            .then_some(key);
+    }
     let limit = s.slice_limit(n);
     s.slices = s.slices.min(limit);
     ui.horizontal(|ui| {

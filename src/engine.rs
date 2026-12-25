@@ -83,6 +83,7 @@ pub fn nearest_step(frame: u64, rate: u32, p: &Project, snap: u8) -> usize {
 }
 #[derive(Clone, Copy, Default)]
 struct Voice {
+    zone: Option<usize>,
     region: Sampler,
     envelope: Envelope,
     slide: i8,
@@ -127,16 +128,21 @@ fn sample_index(region: &Sampler, frames: usize, i: usize) -> Option<usize> {
     )
 }
 impl Voice {
-    fn trigger(note: Note, t: &Track, rate: u32, gate: u32) -> Self {
+    fn trigger(note: Note, t: &Track, rate: u32, gate: u32, zone: Option<usize>) -> Self {
         let tune = t.tune as f32 + note.key as f32;
-        let mut region = t.sampler;
-        let mut transpose = tune - t.root() as f32;
+        let mut region = *t.region(zone);
+        let root = if t.sound == Sound::Sample {
+            region.root
+        } else {
+            t.root()
+        };
+        let mut transpose = tune - root as f32;
         if region.slices > 1 {
             let i = note.key.wrapping_sub(region.root);
             if i >= region.slices {
                 return Self::default();
             }
-            let frames = t.sample.as_ref().map_or(0, |s| s.pcm.len());
+            let frames = t.source(zone).map_or(0, |s| s.pcm.len());
             let start = region.slice_boundary(frames, i);
             region.end = Some(region.slice_boundary(frames, i + 1) as u32);
             region.start = start as u32;
@@ -150,7 +156,7 @@ impl Voice {
             Sound::Hat => 0.13,
             Sound::OpenHat => 0.72,
             Sound::Rim => 0.21,
-            Sound::Sample => t.sample.as_ref().map_or(0., |s| {
+            Sound::Sample => t.source(zone).map_or(0., |s| {
                 (region.stop(s.pcm.len()) - region.start as usize) as f32 / s.rate as f32 / pitch
             }),
             _ => 0.19,
@@ -160,21 +166,22 @@ impl Voice {
             * decay.min(if t.sound == Sound::Sample { 1. } else { 2. })) as u32;
         let length = if t.envelope.enabled {
             let end = gate.saturating_add((rate as u64 * t.envelope.release as u64 / 1000) as u32);
-            if t.sound.melodic() || t.sampler.mode.repeats() {
+            if t.sound.melodic() || region.mode.repeats() {
                 end
             } else {
                 life.min(end)
             }
         } else if t.sound.melodic() {
             life + gate
-        } else if t.sampler.mode.repeats() {
+        } else if region.mode.repeats() {
             gate.saturating_add(rate * 3 / 1000)
-        } else if t.sampler.mode == Playback::Gate {
+        } else if region.mode == Playback::Gate {
             life.min(gate.saturating_add(rate * 3 / 1000))
         } else {
             life
         };
         Self {
+            zone,
             region,
             envelope: t.envelope,
             slide: note.slide,
@@ -203,7 +210,7 @@ impl Voice {
         }
         let s = track.sound;
         let time = self.age as f32 / rate;
-        if (s.melodic() || track.sampler.mode.repeats())
+        if (s.melodic() || self.region.mode.repeats())
             && self.live.is_none()
             && self.age == self.gate
             && controls.pedal
@@ -325,7 +332,7 @@ impl Voice {
                 y * release.min(1.).powi(2) * (time * 245.).min(1.)
             }
         } else if s == Sound::Sample {
-            if let Some(sample) = &track.sample {
+            if let Some(sample) = track.source(self.zone) {
                 let f = x * sample.rate as f32;
                 let i = f as usize;
                 let region = &self.region;
@@ -548,9 +555,17 @@ impl Engine {
         }
     }
     pub fn trigger(&mut self, p: &Project, n: Note) {
+        let zone = p.tracks[n.track].zone_index(n.key, n.velocity);
+        self.trigger_source(p, n, zone);
+    }
+    /// Auditioning the base WAV must still work when a zone covers its key.
+    pub fn preview_base(&mut self, p: &Project, n: Note) {
+        self.trigger_source(p, n, None);
+    }
+    fn trigger_source(&mut self, p: &Project, n: Note, zone: Option<usize>) {
         let gate = (boundary(n.step as usize + n.len as usize, self.rate, p)
             - boundary(n.step as usize, self.rate, p)) as u32;
-        self.start_voice(p, n, gate, None);
+        self.start_voice(p, n, gate, None, zone);
     }
     /// Sample position keeps advancing across PAT loops.
     pub fn position(&self) -> u64 {
@@ -585,13 +600,15 @@ impl Engine {
             ..Note::new(track, 0, key, 1)
         };
         // One-shots play to completion. Bound a lost melodic note-off to one minute.
-        if p.tracks[track].sampler.mode != Playback::OneShot
+        let t = &p.tracks[track];
+        let zone = t.zone_index(key, velocity);
+        if t.region(zone).mode != Playback::OneShot
             || p.tracks[track].sound.melodic()
             || p.tracks[track].envelope.enabled
         {
-            self.start_voice(p, note, self.rate * 60, id);
+            self.start_voice(p, note, self.rate * 60, id, zone);
         } else {
-            self.trigger(p, note);
+            self.trigger_source(p, note, zone);
         }
     }
     fn start_voice(
@@ -600,9 +617,10 @@ impl Engine {
         n: Note,
         gate: u32,
         live: Option<(u8, u8)>,
+        zone: Option<usize>,
     ) -> Option<usize> {
         let track = &p.tracks[n.track];
-        let s = track.sampler;
+        let s = track.region(zone);
         if s.slices > 1 && n.key.wrapping_sub(s.root) >= s.slices {
             return None;
         }
@@ -632,7 +650,7 @@ impl Engine {
                     .unwrap()
                     .0
             });
-        self.voices[idx] = Voice::trigger(n, track, self.rate, gate);
+        self.voices[idx] = Voice::trigger(n, track, self.rate, gate, zone);
         self.voices[idx].live = live;
         Some(idx)
     }
@@ -651,8 +669,7 @@ impl Engine {
                     .iter_mut()
                     .find(|v| v.track == n.track && v.link == Some((lane, id, n.key, pos)))
                 {
-                    if (p.tracks[n.track].sound.melodic()
-                        || p.tracks[n.track].sampler.mode.repeats())
+                    if (p.tracks[n.track].sound.melodic() || v.region.mode.repeats())
                         && v.age < v.length.min(v.cut)
                     {
                         let tail = v.length.saturating_sub(v.gate);
@@ -664,7 +681,8 @@ impl Engine {
                 }
             }
         }
-        if let Some(i) = self.start_voice(p, n, gate, None) {
+        let zone = p.tracks[n.track].zone_index(n.key, n.velocity);
+        if let Some(i) = self.start_voice(p, n, gate, None, zone) {
             self.voices[i].link = link;
         }
     }
@@ -834,7 +852,7 @@ impl Engine {
 }
 pub fn peaks(t: &Track) -> Vec<f32> {
     let n = Note::new(0, 0, t.root(), 4);
-    let mut v = Voice::trigger(n, t, 24000, 11520);
+    let mut v = Voice::trigger(n, t, 24000, 11520, None);
     let mut result = vec![0.0f32; 320];
     for i in 0..v.length {
         let col = i as usize * 320 / v.length as usize;
@@ -1029,4 +1047,49 @@ pub fn detect_hits(sample: &Sample, region: &mut Sampler) -> bool {
     region.slices = count as u8;
     region.cuts = Some(cuts);
     true
+}
+
+#[test]
+fn live_velocity_uses_zone_gate_and_base_preview_ignores_map() {
+    let mut p = Project::empty();
+    let source = || {
+        let mut t = Track::new(Sound::Sample);
+        t.sample = Some(
+            Sample {
+                rate: 48000,
+                pcm: vec![12000; 128],
+                right: vec![],
+            }
+            .into(),
+        );
+        t
+    };
+    let mut t = source();
+    t.add_zone(source()).unwrap();
+    let z = &mut t.zones[0];
+    z.low = 60;
+    z.hard = 63;
+    z.sampler.mode = Playback::PingPong;
+    p.set_sound(0, t);
+    let mut e = Engine::new(48000, &p);
+    e.monitor(&p, 0, 1, 60, 63);
+    for _ in 0..800 {
+        e.frame(&p, Mode::Song, false);
+    }
+    assert_eq!(e.voices[0].zone, Some(0));
+    assert_eq!(e.voices[0].age, 800);
+    e.monitor(&p, 0, 1, 60, 0);
+    assert_eq!(e.voices[0].length, 944);
+    e.monitor(&p, 0, 1, 60, 64);
+    assert_eq!(e.voices[1].zone, None);
+    assert!(e.voices[1].live.is_none());
+    e.preview_base(
+        &p,
+        Note {
+            velocity: 40,
+            ..Note::new(0, 0, 60, 1)
+        },
+    );
+    assert_eq!(e.voices[2].zone, None);
+    assert!(e.voices[2].length > 0 && e.voices[2].length <= 128);
 }

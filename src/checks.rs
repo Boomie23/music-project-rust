@@ -1037,3 +1037,122 @@ fn sampler_trim_apply_cancel_undo() {
         }
     }
 }
+
+fn tap_label(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) {
+    for _ in 0..3 {
+        frame(a, c, vec![], size);
+    }
+    let out = frame(a, c, vec![], size);
+    let pos = out
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("Missing label {label}"));
+    assert!(Rect::from_min_size(Pos2::ZERO, size.into()).contains(pos));
+    for pressed in [true, false] {
+        frame(
+            a,
+            c,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            size,
+        );
+    }
+}
+
+#[test]
+fn zone_map_drop_and_edit_at_both_sizes() {
+    let path = std::env::temp_dir().join(format!("music-zone-drop-{}.wav", std::process::id()));
+    let mut writer = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 44100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for _ in 0..1000 {
+        writer.write_sample(15000_i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut p = Project::empty();
+        p.set_sound(0, load_wav(&path).unwrap());
+        let mut a = Studio::new(p.clone(), false);
+        let c = Context::default();
+        let tap = |a: &mut Studio, label| tap_label(a, &c, size, label);
+        let send = |a: &mut Studio, paths: Vec<PathBuf>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                dropped_files: paths
+                    .into_iter()
+                    .map(|path| egui::DroppedFile {
+                        path: Some(path),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let _ = c.run(input, |ctx| a.tick(ctx));
+        };
+        tap(&mut a, "Sound");
+        tap(&mut a, "Zones");
+        send(&mut a, vec![path.clone(), path.with_extension("missing")]);
+        assert_eq!(a.fx.as_ref().unwrap().draft, p);
+        send(&mut a, vec![path.clone(), path.clone()]);
+        assert_eq!(a.fx.as_ref().unwrap().draft.tracks[0].zones.len(), 2);
+        tap(&mut a, "Soft");
+        tap(&mut a, "All keys");
+        tap(&mut a, "Move up");
+        tap(&mut a, "Edit playback");
+        tap(&mut a, "Loop");
+        tap(&mut a, "Reverse");
+        tap(&mut a, "Back to map");
+        tap(&mut a, "Preview map");
+        assert!(matches!(a.preview, Some(Audition::Mapped(0, 62, 63))));
+        let rect = c
+            .memory(|m| m.area_rect(egui::Id::new("Mixer insert")))
+            .unwrap();
+        assert!(
+            rect.top() >= 0.
+                && rect.bottom() <= size[1]
+                && rect.left() >= 0.
+                && rect.right() <= size[0]
+        );
+        assert_eq!(a.project, p);
+        tap(&mut a, "Apply changes");
+        assert!(a.fx.is_none());
+        let z = &a.project.tracks[0].zones[0];
+        assert_eq!((z.low, z.high, z.soft, z.hard), (12, 107, 1, 63));
+        assert_eq!(z.sampler.mode, Playback::Loop);
+        assert!(z.sampler.reverse);
+        a.project.validate().unwrap();
+        assert_eq!(a.undo.len(), 1);
+        let edited = a.project.clone();
+        tap(&mut a, "Sound");
+        tap(&mut a, "Zones");
+        tap(&mut a, "Remove zone");
+        tap(&mut a, "Cancel   Esc");
+        assert_eq!(a.project, edited);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, edited);
+    }
+    std::fs::remove_file(path).unwrap();
+}
