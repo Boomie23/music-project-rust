@@ -350,6 +350,8 @@ pub struct Track {
     pub instrument: Option<MasterEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_fx: Option<MasterEffect>,
+    #[serde(default, skip_serializing_if = "Lane::empty")]
+    pub plugin_mix: Lane,
     #[serde(default)]
     pub note_channel: u8,
     /// None feeds the master. Otherwise the post-fader output feeds a channel.
@@ -546,7 +548,9 @@ impl Track {
         self.instrument.as_ref().filter(|s| !s.bypass)
     }
     pub fn active_plugin_fx(&self) -> Option<&MasterEffect> {
-        self.plugin_fx.as_ref().filter(|s| !s.bypass && s.wet != 0)
+        self.plugin_fx
+            .as_ref()
+            .filter(|s| !s.bypass && (s.wet != 0 || !self.plugin_mix.0.is_empty()))
     }
     pub fn zone_index(&self, key: u8, velocity: u8) -> Option<usize> {
         self.zones.iter().position(|z| z.matches(key, velocity))
@@ -627,6 +631,7 @@ impl Track {
             output: None,
             instrument: None,
             plugin_fx: None,
+            plugin_mix: Lane::default(),
             note_channel: 0,
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
@@ -1346,6 +1351,9 @@ impl Project {
             }
             for plugin in t.instrument.iter().chain(&t.plugin_fx) {
                 plugin.validate()?;
+            }
+            if !t.plugin_mix.valid(0) || (t.plugin_fx.is_none() && !t.plugin_mix.0.is_empty()) {
+                return Err("Invalid external channel wet mix automation.".into());
             }
             if t.output
                 .is_some_and(|target| !self.can_route(index, target))

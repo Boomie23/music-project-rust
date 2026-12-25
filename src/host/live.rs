@@ -4,6 +4,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 const CAPACITY: usize = 64;
 struct Slot {
+    mix: [std::sync::atomic::AtomicU32; BLOCK],
     notes: [std::sync::atomic::AtomicU32; MAX_EVENTS],
     count: AtomicUsize,
     samples: [AtomicU64; BLOCK],
@@ -22,6 +23,7 @@ impl Queue {
             write: 0.into(),
             slots: (0..CAPACITY)
                 .map(|_| Slot {
+                    mix: std::array::from_fn(|_| 0.into()),
                     notes: std::array::from_fn(|_| 0.into()),
                     count: 0.into(),
                     samples: std::array::from_fn(|_| 0.into()),
@@ -32,9 +34,16 @@ impl Queue {
         }
     }
     fn push(&self, epoch: u64, seq: u64, audio: &Audio) -> bool {
-        self.push_notes(epoch, seq, audio, &[])
+        self.push_notes(epoch, seq, audio, &[], None)
     }
-    fn push_notes(&self, epoch: u64, seq: u64, audio: &Audio, notes: &[NoteEvent]) -> bool {
+    fn push_notes(
+        &self,
+        epoch: u64,
+        seq: u64,
+        audio: &Audio,
+        notes: &[NoteEvent],
+        mix: Option<&[f32; BLOCK]>,
+    ) -> bool {
         let w = self.write.load(Relaxed);
         if w.wrapping_sub(self.read.load(Acquire)) >= CAPACITY {
             return false;
@@ -43,6 +52,11 @@ impl Queue {
         slot.epoch.store(epoch, Relaxed);
         slot.seq.store(seq, Relaxed);
         slot.count.store(notes.len(), Relaxed);
+        if let Some(mix) = mix {
+            for (v, w) in slot.mix.iter().zip(mix) {
+                v.store(w.to_bits(), Relaxed);
+            }
+        }
         for (dst, n) in slot.notes.iter().zip(notes) {
             dst.store(u32::from_le_bytes(n.pack()), Relaxed);
         }
@@ -59,7 +73,7 @@ impl Queue {
         &self,
         expected: Option<(u64, u64)>,
         dst: &mut Audio,
-        mut notes: Option<&mut Vec<NoteEvent>>,
+        mut events: Option<(&mut Vec<NoteEvent>, &mut [f32; BLOCK])>,
     ) -> Option<(u64, u64)> {
         // Drop stale packets, but never consume a result from the future.
         for _ in 0..CAPACITY {
@@ -74,7 +88,10 @@ impl Queue {
             }
             let accept = expected.is_none_or(|want| key == want);
             if accept {
-                if let Some(notes) = notes.take() {
+                if let Some((notes, mix)) = events.take() {
+                    for (dst, v) in mix.iter_mut().zip(&slot.mix) {
+                        *dst = f32::from_bits(v.load(Relaxed));
+                    }
                     notes.clear();
                     notes.extend(
                         slot.notes
@@ -130,6 +147,7 @@ impl Drop for Monitor {
 }
 
 pub struct Live {
+    mix: [f32; BLOCK],
     shared: Arc<Pipes>,
     input: Audio,
     output: Audio,
@@ -147,18 +165,20 @@ impl Live {
         Self::worker(
             buffer,
             session.info.latency as usize,
-            move |audio, reset, _| session.process(audio, reset),
+            move |audio, reset, _, _| session.process(audio, reset),
         )
     }
     pub fn channel(mut pair: Pair, buffer: usize) -> (Self, Monitor) {
-        Self::worker(buffer, pair.latency(), move |audio, reset, notes| {
-            pair.process(audio, reset, notes)
+        Self::worker(buffer, pair.latency(), move |audio, reset, notes, mix| {
+            pair.process_mix(audio, reset, notes, mix)
         })
     }
     fn worker(
         buffer: usize,
         delay: usize,
-        mut run: impl FnMut(&Audio, bool, &[NoteEvent]) -> Result<Audio, String> + Send + 'static,
+        mut run: impl FnMut(&Audio, bool, &[NoteEvent], &[f32; BLOCK]) -> Result<Audio, String>
+            + Send
+            + 'static,
     ) -> (Self, Monitor) {
         let lead = (buffer.clamp(512, 2048) * 2 + 1024).next_multiple_of(BLOCK);
         let latency = lead + delay;
@@ -174,10 +194,14 @@ impl Live {
         let worker = shared.clone();
         std::thread::spawn(move || {
             let mut input = SILENCE;
+            let mut mix = [0.; BLOCK];
             let mut notes = Vec::with_capacity(MAX_EVENTS);
             let mut next = (0, 0);
             while !worker.stopped.load(Acquire) {
-                let Some((epoch, seq)) = worker.input.pop_notes(None, &mut input, Some(&mut notes))
+                let Some((epoch, seq)) =
+                    worker
+                        .input
+                        .pop_notes(None, &mut input, Some((&mut notes, &mut mix)))
                 else {
                     std::thread::sleep(Duration::from_millis(1));
                     continue;
@@ -185,7 +209,7 @@ impl Live {
                 if epoch != worker.epoch.load(Acquire) {
                     continue;
                 }
-                match run(&input, next != (epoch, seq), &notes) {
+                match run(&input, next != (epoch, seq), &notes, &mix) {
                     Ok(out) => {
                         if worker.output.push(epoch, seq, &out) {
                             worker.completed.fetch_add(1, Relaxed);
@@ -202,6 +226,7 @@ impl Live {
         (
             Self {
                 shared: shared.clone(),
+                mix: [0.; BLOCK],
                 epoch: 0,
                 input: SILENCE,
                 output: SILENCE,
@@ -220,7 +245,7 @@ impl Live {
         self.valid = false;
     }
     pub fn process(&mut self, sample: [f32; 2], wet: u8) -> [f32; 2] {
-        self.process_notes(sample, wet, &[])
+        self.process_notes(sample, wet, &[], 1.)
             .map(|v| v.clamp(-1., 1.))
     }
     pub(crate) fn process_notes(
@@ -228,6 +253,7 @@ impl Live {
         sample: [f32; 2],
         wet: u8,
         notes: &[NoteEvent],
+        mix: f32,
     ) -> [f32; 2] {
         let frame = self.frame;
         let offset = frame % BLOCK;
@@ -251,10 +277,15 @@ impl Live {
             }
         }
         self.input[offset] = sample;
+        self.mix[offset] = mix;
         if offset + 1 == BLOCK {
-            self.shared
-                .input
-                .push_notes(self.epoch, (frame / BLOCK) as u64, &self.input, notes);
+            self.shared.input.push_notes(
+                self.epoch,
+                (frame / BLOCK) as u64,
+                &self.input,
+                notes,
+                Some(&self.mix),
+            );
         }
         if frame >= length && self.valid {
             if wet == 100 {

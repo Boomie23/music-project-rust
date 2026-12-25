@@ -331,7 +331,7 @@ fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, project: &Project
     old != (*fx, track.echo, track.output)
 }
 
-fn automation(
+pub(crate) fn automation(
     ui: &mut egui::Ui,
     lane: &mut Lane,
     min: i16,

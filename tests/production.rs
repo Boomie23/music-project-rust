@@ -1952,6 +1952,12 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
     broken = p.clone();
     broken.tracks[0].plugin_fx.as_mut().unwrap().id.clear();
     assert!(broken.save(&path).is_err());
+    broken = p.clone();
+    broken.tracks[0].plugin_mix.edit(3, Some(101));
+    assert!(broken.save(&path).is_err());
+    broken.tracks[0].plugin_mix.edit(3, Some(52));
+    broken.tracks[0].plugin_fx = None;
+    assert!(broken.save(&path).is_err());
     assert_eq!(Project::load(&path).unwrap(), p);
     std::fs::write(&wave, b"existing").unwrap();
     assert!(export(&p, Mode::Pattern(0), &wave).is_err());

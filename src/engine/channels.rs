@@ -3,6 +3,28 @@ use super::*;
 use crate::host::{channel::Delay, Channels, Live, Monitor, NoteEvent, Pair, MAX_EVENTS};
 
 pub(super) type Inputs = [[f32; 2]; MAX_TRACKS];
+/// The dry and wet signals meet inside each worker, before the mixer.
+/// Send their blend on the source clock and compensate the pair's delay.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Blend {
+    base: f32,
+    start: f32,
+    slope: f32,
+}
+impl Blend {
+    pub(super) fn set(&mut self, track: &Track, step: usize, duration: u64) {
+        let wet = track.plugin_fx.as_ref().map_or(0, |fx| i16::from(fx.wet));
+        self.base = f32::from(wet) * 0.01;
+        self.start = track.plugin_mix.at(step, wet) * 0.01;
+        self.slope =
+            (track.plugin_mix.at(step + 1, wet) * 0.01 - self.start) / duration.max(1) as f32;
+    }
+    fn amount(self, elapsed: Option<u64>) -> f32 {
+        elapsed.map_or(self.base, |n| {
+            (self.start + self.slope * n as f32).clamp(0., 1.)
+        })
+    }
+}
 pub(super) struct Events {
     lists: Vec<Vec<NoteEvent>>,
     offset: usize,
@@ -128,7 +150,13 @@ impl LiveChannels {
             }
         }
     }
-    pub(super) fn process(&mut self, values: &mut Inputs, events: &Events) {
+    pub(super) fn process(
+        &mut self,
+        values: &mut Inputs,
+        events: &Events,
+        wet: &[Blend; MAX_TRACKS],
+        elapsed: Option<u64>,
+    ) {
         if events.overflow && events.offset + 1 == BLOCK {
             self.reset();
             *values = [[0.; 2]; MAX_TRACKS];
@@ -137,7 +165,7 @@ impl LiveChannels {
         for (i, r) in self.routes.iter_mut().enumerate() {
             let mut v = values[i];
             if let Some(host) = &mut r.processor {
-                v = host.process_notes(v, 100, &events.lists[i]);
+                v = host.process_notes(v, 100, &events.lists[i], wet[i].amount(elapsed));
             }
             values[i] = r.align.tick(v);
         }
@@ -150,6 +178,7 @@ pub(super) struct Offline {
     ahead: Engine,
     routes: Vec<Route<Pair>>,
     block: Vec<Inputs>,
+    mixes: Vec<[f32; BLOCK]>,
     position: usize,
     remaining: u64,
     skip: usize,
@@ -185,6 +214,7 @@ impl Offline {
             routes,
             ahead: Engine::new(RATE, p),
             block: vec![[[0.; 2]; MAX_TRACKS]; BLOCK],
+            mixes: vec![[0.; BLOCK]; p.tracks.len()],
             position: BLOCK,
             remaining: frames,
             skip,
@@ -202,7 +232,12 @@ impl Offline {
                 bank.ahead.events.offset = i;
                 *row = if bank.remaining > 0 {
                     bank.remaining -= 1;
-                    bank.ahead.raw(p, mode, true)
+                    let row = bank.ahead.raw(p, mode, true);
+                    let elapsed = bank.ahead.wet_elapsed(mode, true);
+                    for (dst, blend) in bank.mixes.iter_mut().zip(&bank.ahead.blends) {
+                        dst[i] = blend.amount(elapsed);
+                    }
+                    row
                 } else {
                     [[0.; 2]; MAX_TRACKS]
                 };
@@ -213,7 +248,7 @@ impl Offline {
             for (i, route) in bank.routes.iter_mut().enumerate() {
                 let dry = std::array::from_fn(|j| bank.block[j][i]);
                 let output = if let Some(pair) = &mut route.processor {
-                    pair.process(&dry, false, &bank.ahead.events.lists[i])?
+                    pair.process_mix(&dry, false, &bank.ahead.events.lists[i], &bank.mixes[i])?
                 } else {
                     dry
                 };

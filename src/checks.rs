@@ -1759,3 +1759,61 @@ fn midi_recording_subtracts_the_master_buffer_before_quantizing() {
     a.finish_take();
     assert_eq!(a.project.patterns[0].notes, [Note::new(0, 1, 60, 2)]);
 }
+
+#[test]
+fn external_wet_editor_draw_cancel_remove_and_undo() {
+    for size in [[1050., 690.], [1440., 900.]] {
+        let ctx = Context::default();
+        let mut p = Project::empty();
+        p.tracks[0].plugin_fx = Some(MasterEffect {
+            id: "CLAP/wet".into(),
+            name: "Unavailable insert".into(),
+            state: Default::default(),
+            parameters: Default::default(),
+            wet: 0,
+            bypass: false,
+        });
+        assert!(!p.uses_channels());
+        let mut a = Studio::new(p.clone(), false);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        let tap = |a: &mut Studio, label| tap_label(a, &ctx, size, label);
+        tap(&mut a, "Channel effect");
+        tap(&mut a, "Automate wet");
+        for _ in 0..4 {
+            frame(&mut a, &ctx, vec![], size);
+        }
+        let pos = pos2(size[0] / 2., size[1] / 2.);
+        for pressed in [true, false] {
+            frame(
+                &mut a,
+                &ctx,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                size,
+            );
+        }
+        assert_eq!(a.project, p);
+        tap(&mut a, "Apply automation");
+        assert_eq!(a.project.tracks[0].plugin_mix.0.len(), 1);
+        assert!(a.project.uses_channels());
+        assert_eq!(a.undo.len(), 1);
+        let automated = a.project.clone();
+        tap(&mut a, "Automate wet");
+        tap(&mut a, "Clear lane");
+        tap(&mut a, "Cancel");
+        assert_eq!(a.project, automated);
+        tap(&mut a, "Remove");
+        assert!(a.project.tracks[0].plugin_mix.0.is_empty());
+        a.travel(false);
+        assert_eq!(a.project, automated);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+}

@@ -72,6 +72,10 @@ pub(crate) struct ChannelHosts {
     latency: usize,
 }
 impl ChannelHosts {
+    #[cfg(all(windows, test))]
+    pub(super) fn monitor(&self, track: usize) -> Option<&Monitor> {
+        self.monitors.get(track)?.as_ref()
+    }
     pub(crate) fn latency(&self) -> usize {
         self.latency
     }
@@ -259,6 +263,40 @@ impl Studio {
                 .map(|a| a.path.clone())
         }
     }
+    pub(super) fn wet_panel(&mut self, ui: &mut egui::Ui) {
+        let Slot::Effect(i) = self.master.slot else {
+            self.master.curve = None;
+            return;
+        };
+        let Some(fx) = self.master.slot.get(&self.project) else {
+            self.master.curve = None;
+            return;
+        };
+        let (bar, lane) = self.master.curve.as_mut().unwrap();
+        ui.label(format!(
+            "Channel {:02}    /    {}    /    Wet mix",
+            i + 1,
+            ui::abbreviate(&fx.name, 28)
+        ));
+        let cursor =
+            (self.transport.mode == Mode::Song && self.transport.running).then_some(self.step);
+        ui::automation(ui, lane, 0, i16::from(fx.wet), bar, cursor);
+        let (apply, cancel) = ui
+            .horizontal(|ui| {
+                (
+                    ui.button("Apply automation").clicked(),
+                    ui.button("Cancel").clicked(),
+                )
+            })
+            .inner;
+        if apply || cancel {
+            let (_, lane) = self.master.curve.take().unwrap();
+            if apply && self.project.tracks[i].plugin_mix != lane {
+                self.before();
+                self.project.tracks[i].plugin_mix = lane;
+            }
+        }
+    }
     pub(super) fn channel_panel(&mut self, ui: &mut egui::Ui, mut slot: Slot, busy: bool) {
         if !slot.valid(&self.project) {
             return;
@@ -313,7 +351,9 @@ impl Studio {
             };
             let h = &self.channel_hosts;
             let approval = h.approval(slot, &fx);
-            let status = if fx.bypass || !instrument && fx.wet == 0 {
+            let status = if fx.bypass
+                || !instrument && self.project.tracks[self.track].active_plugin_fx().is_none()
+            {
                 "Bypassed".into()
             } else if approval.is_none() {
                 if instrument {
@@ -352,6 +392,14 @@ impl Studio {
                                 .wet = wet;
                         }
                     }
+                    let lane = &self.project.tracks[self.track].plugin_mix;
+                    if ui
+                        .selectable_label(!lane.0.is_empty(), "Automate wet")
+                        .clicked()
+                    {
+                        self.master.curve =
+                            Some(((self.step / STEPS as usize).min(BARS - 1), lane.clone()));
+                    }
                 }
                 if ui
                     .button(if fx.bypass { "Enable" } else { "Bypass" })
@@ -377,6 +425,9 @@ impl Studio {
                 if ui.button("Remove").clicked() {
                     self.before();
                     slot.set(&mut self.project, None);
+                    if !instrument {
+                        self.project.tracks[self.track].plugin_mix = Lane::default();
+                    }
                     self.seek(self.step);
                 }
             });

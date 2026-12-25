@@ -88,6 +88,7 @@ pub(crate) struct Master {
     selection: Option<PathBuf>,
     mix: Option<u8>,
     draft: Option<Draft>,
+    curve: Option<(usize, Lane)>,
 }
 impl Master {
     pub fn cancel_channel_edit(&mut self) {
@@ -101,10 +102,11 @@ impl Master {
         }
         if self.slot != Slot::Master {
             self.draft = None;
+            self.curve = None;
         }
     }
     pub fn discard_draft(&mut self) -> bool {
-        self.draft.take().is_some()
+        self.draft.take().is_some() || self.curve.take().is_some()
     }
     pub fn exporter(&self, project: &Project) -> Option<PathBuf> {
         let fx = project.active_effect()?;
@@ -432,11 +434,14 @@ impl Studio {
         ui.set_width(540.);
         ui.horizontal(|ui| {
             let mut slot = self.master.slot;
-            ui.add_enabled_ui(!self.master.busy() && self.master.draft.is_none(), |ui| {
-                ui.selectable_value(&mut slot, Slot::Master, "Master");
-                ui.selectable_value(&mut slot, Slot::Instrument(self.track), "Instrument");
-                ui.selectable_value(&mut slot, Slot::Effect(self.track), "Channel effect");
-            });
+            ui.add_enabled_ui(
+                !self.master.busy() && self.master.draft.is_none() && self.master.curve.is_none(),
+                |ui| {
+                    ui.selectable_value(&mut slot, Slot::Master, "Master");
+                    ui.selectable_value(&mut slot, Slot::Instrument(self.track), "Instrument");
+                    ui.selectable_value(&mut slot, Slot::Effect(self.track), "Channel effect");
+                },
+            );
             if slot != self.master.slot {
                 self.select_slot(slot);
             }
@@ -452,6 +457,10 @@ impl Studio {
             }
         });
         let busy = self.master.busy();
+        if self.master.curve.is_some() {
+            self.wet_panel(ui);
+            return;
+        }
         if self.master.draft.is_some() {
             self.control_panel(ui);
             return;
@@ -606,6 +615,19 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
         .expect("No named output")
         .clone();
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/probe.clap");
+    for (slot, file) in [
+        (Slot::Instrument(0), "notes.vst3"),
+        (Slot::Effect(0), "probe.clap"),
+    ] {
+        a.start_slot(slot, path.with_file_name(file), Operation::Defaults);
+        let start = Instant::now();
+        while a.master.busy() {
+            a.poll_master();
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(slot.get(&a.project).is_some(), "{}", a.master.notice);
+    }
     a.connect_master(path, false);
     let mut previous = None;
     for (index, output) in [Endpoint::Default, alternate, Endpoint::Default]
@@ -624,7 +646,8 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
         let start = Instant::now();
         loop {
             a.poll_master();
-            if !a.master.busy() {
+            a.poll_channels();
+            if !a.master.busy() && a.channel_hosts.monitor(0).is_some() {
                 break;
             }
             assert!(
@@ -653,6 +676,13 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
         let (step, levels, error) = d.update(None, a.transport, None);
         assert!(step > 0 && levels[MAX_TRACKS] == 0. && error.is_none());
         assert!(!monitor.failed() && monitor.completed() > 20);
+        let channel = a.channel_hosts.monitor(0).unwrap();
+        assert!(!channel.failed() && channel.completed() > 20);
+        println!(
+            "Instrument and channel insert processed {} blocks, {} late",
+            channel.completed(),
+            channel.late()
+        );
         println!("Route {index}, distinct alternate {distinct}, {}Hz, {} frames, {} rendered blocks, {} late, {} estimated underruns",
             d.rate,d.io.stats.frames.load(Relaxed),monitor.completed(),monitor.late(),d.io.stats.underruns.load(Relaxed));
         let working = a.audio.active.clone();
@@ -666,7 +696,7 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
     }
     assert_eq!(
         a.undo.len(),
-        1,
+        3,
         "Switching hardware must not edit the project"
     );
 }

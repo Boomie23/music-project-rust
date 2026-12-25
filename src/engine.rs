@@ -442,6 +442,7 @@ struct Mix {
     slope: [f32; 2],
 }
 pub struct Engine {
+    blends: [channels::Blend; MAX_TRACKS],
     events: Events,
     channel_hosts: Option<LiveChannels>,
     order: [usize; MAX_TRACKS],
@@ -478,6 +479,7 @@ impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
             events: Events::new(),
+            blends: [channels::Blend::default(); MAX_TRACKS],
             channel_hosts: None,
             order: [0; MAX_TRACKS],
             timeline: clips::Timeline::default(),
@@ -547,6 +549,7 @@ impl Engine {
             song::fill_times(&mut self.song_times[..=self.song_steps], p, self.rate);
         }
         self.order = p.routing_order();
+        self.update_blends(p);
         let mut receives = [false; MAX_TRACKS];
         for &i in &self.order[..p.tracks.len()] {
             let t = &p.tracks[i];
@@ -590,6 +593,16 @@ impl Engine {
                 .locate(p, self.step, self.rate, &self.song_times);
         }
         self.spacing = (45. * self.rate as f32 / p.tempo as f32).round() as usize;
+    }
+    fn update_blends(&mut self, p: &Project) {
+        for (blend, t) in self.blends.iter_mut().zip(&p.tracks) {
+            if t.plugin_fx.is_some() {
+                blend.set(t, self.step, self.next.saturating_sub(self.step_start));
+            }
+        }
+    }
+    fn wet_elapsed(&self, mode: Mode, running: bool) -> Option<u64> {
+        (running && mode == Mode::Song).then(|| self.frame.saturating_sub(self.step_start + 1))
     }
     fn automate(&mut self, p: &Project, step: usize, duration: u64, elapsed: u64) {
         let duration = duration.max(1) as f32;
@@ -849,6 +862,7 @@ impl Engine {
         };
         if mode == Mode::Song {
             self.step_start = self.frame;
+            self.update_blends(p);
             self.timeline.locate(p, pos, self.rate, &self.song_times);
         }
     }
@@ -906,8 +920,9 @@ impl Engine {
         let boundary = running && self.frame >= self.next;
         let mut samples = self.raw(p, mode, running);
         let mut marker = boundary.then(|| (self.step, self.next.saturating_sub(self.frame - 1)));
+        let elapsed = self.wet_elapsed(mode, running);
         if let Some(bank) = &mut self.channel_hosts {
-            bank.process(&mut samples, &self.events);
+            bank.process(&mut samples, &self.events, &self.blends, elapsed);
             marker = bank.clock(marker);
         }
         if let Some(ready) = rendered {

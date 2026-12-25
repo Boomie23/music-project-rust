@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Draw SONG wet mix automation for external channel effects. Reopened curves follow the same sample timing in playback and export.
+
 - Record sustain-pedal holds as note lengths. Ctrl+H stops playback and clears notes while preserving takes.
 
 - Play a VST3 or CLAP instrument on each channel, insert an external stereo processor before the mixer and export aligned WAVs and stems. Reconnect trusted modules in F11 after reopening.

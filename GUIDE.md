@@ -156,6 +156,8 @@
 
 **Channel effect** One stereo processor acts on this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
 
+**Automate wet** In F11, choose Channel effect and click Automate wet. Select a bar, draw the blend and right-click to erase points. Apply automation commits the curve as one edit. SONG follows the curve. PAT uses the Wet slider. Remove deletes the effect and its curve together.
+
 **Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. If a channel host stops, the external instrument goes silent and the effect passes dry audio. Retry reloads the last accepted settings. The added delay in F11 excludes device latency.
 
 **Editor** Opens a temporary native plug-in window where supported. Close it to apply settings after validation. Cancel operation discards the changes. Playback keeps the previous settings during editing.

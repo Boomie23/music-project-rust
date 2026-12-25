@@ -2,6 +2,7 @@ mod audio;
 mod guide;
 pub(super) use guide::Guide;
 mod fx;
+pub(super) use fx::automation;
 pub(super) use fx::FxEditor;
 use fx::Page;
 mod piano;

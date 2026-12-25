@@ -13,6 +13,7 @@ pub struct Pair {
     effect: Option<Session>,
     instrument_delay: Delay,
     effect_delay: Delay,
+    mix_delay: Delay,
     wet: u8,
 }
 
@@ -78,6 +79,12 @@ impl Pair {
         let delay =
             |s: &Option<Session>| Delay::new(s.as_ref().map_or(0, |h| h.info.latency as usize));
         Ok(Some(Self {
+            mix_delay: Delay::new(if effect.is_some() {
+                instrument.as_ref().map_or(0, |s| s.info.latency as usize)
+                    + effect.as_ref().map_or(0, |s| s.info.latency as usize)
+            } else {
+                0
+            }),
             instrument_delay: delay(&instrument),
             effect_delay: delay(&effect),
             instrument,
@@ -94,7 +101,17 @@ impl Pair {
         reset: bool,
         events: &[NoteEvent],
     ) -> Result<Audio, String> {
+        self.process_mix(input, reset, events, &[f32::from(self.wet) * 0.01; BLOCK])
+    }
+    pub(crate) fn process_mix(
+        &mut self,
+        input: &Audio,
+        reset: bool,
+        events: &[NoteEvent],
+        mix: &[f32; BLOCK],
+    ) -> Result<Audio, String> {
         if reset {
+            self.mix_delay.reset();
             self.instrument_delay.reset();
             self.effect_delay.reset();
         }
@@ -108,9 +125,9 @@ impl Pair {
         }
         if let Some(s) = &mut self.effect {
             let signal = s.process(&sum, reset)?;
-            for (dst, wet) in sum.iter_mut().zip(signal) {
+            for ((dst, wet), amount) in sum.iter_mut().zip(signal).zip(mix) {
                 let dry = self.effect_delay.tick(*dst);
-                let amount = f32::from(self.wet) * 0.01;
+                let amount = self.mix_delay.tick([*amount, 0.])[0];
                 *dst = std::array::from_fn(|i| dry[i] * (1. - amount) + wet[i] * amount);
             }
         }

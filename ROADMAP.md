@@ -31,6 +31,8 @@ All 99 ordinary tests passed on Windows in both debug and release. Nextest repea
 
 ### External instruments · Windows integration
 
+F11 now offers SONG wet automation on the external channel insert. PAT uses the manual setting. A delayed CLAP effect driven by an instrument matched the exported PCM during a wet ramp. The editor supports drawing, clearing, cancelling and undo at both tested window sizes. Direct automation of arbitrary plug-in parameters remains open.
+
 The four integration tasks below passed. MIDI takes subtract channel and master latency before quantizing. Audio overdubs compensate channel latency separately from the manual device offset. Simulated tests check count-in alignment and both ends of a take. Live CC64 holds are recorded as note lengths. Ctrl+H ends playback and clears notes while preserving takes.
 
 - [x] Run a synthetic instrument in a separate worker with deterministic note and velocity input. The Windows test checks a VST3 module plus CLAP notes and MIDI fallback. Ctrl+F8 now routes MIDI monitoring and recorded notes.

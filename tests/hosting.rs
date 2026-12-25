@@ -537,3 +537,64 @@ fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
         assert!(e.meters[1] > 0.);
     }
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
+    use music_project::engine::{self, Engine, LiveChannels, Mode, RATE};
+    use std::time::{Duration, Instant};
+    let (mut p, paths) = channel_project("notes.clap");
+    p.tracks[0].plugin_fx.as_mut().unwrap().wet = 0;
+    p.tracks[0].plugin_mix.edit(1, Some(0));
+    p.tracks[0].plugin_mix.edit(2, Some(100));
+    p.tracks[0].plugin_mix.edit(3, Some(100));
+    let path = fixture("wet.music");
+    let file = fixture("wet.wav");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded, p);
+    let load = || Channels::open(app(), &loaded, &paths, RATE).unwrap();
+    engine::export_with_channels(&loaded, Mode::Song, &file, None, Some(load())).unwrap();
+    let mut wav = hound::WavReader::open(&file).unwrap();
+    let samples = wav.samples::<i16>().collect::<Result<Vec<_>, _>>().unwrap();
+    assert!(samples[3200 * 2] > samples[4500 * 2] && samples[4500 * 2] > samples[6000 * 2]);
+    assert!(samples[3200 * 2] > 3 * samples[6250 * 2]);
+    let (bank, m) = LiveChannels::prepare(load(), 512);
+    let latency = bank.latency;
+    let monitor = m[0].as_ref().unwrap();
+    let mut e = Engine::new(RATE, &loaded);
+    e.replace_channels(Some(bank));
+    for frame in 0..latency + 10000 {
+        let out = e.frame(&loaded, Mode::Song, true);
+        if frame >= latency {
+            for ch in 0..2 {
+                assert_eq!(
+                    (out[ch] * 32760.).round() as i16,
+                    samples[2 * (frame - latency) + ch],
+                    "frame {frame}"
+                );
+            }
+        }
+        if (frame + 1) % BLOCK == 0 {
+            let start = Instant::now();
+            while monitor.completed() < (frame + 1) / BLOCK {
+                assert!(!monitor.failed() && start.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    drop(wav);
+    engine::export_with_channels(&loaded, Mode::Pattern(0), &file, None, Some(load())).unwrap();
+    let mut pat = hound::WavReader::open(&file).unwrap();
+    let pcm = pat.samples::<i16>().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(
+        pcm[3200 * 2],
+        pcm[6250 * 2],
+        "PAT uses the manual wet setting"
+    );
+    assert!(pcm[3200 * 2] > samples[3200 * 2]);
+    drop(pat);
+    for f in [path, file] {
+        std::fs::remove_file(f).unwrap();
+    }
+}
