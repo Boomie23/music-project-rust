@@ -31,6 +31,8 @@ All 99 ordinary tests passed on Windows in both debug and release. Nextest repea
 
 ### External instruments · Windows integration
 
+The four integration tasks below passed. MIDI takes subtract channel and master latency before quantizing. Audio overdubs compensate channel latency separately from the manual device offset. Simulated tests check count-in alignment and both ends of a take. Live CC64 holds are recorded as note lengths. Ctrl+H ends playback and clears notes while preserving takes.
+
 - [x] Run a synthetic instrument in a separate worker with deterministic note and velocity input. The Windows test checks a VST3 module plus CLAP notes and MIDI fallback. Ctrl+F8 now routes MIDI monitoring and recorded notes.
 - [x] Deliver sample-timed note starts and releases. Reset sends explicit releases for held notes before processing the next block. Tests cover PAT and SONG loop boundaries, ties, live monitoring, tempo changes and a failed worker alongside a healthy channel.
 - [x] Route the instrument through channel effects and groups. VST3 and CLAP test pulses match reference audio through automated level, pan, group effects and master processing. Reopen, missing modules, undo, stem alignment and preservation of existing files after host failure passed on Windows.

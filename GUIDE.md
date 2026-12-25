@@ -26,6 +26,8 @@
 
 **Space / Home** Play or pause / Stop and rewind. While recording, Space finishes the take.
 
+**Ctrl+H** Stop playback, clear held notes and effect tails. An active take is kept for editing or review.
+
 **L** Switch between PAT and SONG without changing editor. Right-click PAT or SONG to jump to the Rack or Playlist.
 
 **F5 / F6 / F7 / F9** Playlist / Channel Rack / Piano Roll / Mixer.
@@ -166,6 +168,8 @@
 
 **MIDI routing** Press Ctrl+F8 and choose an incoming channel from 1 to 16. Select a destination or Follow selected channel. Monitoring and pattern recording share the assignment. The typing keyboard still plays the selected sound.
 
+**Sustain pedal** CC64 keeps released notes sounding until pedal up. Each MIDI input channel has its own pedal. Recording stores the longer notes, so the part plays back without a pedal. Tap the same key to retrigger it.
+
 **Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Windows may adjust the request. Applying stops playback and mutes monitoring.
 
 **Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.
@@ -174,7 +178,7 @@
 
 **MIDI or keyboard notes** Select the sound and pattern. Choose a MIDI device with Ctrl+F8 or use the typing keys. Set Snap in the Piano Roll. Press R to record and Space to keep the take. Ctrl+Z removes the whole take.
 
-**Audio take · Shift+R** Select the pattern and enable input first. Choose a count-in if needed. Enter compensation only for a measured delay. Space starts the pass and can end it early. The recorder captures dry mono audio.
+**Audio take · Shift+R** Select the pattern and enable input first. Choose a count-in if needed. Channel plug-in delay is handled automatically. Enter the device delay measured with plug-ins bypassed. Space starts the pass and can end it early. The recorder captures dry mono audio.
 
 **Review** Trim and fade the waveform. Trimming normally leaves a gap to preserve timing. Move trimmed audio to the pattern start removes the gap. Preview mix lets you check alignment. Keep take adds a new sample channel.
 

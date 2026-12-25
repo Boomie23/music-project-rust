@@ -140,6 +140,9 @@ pub struct Live {
     lead: usize,
 }
 impl Live {
+    pub fn latency(&self) -> usize {
+        self.dry.len()
+    }
     pub fn new(mut session: Session, buffer: usize) -> (Self, Monitor) {
         Self::worker(
             buffer,

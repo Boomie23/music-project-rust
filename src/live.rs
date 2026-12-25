@@ -13,8 +13,15 @@ struct Event {
     key: u8,
     velocity: u8,
 }
+#[derive(Default, Clone, Copy)]
+struct Keys {
+    down: u128,
+    sustained: u128,
+    pedal: bool,
+}
 
 pub struct Buffer {
+    keys: [Keys; 16],
     pending: Vec<Event>,
     captured: Vec<(u64, Event)>,
     generation: Option<u64>,
@@ -24,6 +31,7 @@ pub struct Buffer {
 impl Default for Buffer {
     fn default() -> Self {
         Self {
+            keys: Default::default(),
             pending: Vec::with_capacity(CAPACITY),
             captured: Vec::with_capacity(CAPACITY),
             generation: None,
@@ -34,6 +42,7 @@ impl Default for Buffer {
 }
 impl Buffer {
     pub fn clear_pending(&mut self) {
+        self.keys.fill(Keys::default());
         self.pending.clear();
     }
     fn push(&mut self, event: Event) {
@@ -44,26 +53,79 @@ impl Buffer {
         }
     }
     pub fn receive(&mut self, bytes: &[u8]) {
-        let &[status, key @ 12..=107, value @ 0..=127] = bytes else {
+        let &[status, key @ 0..=127, value @ 0..=127] = bytes else {
             return;
         };
+        let channel = status & 15;
+        let keys = &mut self.keys[channel as usize];
+        // Resolve pedal holds on the MIDI thread. The engine and the take
+        // receive identical note lengths, including same-key retriggers.
+        if status & 0xf0 == 0xb0 {
+            let mut releases = match key {
+                64 if value >= 64 => {
+                    keys.pedal = true;
+                    return;
+                }
+                64 | 121 => {
+                    keys.pedal = false;
+                    std::mem::take(&mut keys.sustained)
+                }
+                120 | 123 => {
+                    let active = keys.down | keys.sustained;
+                    *keys = Keys::default();
+                    active
+                }
+                _ => return,
+            };
+            while releases != 0 {
+                let key = releases.trailing_zeros() as u8;
+                releases &= releases - 1;
+                self.push(Event {
+                    channel,
+                    key,
+                    velocity: 0,
+                });
+            }
+            return;
+        }
+        if !(12..=107).contains(&key) {
+            return;
+        }
         let velocity = match status & 0xf0 {
             0x90 => value,
             0x80 => 0,
             _ => return,
         };
+        let bit = 1u128 << key;
+        if velocity > 0 {
+            keys.down |= bit;
+            keys.sustained &= !bit;
+        } else {
+            let was_down = keys.down & bit != 0;
+            keys.down &= !bit;
+            if keys.pedal && (was_down || keys.sustained & bit != 0) {
+                keys.sustained |= bit;
+                return;
+            }
+        }
         self.push(Event {
-            channel: status & 15,
+            channel,
             key,
             velocity,
         });
     }
     // Called with try_lock once per audio block. Both vectors are preallocated.
-    pub fn process(&mut self, engine: &mut engine::Engine, p: &Project, transport: Transport) {
+    pub fn process(
+        &mut self,
+        engine: &mut engine::Engine,
+        p: &Project,
+        transport: Transport,
+        master_frames: usize,
+    ) {
         if self.generation.is_some_and(|g| g != transport.generation) {
             return;
         }
-        self.frame = engine.position();
+        self.frame = engine.heard_position(master_frames);
         for e in self.pending.drain(..) {
             engine.monitor(
                 p,
@@ -205,12 +267,23 @@ impl Live {
             )
             .map_err(err)?;
         self.connected = Some((name.clone(), connection));
+        self.input.lock().unwrap().clear_pending();
         self.dialog = false;
         Ok(())
     }
 }
 
 impl Studio {
+    pub fn silence_notes(&mut self) {
+        self.finish_take();
+        self.end_capture();
+        self.stop_preview();
+        self.preview = None;
+        self.live.input.lock().unwrap().clear_pending();
+        self.transport.running = false;
+        self.seek(self.step);
+        self.status = "Playback stopped • Held notes and effect tails cleared".into();
+    }
     pub fn ensure_audio(&mut self) -> bool {
         if self.device.is_none() {
             match Device::open(&self.project, &self.live.input, &self.audio.active) {
@@ -231,6 +304,10 @@ impl Studio {
         }
     }
     pub fn begin_take(&mut self, rate: u32) {
+        if !self.recording_ready() {
+            self.status = "Plug-ins are connecting. Press R again once ready.".into();
+            return;
+        }
         if self.project.patterns[self.pattern].notes.len() >= MAX_NOTES {
             self.status = "Pattern full. Create a new pattern to record.".into();
             return;
@@ -247,7 +324,7 @@ impl Studio {
             full: false,
         });
         let mut input = self.live.input.lock().unwrap();
-        input.pending.clear();
+        input.clear_pending();
         input.captured.clear();
         input.generation = Some(self.transport.generation);
         input.overflow = false;
@@ -305,6 +382,7 @@ impl Studio {
         for e in input.pending.drain(..) {
             take.event(part, self.track, snap, end, e);
         }
+        input.clear_pending();
         drop(input);
         for ((_, key), (start, velocity, destination)) in std::mem::take(&mut take.held) {
             take.write(

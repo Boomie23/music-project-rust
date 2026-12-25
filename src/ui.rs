@@ -555,8 +555,9 @@ impl Studio {
                     self.before();self.project.midi_routes[i]=dest;
                     self.live.input.lock().unwrap().clear_pending();self.stop();
                 }
-                ui.label("R starts a take. The typing keyboard follows the selection. Space stops and keeps the take.");
+                ui.label("R records notes and pedal holds. Space keeps the take. Ctrl+H silences stuck notes.");
                 ui.horizontal(|ui| {
+                    if ui.button("Silence notes").clicked(){self.silence_notes();}
                     if ui.button("Refresh").clicked() { self.live.scan(); }
                     if ui.button("Close").clicked() { self.live.dialog = false; }
                 });

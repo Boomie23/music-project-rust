@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Record sustain-pedal holds as note lengths. Ctrl+H stops playback and clears notes while preserving takes.
+
 - Play a VST3 or CLAP instrument on each channel, insert an external stereo processor before the mixer and export aligned WAVs and stems. Reconnect trusted modules in F11 after reopening.
 - Route incoming MIDI channels independently to instruments with Ctrl+F8. Set the outgoing note channel for each plug-in in F11.
 - Play up to 16 even, automatically detected or manually adjusted slices from one sample channel with labeled audition keys.

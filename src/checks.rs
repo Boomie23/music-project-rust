@@ -356,7 +356,7 @@ fn capture(app: &mut Studio, audio: &mut engine::Engine, step: usize, messages: 
     for message in messages {
         buffer.receive(message);
     }
-    buffer.process(audio, &app.project, app.transport);
+    buffer.process(audio, &app.project, app.transport, 0);
     drop(buffer);
     app.read_input();
 }
@@ -1650,4 +1650,112 @@ fn disconnected_channel_slots_are_editable_and_undoable_in_f11() {
             .iter()
             .all(|s| s.instrument.is_none() && s.effect.is_none()));
     }
+}
+
+#[test]
+fn sustain_is_per_input_and_recorded_as_lengths_with_retriggers() {
+    let mut p = Project::empty();
+    p.midi_routes[0] = Some(6);
+    p.midi_routes[1] = Some(7);
+    let mut app = Studio::new(p.clone(), false);
+    let mut engine = engine::Engine::new(engine::RATE, &p);
+    app.begin_take(engine::RATE);
+    capture(
+        &mut app,
+        &mut engine,
+        0,
+        &[
+            [0xb0, 64, 64],
+            [0x90, 60, 106],
+            [0x90, 64, 72],
+            [0x91, 60, 52],
+        ],
+    );
+    capture(
+        &mut app,
+        &mut engine,
+        1,
+        &[[0x80, 60, 0], [0x90, 64, 0], [0x81, 60, 32]],
+    );
+    capture(&mut app, &mut engine, 2, &[[0x90, 60, 82]]);
+    capture(&mut app, &mut engine, 3, &[[0xb0, 64, 63]]);
+    capture(
+        &mut app,
+        &mut engine,
+        4,
+        &[[0xb0, 123, 0], [0xb1, 64, 127], [0x91, 65, 56]],
+    );
+    capture(&mut app, &mut engine, 5, &[[0x91, 65, 0]]);
+    capture(&mut app, &mut engine, 6, &[[0xb1, 121, 0], [0x91, 69, 45]]);
+    capture(&mut app, &mut engine, 7, &[[0xb1, 120, 0]]);
+    capture(&mut app, &mut engine, 9, &[]);
+    app.finish_take();
+    let notes = &app.project.patterns[0].notes;
+    assert_eq!(notes.len(), 6);
+    for (track, key, step, len, velocity) in [
+        (7, 60, 0, 1, 52),
+        (6, 60, 0, 2, 106),
+        (6, 64, 0, 3, 72),
+        (6, 60, 2, 2, 82),
+        (7, 65, 4, 2, 56),
+        (7, 69, 6, 1, 45),
+    ] {
+        assert!(
+            notes.contains(&Note {
+                velocity,
+                ..Note::new(track, step, key, len)
+            }),
+            "{notes:?}"
+        );
+    }
+    app.travel(false);
+    assert_eq!(app.project, p);
+}
+#[test]
+fn silence_notes_keeps_a_pedal_take_and_works_inside_the_device_dialog() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ctx = Context::default();
+        let p = Project::empty();
+        let mut a = Studio::new(p.clone(), false);
+        a.select(6);
+        let mut e = engine::Engine::new(engine::RATE, &p);
+        a.begin_take(engine::RATE);
+        capture(&mut a, &mut e, 0, &[[0x90, 62, 100], [0xb0, 64, 127]]);
+        capture(&mut a, &mut e, 1, &[[0x80, 62, 0]]);
+        capture(&mut a, &mut e, 3, &[]);
+        press(&mut a, &ctx, egui::Key::H, Modifiers::COMMAND);
+        assert!(!a.transport.running && !a.live.recording());
+        assert_eq!(a.project.patterns[0].notes, [Note::new(6, 0, 62, 3)]);
+        a.live.dialog = true;
+        a.transport.running = true;
+        a.step = 5;
+        a.live.input.lock().unwrap().receive(&[0x90, 64, 120]);
+        tap_label(&mut a, &ctx, size, "Silence notes");
+        assert!(!a.transport.running && a.step == 5);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+}
+
+#[test]
+fn midi_recording_subtracts_the_master_buffer_before_quantizing() {
+    let mut p = Project::empty();
+    p.tempo = 240;
+    let mut a = Studio::new(p.clone(), false);
+    let mut audio = engine::Engine::new(engine::RATE, &p);
+    a.begin_take(engine::RATE);
+    let delay = 3612;
+    for (step, velocity) in [(1, 100), (3, 0)] {
+        while audio.position() < engine::boundary(step, engine::RATE, &p) + delay {
+            audio.frame(&p, a.transport.mode, true);
+        }
+        let mut input = a.live.input.lock().unwrap();
+        input.receive(&[0x90, 60, velocity]);
+        input.process(&mut audio, &p, a.transport, delay as usize);
+        drop(input);
+        a.read_input();
+    }
+    a.finish_take();
+    assert_eq!(a.project.patterns[0].notes, [Note::new(0, 1, 60, 2)]);
 }

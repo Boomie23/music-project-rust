@@ -129,7 +129,9 @@ impl Studio {
             }
             if let Some(plan) = self.transport.capture {
                 let t = self.capture_position();
-                if let Some(beat) = plan.beat(t) {
+                if t < plan.buffered {
+                    ui.heading("Preparing channel audio…");
+                } else if let Some(beat) = plan.beat(t) {
                     ui.heading(format!("Count-in    {beat} / 4"));
                 } else {
                     ui.colored_label(COLORS[2], "RECORDING");
@@ -150,10 +152,16 @@ impl Studio {
                         .text("Input compensation")
                         .suffix(" ms"),
                 );
-                ui.small("Set compensation to the delay you measured with loopback. Use headphones to prevent feedback.");
+                ui.small("Measure device delay with plug-ins bypassed. Use headphones to prevent feedback.");
                 ui.add_space(5.);
                 match self.capture_plan() {
-                    Ok(_) => {
+                    Ok(plan) => {
+                        if plan.buffered > 0 {
+                            ui.small(format!(
+                                "{} frames of channel latency are compensated automatically.",
+                                plan.buffered
+                            ));
+                        }
                         if ui.button("Start recording    Space").clicked() {
                             self.start_capture();
                         }

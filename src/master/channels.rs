@@ -72,6 +72,9 @@ pub(crate) struct ChannelHosts {
     latency: usize,
 }
 impl ChannelHosts {
+    pub(crate) fn latency(&self) -> usize {
+        self.latency
+    }
     fn approval(&self, slot: Slot, fx: &MasterEffect) -> Option<&Approval> {
         self.approved.iter().find(|a| a.matches(slot, fx))
     }
@@ -142,6 +145,12 @@ pub(crate) fn channel_render(paths: &[Paths], p: &Project) -> Result<Option<Chan
     }
 }
 impl Studio {
+    // Applying a late bank would seek the transport and invalidate the
+    // recording generation. Let the current setup settle before count-in.
+    pub(crate) fn recording_ready(&mut self) -> bool {
+        self.poll_channels();
+        !self.master.busy() && self.channel_hosts.pending.is_none()
+    }
     pub(crate) fn forget_channels(&mut self) {
         if let Some(d) = &self.device {
             d.channels(None);
@@ -149,6 +158,9 @@ impl Studio {
         self.channel_hosts = Default::default();
     }
     pub(crate) fn poll_channels(&mut self) {
+        if self.transport.capture.is_some() || self.live.recording() {
+            return;
+        }
         let device = self.device.as_ref().map(|d| d.instance);
         let h = &mut self.channel_hosts;
         let p = &self.project;

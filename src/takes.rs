@@ -72,8 +72,14 @@ impl Studio {
             self.recorder.count_in,
             self.recorder.offset_ms,
         )
+        .map(|plan| plan.with_channel_latency(self.channel_hosts.latency()))
     }
     pub fn start_capture(&mut self) {
+        if !self.recording_ready() {
+            self.recorder.message =
+                "Wait for plug-ins to finish connecting before recording.".into();
+            return;
+        }
         let plan = match self.capture_plan() {
             Ok(plan) => plan,
             Err(e) => {

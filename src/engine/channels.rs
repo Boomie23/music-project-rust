@@ -233,6 +233,73 @@ impl Offline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn delayed_bank(p: &Project, latency: usize) -> LiveChannels {
+        LiveChannels {
+            routes: p
+                .tracks
+                .iter()
+                .map(|_| Route {
+                    processor: None,
+                    align: Delay::new(latency),
+                })
+                .collect(),
+            latency,
+            markers: vec![None; latency],
+            frames: 0,
+        }
+    }
+
+    #[test]
+    fn recording_compensates_channel_delay_from_count_in_through_last_frame() {
+        let mut p = Project::empty();
+        p.tempo = 240;
+        p.patterns[0].notes.push(Note::new(0, 0, 45, 2));
+        p.patterns[0].notes.push(Note::new(1, 15, 48, 1));
+        let latency = 4419;
+        let mode = Mode::Pattern(0);
+        for count_in in [true, false] {
+            let baseline = CapturePlan::new(&p, 0, RATE, count_in, 12).unwrap();
+            let plan = baseline.with_channel_latency(latency);
+            assert_eq!(plan.beat(0), None);
+            assert_eq!(plan.beat(latency), baseline.beat(0));
+            let mut reference = Engine::new(RATE, &p);
+            let mut e = Engine::new(RATE, &p);
+            e.replace_channels(Some(delayed_bank(&p, latency)));
+            let tape = Tape::new(RATE);
+            let reference_tape = Tape::new(RATE);
+            let start = plan.lead + plan.offset;
+            let end = start + plan.length;
+            for frame in 0..end + 8 {
+                let input = if frame == start {
+                    0.25
+                } else if frame + 1 == end {
+                    -0.5
+                } else {
+                    0.
+                };
+                let sample = e.capture_frame(&p, mode, plan, frame, input, &tape);
+                let want = if frame < latency {
+                    [0.; 2]
+                } else {
+                    reference.capture_frame(
+                        &p,
+                        mode,
+                        baseline,
+                        frame - latency,
+                        0.,
+                        &reference_tape,
+                    )
+                };
+                assert_eq!(sample, want, "count-in {count_in}, frame {frame}");
+            }
+            assert_eq!(e.heard_position(0), plan.length as u64);
+            assert_eq!(e.heard_position(300), plan.length as u64 - 300);
+            let pcm = tape.read(plan.captured(end + 8));
+            assert_eq!(pcm.len(), plan.length);
+            assert_eq!(pcm[0], 8192);
+            assert_eq!(pcm[plan.length - 1], -16384);
+        }
+    }
     #[test]
     fn instrument_ties_retrigger_and_mapped_gate_use_sample_offsets() {
         let mut p = Project::empty();
@@ -338,20 +405,7 @@ mod tests {
         let mut dry = Engine::new(RATE, &p);
         let mut delayed = Engine::new(RATE, &p);
         let latency = 4419;
-        let bank = LiveChannels {
-            routes: p
-                .tracks
-                .iter()
-                .map(|_| Route {
-                    processor: None,
-                    align: Delay::new(latency),
-                })
-                .collect(),
-            latency,
-            markers: vec![None; latency],
-            frames: 0,
-        };
-        delayed.replace_channels(Some(bank));
+        delayed.replace_channels(Some(delayed_bank(&p, latency)));
         for start in [0, 1, 0] {
             dry.reset(&p, start);
             delayed.reset(&p, start);

@@ -55,6 +55,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Z S X D C V G B H N J M , | Audition the selected channel from its root through the next octave |
 | F8 / Ctrl+F | Search instruments, drums, project samples and effects. Click or use arrows to audition, Enter to add or open FX, Shift+Enter to replace, Esc to cancel |
 | Ctrl+F8 | Choose a MIDI input and route incoming channels to tracks |
+| Ctrl+H | Stop playback and release held notes across all channels |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
 | F10 | Choose audio devices, request an output buffer and adjust input monitoring |
 | F11 | Choose a CLAP or VST3 instrument, channel effect or master effect |
@@ -115,7 +116,7 @@ Input starts off. To listen through headphones, select a microphone or line inpu
 ## Record an audio take
 
 1. Select the destination pattern. In **F10**, choose a microphone or line input and apply it. Check the level and use headphones if you turn on monitoring.
-2. Click **Audio take** or press **Shift+R**. Choose whether to count in one bar. If you have measured your round-trip delay, enter up to 500 ms of compensation. The recorder skips that much incoming audio at the start and collects the same amount after playback ends.
+2. Click **Audio take** or press **Shift+R**. Choose whether to count in one bar. Channel plug-in latency is compensated automatically. Measure the device round-trip with plug-ins bypassed and enter up to 500 ms of additional compensation. The recorder skips that much incoming audio at the start and collects the same amount after playback ends.
 3. Press **Space** to start a single pass through the pattern. Press **Space** again to stop early. The recorder takes dry mono audio at the output rate, independent of monitor volume. The count-in and backing mix stay out of the recording.
 4. Review the waveform and adjust trims and fades. By default trimming the start leaves silence so the rest stays in sync. Enable **Move trimmed audio to the pattern start** to remove that gap. **Preview mix** loops the edit alongside the existing channels.
 5. **Keep take** adds a sample channel and one trigger at the pattern start. Each Playlist placement of this pattern plays it. **Ctrl+Z** removes the entire take. Repeat to overdub on another channel, then save the project to embed the audio.
@@ -129,7 +130,7 @@ Takes require a free channel and a free pattern note. A pass can span up to eigh
 3. Press **R** or click **Record** at the bottom right. Playback starts immediately from the beginning of the selected pattern. Existing notes keep playing. The editor stays locked to this channel while recording.
 4. Press **Space**, **R**, **Home**, **Esc** or **Stop** to keep the take and release held notes. **Ctrl+Z** undoes the entire take. Edit the notes, save the project or export the result as usual.
 
-By default all MIDI channels play the selected instrument. In Ctrl+F8 assign individual input channels to tracks for monitoring and recording. A held key releases on its original track. The recorder accepts notes C0–B7 and preserves velocity. It timestamps events on audio block boundaries and rounds starts and releases to the closest grid line, including sixteenth-note swing. Notes last at least one grid unit and at most one pattern. Notes crossing the loop are split and retrigger at the beginning. Replaying a held key on the same input channel ends its previous note. Pedals, pitch bends and other controllers are ignored. Physical controller timing and hot-plug behavior still need hardware testing.
+By default all MIDI channels play the selected instrument. In Ctrl+F8 assign individual input channels to tracks for monitoring and recording. A held key releases on its original track. The recorder accepts notes C0–B7 and preserves velocity. It subtracts channel and master plug-in buffering from the MIDI timestamps on audio block boundaries and rounds starts and releases to the closest grid line, including sixteenth-note swing. Notes last at least one grid unit and at most one pattern. Notes crossing the loop are split and retrigger at the beginning. Replaying a held key on the same input channel ends its previous note. Sustain (CC64) extends monitored and recorded notes independently on each incoming MIDI channel. Pedal release and reset (CC121) release sustained keys. CC120 and CC123 release held keys for that input channel. Live pitch bends and other controllers are ignored. Press **Ctrl+H** to clear held notes and effect tails across the project. This stops playback and preserves a take in progress. Physical controller timing and hot-plug behavior still need hardware testing.
 
 ## FL Studio project import
 

@@ -247,7 +247,11 @@ where
                     }
                 }
                 if let Ok(mut input) = input.try_lock() {
-                    input.process(&mut engine, &p, transport);
+                    let master_frames = effect
+                        .as_ref()
+                        .filter(|_| p.active_effect().is_some() && transport.capture.is_none())
+                        .map_or(0, Live::latency);
+                    input.process(&mut engine, &p, transport, master_frames);
                 }
                 for out in output.chunks_exact_mut(channels) {
                     let mic = pipe.as_ref().map_or(0., |pipe| reader.sample(pipe, &stats));

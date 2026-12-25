@@ -402,6 +402,7 @@ impl Studio {
         self.step = s
     }
     fn stop(&mut self) {
+        self.live.input.lock().unwrap().clear_pending();
         self.transport.running = false;
         self.seek(0)
     }
@@ -863,6 +864,10 @@ impl Studio {
         }
     }
     fn tick(&mut self, ctx: &egui::Context) {
+        // Allow a panic command while a settings panel has keyboard focus.
+        if press_modifiers(ctx, egui::Key::H).is_some_and(|m| m.command && !m.alt && !m.shift) {
+            self.silence_notes();
+        }
         self.poll_master();
         self.check_capture();
         self.read_input();

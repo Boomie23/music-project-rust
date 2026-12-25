@@ -633,6 +633,14 @@ impl Engine {
     pub fn position(&self) -> u64 {
         self.frame
     }
+    /// MIDI timestamps follow the pattern heard through buffered plug-ins.
+    /// Hardware and driver latency are unknown to the engine.
+    pub fn heard_position(&self, master_frames: usize) -> u64 {
+        let channels = self.channel_hosts.as_ref().map_or(0, |bank| bank.latency);
+        self.frame
+            .saturating_sub(channels as u64)
+            .saturating_sub(master_frames as u64)
+    }
     /// Key releases only affect monitored voices, never sequenced notes.
     pub fn monitor(&mut self, p: &Project, track: usize, channel: u8, key: u8, velocity: u8) {
         let id = Some((channel, key));

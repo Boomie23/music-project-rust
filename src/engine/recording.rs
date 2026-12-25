@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicI16, AtomicU64, AtomicUsize, Ordering::*};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct CapturePlan {
     count: [usize; 4],
+    pub buffered: usize,
     pub lead: usize,
     pub length: usize,
     pub offset: usize,
@@ -29,6 +30,7 @@ impl CapturePlan {
             );
         }
         Ok(Self {
+            buffered: 0,
             count: std::array::from_fn(|i| boundary(i * 4, rate, p) as usize),
             lead: if count_in {
                 boundary(STEPS as usize, rate, p) as usize
@@ -39,13 +41,22 @@ impl CapturePlan {
             offset: (rate as usize * offset_ms as usize + 500) / 1000,
         })
     }
+    /// Begin scheduling the pattern early enough to hear its first sample
+    /// at the end of the audible count-in. Manual I/O correction is separate.
+    pub fn with_channel_latency(mut self, frames: usize) -> Self {
+        let latency = frames.min(2 * 192000 + 5120);
+        self.lead = self.lead - self.buffered + latency;
+        self.buffered = latency;
+        self
+    }
     pub fn captured(self, elapsed: usize) -> usize {
         elapsed
             .saturating_sub(self.lead + self.offset)
             .min(self.length)
     }
     pub fn beat(self, elapsed: usize) -> Option<usize> {
-        (elapsed < self.lead).then(|| self.count.partition_point(|&frame| frame <= elapsed))
+        let position = elapsed.checked_sub(self.buffered)?;
+        (elapsed < self.lead).then(|| self.count.partition_point(|&frame| frame <= position))
     }
 }
 
@@ -95,11 +106,13 @@ impl Engine {
         tape: &Tape,
     ) -> [f32; 2] {
         if time < plan.lead {
-            if let Ok(beat) = plan.count.binary_search(&time) {
-                self.click_samples = self.rate / 25;
-                self.accent = beat == 0;
+            if let Some(position) = time.checked_sub(plan.buffered) {
+                if let Ok(beat) = plan.count.binary_search(&position) {
+                    self.click_samples = self.rate / 25;
+                    self.accent = beat == 0;
+                }
             }
-            return self.frame(p, mode, false);
+            return self.frame(p, mode, time >= plan.lead - plan.buffered);
         }
         let position = time - plan.lead;
         if position >= plan.offset && position - plan.offset < plan.length {
