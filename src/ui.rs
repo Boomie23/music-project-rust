@@ -1424,11 +1424,17 @@ impl Studio {
             } else {
                 let t = &self.project.tracks[i];
                 let active = t.insert != Insert::default()
+                    || t.output.is_some()
                     || !t.chain.is_empty()
                     || !t.level_lane.0.is_empty()
                     || !t.pan_lane.0.is_empty()
                     || t.echo > 0;
-                if s.small(slot, &format!("FX {:02}", i + 1), active) {
+                let label = if let Some(bus) = t.output {
+                    format!("FX {:02}→{:02}", i + 1, bus + 1)
+                } else {
+                    format!("FX {:02}", i + 1)
+                };
+                if s.small(slot, &label, active) {
                     self.open_fx(i, Page::Effects);
                 }
             }

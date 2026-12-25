@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct Strip {
     pub chain: Chain,
     split: [[f32; 2]; 2],
+    bus_split: [[f32; 2]; 2],
     pole: [f32; 2],
     gain: [f32; 3],
     eq_on: bool,
@@ -19,6 +20,9 @@ pub(super) struct Strip {
 }
 
 impl Strip {
+    pub fn clear_bus(&mut self) {
+        self.bus_split = [[0.; 2]; 2];
+    }
     pub fn configure(&mut self, fx: Insert, rate: u32) {
         let sr = rate as f32;
         self.pole = [200., 3400.].map(|hz| 1. - (-TAU * hz / sr).exp());
@@ -36,26 +40,30 @@ impl Strip {
         self.sends = fx.sends.map(|v| v as f32 * 0.01);
     }
 
-    pub fn eq(&mut self, channel: usize, x: f32) -> f32 {
+    pub fn eq(&mut self, channel: usize, x: f32, group: bool) -> f32 {
+        let state = if group {
+            &mut self.bus_split[channel]
+        } else {
+            &mut self.split[channel]
+        };
         if !self.eq_on {
-            self.split[channel] = [0.; 2];
+            *state = [0.; 2];
             return x;
         }
-        for (z, k) in self.split[channel].iter_mut().zip(self.pole) {
+        for (z, k) in state.iter_mut().zip(self.pole) {
             *z += k * (x - *z);
         }
-        let [lo, lp] = self.split[channel];
+        let [lo, lp] = *state;
         lo * self.gain[0] + (lp - lo) * self.gain[1] + (x - lp) * self.gain[2]
     }
 
     // Read every detector from the same pre-compressor snapshot. Even
     // reciprocal sends are independent of track order and never feed back.
-    pub fn compress(&mut self, i: usize, samples: &[[f32; 2]; MAX_TRACKS]) -> [f32; 2] {
-        let dry = samples[i];
+    pub fn compress(&mut self, dry: [f32; 2], samples: &[[f32; 2]; MAX_TRACKS]) -> [f32; 2] {
         if self.exponent == 0. || self.wet == 0. {
             return dry;
         }
-        let [l, r] = samples[self.source.unwrap_or(i)];
+        let [l, r] = self.source.map_or(dry, |i| samples[i]);
         let peak = l.abs().max(r.abs());
         let k = if peak > self.envelope {
             self.attack

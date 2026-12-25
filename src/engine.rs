@@ -427,6 +427,8 @@ impl Voice {
 }
 #[derive(Clone, Copy, Default)]
 struct Mix {
+    direct: bool,
+    bus: bool,
     left: f32,
     right: f32,
     filter: f32,
@@ -435,6 +437,7 @@ struct Mix {
     slope: [f32; 2],
 }
 pub struct Engine {
+    order: [usize; MAX_TRACKS],
     timeline: clips::Timeline,
     strips: [fx::Strip; MAX_TRACKS],
     returns: [fx::Return; 2],
@@ -464,6 +467,7 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
+            order: [0; MAX_TRACKS],
             timeline: clips::Timeline::default(),
             strips: [fx::Strip::default(); MAX_TRACKS],
             returns: [fx::Return::new(rate, false), fx::Return::new(rate, true)],
@@ -521,9 +525,21 @@ impl Engine {
         if !p.tempos.is_empty() {
             song::fill_times(&mut self.song_times[..=self.song_steps], p, self.rate);
         }
-        for (i, t) in p.tracks.iter().enumerate() {
+        self.order = p.routing_order();
+        let mut receives = [false; MAX_TRACKS];
+        for &i in &self.order[..p.tracks.len()] {
+            let t = &p.tracks[i];
             self.strips[i].configure(t.insert, self.rate);
-            let audible = p.audible(i);
+            let direct = p.audible(i);
+            let audible = direct || receives[i];
+            if audible {
+                if let Some(output) = t.output {
+                    receives[output] = true;
+                }
+            }
+            if !receives[i] {
+                self.strips[i].clear_bus();
+            }
             self.strips[i]
                 .chain
                 .configure(if audible { &t.chain } else { &[] }, self.rate);
@@ -531,6 +547,8 @@ impl Engine {
             let pan = (t.pan as f32 * 0.01 + 1.) * TAU / 8.;
             let cutoff = 70. * 260f32.powf(t.cutoff as f32 * 0.01);
             self.mix[i] = Mix {
+                direct,
+                bus: receives[i],
                 audible,
                 slope: [0.; 2],
                 left: pan.cos() * v,
@@ -818,15 +836,25 @@ impl Engine {
             for (ch, signal) in sample.iter_mut().enumerate() {
                 let z = &mut self.filter[i][ch];
                 *z += m.filter * (*signal - *z);
-                *signal = if m.audible {
-                    self.strips[i].eq(ch, *z)
+                *signal = if m.direct {
+                    self.strips[i].eq(ch, *z, false)
                 } else {
                     0.
                 };
             }
         }
-        for (i, m) in self.mix.iter_mut().enumerate().take(p.tracks.len()) {
-            let signal = self.strips[i].compress(i, &samples);
+        // Keep external sidechain keys independent of bus order. The channel's
+        // own compressor sees both its direct signal and its routed children.
+        let mut routed = [[0.; 2]; MAX_TRACKS];
+        for &i in &self.order[..p.tracks.len()] {
+            let m = &mut self.mix[i];
+            let mut input = samples[i];
+            if m.bus {
+                for (ch, x) in input.iter_mut().enumerate() {
+                    *x += self.strips[i].eq(ch, routed[i][ch], true);
+                }
+            }
+            let signal = self.strips[i].compress(input, &samples);
             let signal = self.strips[i]
                 .chain
                 .process(signal, running && mode == Mode::Song);
@@ -841,11 +869,16 @@ impl Engine {
                 bus[0] += l * amount;
                 bus[1] += r * amount;
             }
-            if let Some(taps) = &mut stems {
-                taps[i] = [l, r];
+            if let Some(destination) = p.tracks[i].output {
+                routed[destination][0] += l;
+                routed[destination][1] += r;
+            } else {
+                if let Some(taps) = &mut stems {
+                    taps[i] = [l, r];
+                }
+                output[0] += l;
+                output[1] += r;
             }
-            output[0] += l;
-            output[1] += r;
             send[0] += l * m.send;
             send[1] += r * m.send;
             self.meters[i] = self.meters[i].max(l.abs()).max(r.abs())

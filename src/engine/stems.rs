@@ -125,8 +125,18 @@ pub fn export_stems_with_effect(
             "Song".into()
         }
     };
+    for (i, u) in used.iter_mut().enumerate().take(p.tracks.len()) {
+        *u &= p.audible(i);
+    }
+    for &i in &p.routing_order()[..p.tracks.len()] {
+        if used[i] {
+            if let Some(destination) = p.tracks[i].output {
+                used[destination] = true;
+            }
+        }
+    }
     let tracks: Vec<_> = (0..p.tracks.len())
-        .filter(|&i| used[i] && p.audible(i))
+        .filter(|&i| used[i] && p.tracks[i].output.is_none())
         .collect();
     if tracks.is_empty() {
         return Err("No audible channels with notes or audio clips in this selection.".into());
@@ -143,7 +153,7 @@ pub fn export_stems_with_effect(
         if p.tracks
             .iter()
             .enumerate()
-            .any(|(j, t)| used[j] && p.audible(j) && t.insert.sends[i] > 0)
+            .any(|(j, t)| used[j] && t.insert.sends[i] > 0)
         {
             stems.push((MAX_TRACKS + 1 + i, bundle.writer(name, true)?));
         }

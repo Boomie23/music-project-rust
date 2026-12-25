@@ -178,7 +178,7 @@ impl Studio {
                 self.preview = Some(Audition::Channel(index, editor.draft.tracks[index].root()));
             }
         } else if editor.page == Page::Effects {
-            self.revision |= effects(ui, index, track, &self.project.tracks);
+            self.revision |= effects(ui, index, track, &self.project);
         } else {
             let playhead = (self.transport.mode == Mode::Song).then_some(self.step);
             if editor.page == Page::Chain {
@@ -238,8 +238,26 @@ impl Studio {
     }
 }
 
-fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, tracks: &[Track]) -> bool {
-    let old = (track.insert, track.echo);
+fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, project: &Project) -> bool {
+    let tracks = &project.tracks;
+    let old = (track.insert, track.echo, track.output);
+    ui.horizontal(|ui| {
+        ui.label("Output");
+        let label = |i: usize| format!("To {:02}   {}", i + 1, short(&tracks[i].name, 22));
+        egui::ComboBox::from_id_salt("mixer-output")
+            .width(260.)
+            .selected_text(track.output.map_or("Master".into(), label))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut track.output, None, "Master");
+                for i in 0..tracks.len() {
+                    if project.can_route(index, i) {
+                        ui.selectable_value(&mut track.output, Some(i), label(i));
+                    }
+                }
+            });
+    });
+    ui.label("Route several channels to one output for group processing.");
+    ui.separator();
     let fx = &mut track.insert;
     ui.horizontal(|ui| {
         ui.colored_label(ORANGE, "01    THREE-BAND EQ");
@@ -310,7 +328,7 @@ fn effects(ui: &mut egui::Ui, index: usize, track: &mut Track, tracks: &[Track])
         *fx = Insert::default();
         track.echo = 0;
     }
-    old != (*fx, track.echo)
+    old != (*fx, track.echo, track.output)
 }
 
 fn automation(

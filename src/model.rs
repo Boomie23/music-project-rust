@@ -9,7 +9,7 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 7;
+pub const VERSION: u8 = 8;
 pub const MAX_EFFECTS: usize = 10;
 pub const MAX_AUDIO_CLIPS: usize = 512;
 pub const AUDIO_CLOCK: u32 = 48_000;
@@ -346,6 +346,9 @@ impl EffectSlot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    /// None feeds the master. Otherwise the post-fader output feeds a channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<EffectSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -609,6 +612,7 @@ impl Track {
             envelope: Envelope::default(),
             insert: Insert::default(),
             chain: vec![],
+            output: None,
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
             midi_program: None,
@@ -1160,8 +1164,58 @@ impl Project {
         Ok(())
     }
     pub fn audible(&self, i: usize) -> bool {
-        let t = &self.tracks[i];
-        !t.mute && (t.solo || !self.tracks.iter().any(|t| t.solo))
+        let mut selected = !self.tracks.iter().any(|t| t.solo);
+        let mut current = i;
+        for _ in 0..self.tracks.len() {
+            let Some(t) = self.tracks.get(current) else {
+                return false;
+            };
+            if t.mute {
+                return false;
+            }
+            selected |= t.solo;
+            let Some(parent) = t.output else {
+                return selected;
+            };
+            current = parent;
+        }
+        false
+    }
+    pub fn can_route(&self, source: usize, mut target: usize) -> bool {
+        if source >= self.tracks.len() {
+            return false;
+        }
+        for _ in 0..self.tracks.len() {
+            if target == source {
+                return false;
+            }
+            let Some(t) = self.tracks.get(target) else {
+                return false;
+            };
+            let Some(parent) = t.output else {
+                return true;
+            };
+            target = parent;
+        }
+        false
+    }
+    /// Children precede their bus. Preserve channel order when no routing is set.
+    pub fn routing_order(&self) -> [usize; MAX_TRACKS] {
+        let mut order = std::array::from_fn(|i| i);
+        let mut depth = [0usize; MAX_TRACKS];
+        let count = self.tracks.len().min(MAX_TRACKS);
+        for (i, d) in depth.iter_mut().take(count).enumerate() {
+            let mut cursor = i;
+            while *d < count {
+                let Some(next) = self.tracks.get(cursor).and_then(|t| t.output) else {
+                    break;
+                };
+                *d += 1;
+                cursor = next;
+            }
+        }
+        order[..count].sort_unstable_by_key(|&i| (count - depth[i], i));
+        order
     }
     pub fn set_sound(&mut self, i: usize, t: Track) {
         let old = &self.tracks[i];
@@ -1196,6 +1250,11 @@ impl Project {
             }
         }
         for track in &mut self.tracks {
+            track.output = match track.output {
+                Some(i) if i == index => None,
+                Some(i) if i > index => Some(i - 1),
+                output => output,
+            };
             track.insert.sidechain = match track.insert.sidechain {
                 Some(i) if i == index => None,
                 Some(i) if i > index => Some(i - 1),
@@ -1244,6 +1303,11 @@ impl Project {
         }
         let mut controls = 0;
         for (index, t) in self.tracks.iter().enumerate() {
+            if t.output
+                .is_some_and(|target| !self.can_route(index, target))
+            {
+                return Err("Invalid channel output or mixer feedback loop.".into());
+            }
             if !t.envelope.valid()
                 || !t.insert.valid(index, self.tracks.len())
                 || t.chain.len() > MAX_EFFECTS
@@ -1350,8 +1414,11 @@ impl Project {
             }
             p.version = 2;
         }
-        if matches!(p.version, 2..=6) {
-            if p.tracks.iter().any(|t| !t.chain.is_empty()) {
+        if matches!(p.version, 2..=7) {
+            if p.tracks.iter().any(|t| t.output.is_some()) {
+                return Err("Channel routing requires project version 8.".into());
+            }
+            if p.version < 7 && p.tracks.iter().any(|t| !t.chain.is_empty()) {
                 return Err("Channel effect chains require project version 7.".into());
             }
             if p.version < 6 && (!p.audio_sources.is_empty() || !p.audio_clips.is_empty()) {

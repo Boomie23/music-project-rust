@@ -1843,3 +1843,77 @@ fn channel_effect_limits_and_version_six_migration() {
     assert_eq!(saved, Project::load(&file).unwrap());
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn routed_groups_are_order_independent_solo_safe_and_export_only_final_stems() {
+    let mut p = Project::empty();
+    p.tempo = 200;
+    for t in &mut p.tracks {
+        t.echo = 0;
+        t.level = 90;
+    }
+    // Route to channels on both sides of the source in the channel list.
+    p.tracks[0].output = Some(1);
+    p.tracks[2].output = Some(1);
+    p.tracks[1].output = Some(3);
+    p.tracks[1].chain.push(EffectSlot::new(Processor::Drive));
+    p.tracks[1].insert.eq = [2, 0, -1];
+    p.tracks[3].name = "Group".into();
+    p.place_audio(zone_sample("Left", 6000, 0, 5000), 0, 0, 0, 2)
+        .unwrap();
+    p.place_audio(zone_sample("Right", 0, 9000, 5000), 2, 1, 0, 2)
+        .unwrap();
+    p.validate().unwrap();
+    assert!(!p.can_route(1, 1));
+    assert!(!p.can_route(3, 0));
+    assert!(!p.can_route(3, 2));
+    assert!(p.can_route(2, 0));
+    let frame = |p: &Project| {
+        let mut e = Engine::new(RATE, p);
+        for _ in 0..500 {
+            e.frame(p, Mode::Song, true);
+        }
+        e.frame(p, Mode::Song, true)
+    };
+    let both = frame(&p);
+    assert!(both[0] > 0.01 && both[1] > 0.01);
+    p.tracks[1].solo = true;
+    assert_eq!(frame(&p), both);
+    p.tracks[1].solo = false;
+    p.tracks[0].solo = true;
+    assert_eq!(frame(&p), [both[0], 0.]);
+    p.tracks[0].solo = false;
+    p.tracks[3].mute = true;
+    assert_eq!(frame(&p), [0.; 2]);
+    p.tracks[3].mute = false;
+    let file = temp("groups.music");
+    let folder = temp("groups-stems");
+    p.save(&file).unwrap();
+    let mut bad = p.clone();
+    bad.tracks[3].output = Some(2);
+    assert!(bad.save(&file).is_err());
+    bad.tracks[3].output = Some(99);
+    assert!(bad.validate().is_err());
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(saved, p);
+    std::fs::create_dir(&folder).unwrap();
+    let dir = export_stems(&saved, Mode::Song, &folder, |_| true).unwrap();
+    let mut reader = hound::WavReader::open(dir.join("04 Group.wav")).unwrap();
+    let mut mix = hound::WavReader::open(dir.join("00 Mix.wav")).unwrap();
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+    for (sample, expected) in reader.samples::<f32>().zip(mix.samples::<i16>()) {
+        let y = (sample.unwrap() * p.master as f32 * 0.0105).tanh();
+        assert_eq!((y * 32760.).round() as i16, expected.unwrap());
+    }
+    drop(reader);
+    drop(mix);
+    std::fs::remove_dir_all(folder).unwrap();
+    p.remove_track(1);
+    assert!(p.tracks[0].output.is_none() && p.tracks[1].output.is_none());
+    p.validate().unwrap();
+    let mut old = serde_json::to_value(&p).unwrap();
+    old["version"] = 7.into();
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(p, Project::load(&file).unwrap());
+    std::fs::remove_file(file).unwrap();
+}

@@ -134,6 +134,8 @@
 
 **Sends** Echo repeats the sound. Room and Hall add shared spaces of different lengths. Sends follow channel volume.
 
+**Group routing** In F9, choose FX then Output to route a channel into another. Route several sources to the same channel to control them with one fader and effect chain. The FX button shows the destination. Master restores direct output. The menu hides feedback loops. Soloing a group includes its sources. Removing the destination reconnects sources to Master. Stems contain the final group mix once.
+
 **Chain** Choose FX then Chain to add up to ten effects after the compressor. Select a row to edit, reorder or remove it. Bypass skips that slot. Wet mix blends the result with the input. Automate mix draws SONG wet levels that move with the slot.
 
 **Channel effects** Drive adds saturation. High-pass reduces bass, Low-pass reduces treble and Stereo width controls the difference between left and right. Bitcrusher reduces sample precision. Tremolo varies loudness at a speed in Hz. F8 finds these effects by name.

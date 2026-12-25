@@ -1419,3 +1419,36 @@ fn quick_add_chain_edit_automate_and_reorder_one_undo() {
         assert_eq!(a.project, full);
     }
 }
+
+#[test]
+fn mixer_output_menu_avoids_cycles_and_keeps_edits_undoable() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.tracks[2].output = Some(0);
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Mixer);
+        let tap = |a: &mut Studio, label| tap_label(a, &c, size, label);
+        tap(&mut a, "FX 01");
+        tap(&mut a, "Master");
+        for _ in 0..3 {
+            frame(&mut a, &c, vec![], size);
+        }
+        let out = frame(&mut a, &c, vec![], size);
+        assert!(out.shapes.iter().all(
+            |s| !matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().starts_with("To 03"))
+        ));
+        let target = format!("To 02   {}", p.tracks[1].name);
+        tap_label(&mut a, &c, size, &target);
+        let rect = c
+            .memory(|m| m.area_rect(egui::Id::new("Mixer insert")))
+            .unwrap();
+        assert!(rect.top() >= 0. && rect.bottom() <= size[1]);
+        assert_eq!(a.project, p);
+        tap(&mut a, "Apply changes");
+        assert_eq!(a.project.tracks[0].output, Some(1));
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+}

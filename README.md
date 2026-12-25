@@ -86,7 +86,9 @@ The scan skips linked paths and stops at 16 directory levels, 50,000 directory e
 
 Press **F9** and click **FX** above a channel, or search for an effect with **F8**. Playback previews changes while the panel is open. **Apply changes** keeps the whole edit as one undo step. **Esc** cancels. Resetting the insert leaves automation in place.
 
-The three-band EQ feeds a compressor with adjustable attack, release, threshold and wet mix. Set the ratio above 1:1 to enable compression. Choose **Sidechain from** to let another channel drive the detector. It listens after EQ and before that channel's compressor and fader. Set a source's fader to zero for silent triggering. Muting it also silences its detector signal.
+**Group routing** In F9 → FX → EQ & sends, select an **Output** channel instead of Master. Several sources can feed a single channel, including a channel that already plays notes. The FX button shows the destination. Each source goes through its fader and pan before the destination EQ, compressor, chain and fader. Channel sends still feed their shared returns. Group faders and pan affect the combined level. The menu excludes feedback paths. Muting a group mutes its inputs. Soloing a source keeps its path to Master. Removing a destination reconnects its sources to Master.
+
+The three-band EQ feeds a compressor with adjustable attack, release, threshold and wet mix. Set the ratio above 1:1 to enable compression. Choose **Sidechain from** to let another channel drive the detector. It listens to the source’s own signal after EQ, before compression, fader and routed inputs. Set a source's fader to zero for silent triggering. Muting it also silences its detector signal.
 
 Each track has post-fader sends to shared stereo Echo, Room and Hall buses. Room and Hall have fixed reverb times. Click **Chain** to put up to ten built-in effects between the compressor and fader. Add Drive, High-pass, Low-pass, Stereo width, Bitcrusher or Tremolo here or by name in F8. Select a row to change its amount, bypass it, move it or remove it. **Automate mix** edits SONG wet mix on the same sixteenth grid as the channel automation. A slot keeps its automation when moved. Track effects stay on the mixer channel when you load a sound preset. The external F11 plug-in remains a separate master processor.
 
@@ -96,7 +98,7 @@ Right-click a channel fader or the Volume or Pan knob to edit its SONG automatio
 
 Click **Stems** in the top bar and choose a parent folder. A background render creates a new set for the selected pattern or full arrangement. Repeated exports use numbered folders. Use **Cancel** to stop and remove the unfinished files.
 
-Each audible channel with notes or Playlist audio gets its own stereo 48 kHz, 32-bit floating-point WAV after insert processing, level and pan. **FX Echo.wav** holds the shared delay return. **FX Room.wav** and **FX Hall.wav** appear when their sends are used. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
+Each audible channel feeding Master with notes, Playlist audio or grouped inputs gets its own stereo 48 kHz, 32-bit floating-point WAV after insert processing, level and pan. Routed channels are included in their final group stem to avoid double counting. **FX Echo.wav** holds the shared delay return. **FX Room.wav** and **FX Hall.wav** appear when their sends are used. Start all of these files at the same time. They preserve empty bars and share the same end point. **00 Mix.wav** is a separate 16-bit listening reference with master gain and saturation applied. Keep it muted when mixing the stems.
 
 ## Audio devices
 
@@ -171,7 +173,7 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–6 migrate on open. Saves use version 7, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–7 migrate on open. Saves use version 8, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts a single Windows stereo master effect. See [the roadmap](ROADMAP.md).
 
 The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 
