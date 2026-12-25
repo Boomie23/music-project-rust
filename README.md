@@ -159,6 +159,10 @@ After an unexpected shutdown, start the app without a file argument. Choose **Re
 
 ## Piano Roll editing
 
+Click **Tools** or press **Ctrl+T**. The tools affect selected notes, or the whole current channel if nothing is selected. Ctrl+Q moves starts to the nearest available snap grid line without shortening notes. Ctrl+L joins each group to the following start, leaving the final group unchanged. Ctrl+U chops notes into repeats at the snap interval.
+
+**Reverse time** mirrors the selected phrase. **Flip pitch** exchanges high and low pitches. **Strum up** and **Strum down** stagger chord notes one sixteenth at a time and keep their original end times. Eight chord buttons add intervals above each root and preserve velocity. Choose a long root, build a chord and try Strum. Each tool creates one undo step. Conflicting note starts, insufficient length and out-of-range edits cancel the whole operation.
+
 Switch the bottom lane from **Velocity** to **Slide** to draw a pitch glide over a note. The center is zero and the limits are ±24 semitones. Select individual notes to edit part of a chord. With no selection, all notes starting in that column on this channel change together. Right-click a column to clear its slide. Drawing a slide detaches the edited note from a MIDI tie. Slides are stored in the project and rendered to WAV. MIDI export omits them.
 
 Click **Snap** to cycle between 1/16, 1/8 and 1/4. Ctrl-drag a box around notes or press Ctrl+A to select the channel. Shift-click toggles individual notes. Drag a selection to move it, or drag an edge to resize it. Left and right arrows nudge by one snap division. Up and down transpose by a semitone. Hold Ctrl for octaves.

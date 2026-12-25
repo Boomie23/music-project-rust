@@ -203,7 +203,34 @@ impl Studio {
         let command = |k| press_modifiers(ctx, k).is_some_and(|m| m.command);
         let event =
             |match_event: fn(&Event) -> bool| ctx.input(|i| i.events.iter().any(match_event));
-        if command(A) {
+        let tool = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                let Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    repeat: false,
+                    ..
+                } = e
+                else {
+                    return None;
+                };
+                if !modifiers.command || modifiers.alt || modifiers.shift {
+                    return None;
+                }
+                match key {
+                    Q => Some(Tool::Quantize),
+                    L => Some(Tool::Legato),
+                    U => Some(Tool::Chop),
+                    _ => None,
+                }
+            })
+        });
+        if let Some(tool) = tool {
+            self.note_tool(tool);
+        } else if command(T) {
+            self.note_tools = true;
+        } else if command(A) {
             self.select_notes((0, 12), (127, 107));
         } else if event(|e| matches!(e, Event::Copy)) || command(C) {
             self.copy_notes(ctx);
@@ -265,5 +292,152 @@ impl Studio {
             return false;
         }
         true
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Tool {
+    Chord(&'static [u8]),
+    Quantize,
+    Legato,
+    Chop,
+    Reverse,
+    Mirror,
+    StrumUp,
+    StrumDown,
+}
+
+impl Studio {
+    pub(super) fn note_tool(&mut self, tool: Tool) {
+        let part = &self.project.patterns[self.pattern];
+        let all = self.roll.selected.is_empty();
+        let targeted =
+            |i: usize, n: &Note| n.track == self.track && (all || self.roll.selected.contains(&i));
+        let mut selected = part
+            .notes
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(i, n)| targeted(*i, n))
+            .collect::<Vec<_>>();
+        if selected.is_empty() {
+            self.status = "Draw some notes on this channel first.".into();
+            return;
+        }
+        let mut occupied = part
+            .notes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| n.track == self.track && !targeted(*i, n))
+            .map(|(_, n)| (n.step, n.key))
+            .collect::<BTreeSet<_>>();
+        let mut notes = part.notes.clone();
+        let start = selected.iter().map(|(_, n)| n.step).min().unwrap();
+        let end = selected.iter().map(|(_, n)| n.step + n.len).max().unwrap();
+        let low = selected.iter().map(|(_, n)| n.key).min().unwrap();
+        let high = selected.iter().map(|(_, n)| n.key).max().unwrap();
+        let starts = selected
+            .iter()
+            .map(|(_, n)| n.step)
+            .collect::<BTreeSet<_>>();
+        selected.sort_by_key(|(_, n)| {
+            (
+                n.step,
+                if tool == Tool::StrumDown {
+                    127 - n.key
+                } else {
+                    n.key
+                },
+            )
+        });
+        let grid = self.roll.snap.max(1);
+        let mut last = None;
+        let mut rank = 0usize;
+        for (i, original) in selected {
+            let mut n = original;
+            match tool {
+                Tool::Chord(intervals) => {
+                    if notes.len() + intervals.len() > MAX_NOTES {
+                        self.status = "The new chords exceed the pattern note limit.".into();
+                        return;
+                    }
+                    for &interval in intervals {
+                        let key = n.key.saturating_add(interval);
+                        if key > 107 || !occupied.insert((n.step, key)) {
+                            self.status="Chord crosses the keyboard limit or hits an existing note. Nothing changed.".into();
+                            return;
+                        }
+                        notes.push(Note {
+                            key,
+                            tie: None,
+                            ..n
+                        });
+                    }
+                }
+                Tool::Quantize => {
+                    let nearest = (n.step + grid / 2) / grid;
+                    n.step = nearest.min((part.steps() - n.len) / grid) * grid;
+                }
+                Tool::Legato => {
+                    if let Some(&next) = starts.range(n.step + 1..).next() {
+                        n.len = next - n.step;
+                    }
+                }
+                Tool::Chop => {
+                    n.len = n.len.min(grid);
+                    let mut at = n.step + n.len;
+                    let stop = n.step + original.len;
+                    while at < stop {
+                        if notes.len() >= MAX_NOTES {
+                            self.status = "Chop would exceed the pattern note limit.".into();
+                            return;
+                        }
+                        if !occupied.insert((at, n.key)) {
+                            self.status = "Chop would double a note start. Nothing changed.".into();
+                            return;
+                        }
+                        notes.push(Note {
+                            step: at,
+                            len: (stop - at).min(grid),
+                            tie: None,
+                            ..n
+                        });
+                        at += grid;
+                    }
+                }
+                Tool::Reverse => n.step = start + (end - (n.step + n.len)),
+                Tool::Mirror => n.key = low + (high - n.key),
+                Tool::StrumUp | Tool::StrumDown => {
+                    rank = if last == Some(n.step) { rank + 1 } else { 0 };
+                    last = Some(n.step);
+                    if rank >= n.len as usize {
+                        self.status =
+                            "Lengthen the chord to leave one step per strummed note.".into();
+                        return;
+                    }
+                    n.step += rank as u8;
+                    n.len -= rank as u8;
+                }
+            }
+            if !occupied.insert((n.step, n.key)) {
+                self.status = "Two notes would start on the same key. Nothing changed.".into();
+                return;
+            }
+            if n != original {
+                n.tie = None;
+                notes[i] = n;
+            }
+        }
+        if notes == part.notes {
+            self.status = "No change. Check the selection and Snap size.".into();
+            return;
+        }
+        if !all {
+            self.roll.selected.extend(part.notes.len()..notes.len());
+        }
+        self.before();
+        self.roll.originals.clear();
+        self.project.patterns[self.pattern].notes = notes;
+        self.status = "Piano Roll edit applied   /   Ctrl Z to undo".into();
     }
 }

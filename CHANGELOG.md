@@ -3,6 +3,7 @@
 ## 0.3.0 · In development
 
 - Play up to 16 even, automatically detected or manually adjusted slices from one sample channel with labeled audition keys.
+- Build chords, strum, quantize, chop, join and mirror notes in Piano Roll Tools.
 - Route channels into nested mixer groups. Group mute, solo, inserts and stem export follow those routes.
 - Add up to ten built-in effects per channel with per-slot wet automation, bypass, reordering and F8 search.
 - Draw volume and pan automation directly below the Playlist, aligned to the visible bars.

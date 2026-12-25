@@ -40,9 +40,12 @@ impl Studio {
             self.roll.cursor = self.roll.grid(self.roll.cursor);
         }
         let count = self.roll.selected.len();
-        if s.w > 1140. {
+        if s.small(rect(LEFT + 382., y, 67., 29.), "Tools", false) {
+            self.note_tools = true;
+        }
+        if s.w > 1210. {
             s.center(
-                rect(LEFT + 383., y, s.w - LEFT - 750., 29.),
+                rect(LEFT + 455., y, s.w - LEFT - 825., 29.),
                 &if count == 0 {
                     "Ctrl+drag to select".into()
                 } else {
@@ -372,6 +375,81 @@ impl Studio {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+impl Studio {
+    pub(super) fn note_tools_panel(&mut self, ui: &mut egui::Ui) {
+        use crate::edit::Tool::*;
+        ui.set_width(425.);
+        let scope = if self.roll.selected.is_empty() {
+            format!(
+                "Whole channel  ·  {}",
+                short(&self.project.tracks[self.track].name, 22)
+            )
+        } else {
+            format!("{} selected notes", self.roll.selected.len())
+        };
+        ui.colored_label(
+            ORANGE,
+            format!("{}    /    Snap 1/{}", scope, 16 / self.roll.snap),
+        );
+        ui.separator();
+        for (tool, name, help) in [
+            (
+                Quantize,
+                "Quantize   Ctrl+Q",
+                "Move starts to the nearest snap line.",
+            ),
+            (
+                Legato,
+                "Legato   Ctrl+L",
+                "Reach the next distinct note start.",
+            ),
+            (Chop, "Chop   Ctrl+U", "Repeat notes at the snap interval."),
+            (Reverse, "Reverse time", "Mirror timing within the phrase."),
+            (Mirror, "Flip pitch", "Exchange high and low pitches."),
+            (StrumUp, "Strum up", "Delay higher notes by one step each."),
+            (
+                StrumDown,
+                "Strum down",
+                "Delay lower notes by one step each.",
+            ),
+        ] {
+            ui.horizontal(|ui| {
+                if ui.add_sized([144., 28.], egui::Button::new(name)).clicked() {
+                    self.note_tools = false;
+                    self.note_tool(tool);
+                }
+                ui.label(help);
+            });
+        }
+        ui.separator();
+        ui.label("Build a chord above each selected root");
+        let chords: [(&str, &'static [u8]); 8] = [
+            ("Major", &[4, 7]),
+            ("Minor", &[3, 7]),
+            ("Maj 7", &[4, 7, 11]),
+            ("Min 7", &[3, 7, 10]),
+            ("Dominant 7", &[4, 7, 10]),
+            ("Diminished", &[3, 6]),
+            ("Sus 2", &[2, 7]),
+            ("Sus 4", &[5, 7]),
+        ];
+        for row in chords.chunks(4) {
+            ui.horizontal(|ui| {
+                for &(name, intervals) in row {
+                    if ui.add_sized([98., 25.], egui::Button::new(name)).clicked() {
+                        self.note_tools = false;
+                        self.note_tool(Chord(intervals));
+                    }
+                }
+            });
+        }
+        ui.label("Changes affect all linked copies of the pattern. Ctrl+Z undoes one tool.");
+        if ui.button("Cancel   Esc").clicked() {
+            self.note_tools = false;
         }
     }
 }

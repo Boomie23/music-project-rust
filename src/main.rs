@@ -106,6 +106,7 @@ enum Name {
     Lane(usize),
 }
 struct Studio {
+    note_tools: bool,
     automation_open: bool,
     automation_pan: bool,
     audio_drop: Option<(usize, usize)>,
@@ -179,6 +180,7 @@ impl Studio {
             .map(|s| engine::peaks(&Track::new(*s)))
             .collect();
         let mut a = Self {
+            note_tools: false,
             automation_open: false,
             automation_pan: false,
             audio_drop: None,
@@ -371,6 +373,7 @@ impl Studio {
         self.choose(self.project.patterns.len() - 1)
     }
     fn goto(&mut self, view: View) {
+        self.note_tools = false;
         self.view = view;
         self.drag = None;
         let mode = match view {
@@ -672,6 +675,12 @@ impl Studio {
             }
             return;
         }
+        if self.note_tools {
+            if key(Escape) {
+                self.note_tools = false;
+            }
+            return;
+        }
         if self.clip_edit.is_some() {
             if key(Escape) {
                 self.clip_edit = None;
@@ -897,6 +906,7 @@ impl Studio {
             && self.picker.is_none()
             && self.fx.is_none()
             && self.clip_edit.is_none()
+            && !self.note_tools
             && !self.plugins.open
             && self.flp.is_none()
             && !self.live.dialog

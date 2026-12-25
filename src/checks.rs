@@ -1452,3 +1452,130 @@ fn mixer_output_menu_avoids_cycles_and_keeps_edits_undoable() {
         assert_eq!(a.project, p);
     }
 }
+
+#[test]
+fn piano_tools_scope_snap_strum_and_undo() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut p = Project::empty();
+        p.patterns[0].notes = vec![
+            Note::new(0, 1, 60, 6),
+            Note::new(0, 1, 64, 6),
+            Note::new(0, 1, 67, 6),
+            Note::new(0, 9, 65, 3),
+            Note::new(1, 2, 63, 2),
+        ];
+        let c = Context::default();
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.roll.snap = 4;
+        let tap = |a: &mut Studio, label| tap_label(a, &c, size, label);
+        tap(&mut a, "Tools");
+        tap(&mut a, "Strum up");
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(
+            (notes[1].step, notes[1].len, notes[2].step, notes[2].len),
+            (2, 5, 3, 4)
+        );
+        assert_eq!(notes[4], p.patterns[0].notes[4]);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.roll.selected.insert(1);
+        press(&mut a, &c, egui::Key::Q, Modifiers::COMMAND);
+        assert_eq!(a.project.patterns[0].notes[1].step, 0);
+        assert_eq!(a.project.patterns[0].notes[0].step, 1);
+        press(&mut a, &c, egui::Key::U, Modifiers::COMMAND);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(notes.len(), 6);
+        assert_eq!((notes[1].len, notes[5].step, notes[5].len), (4, 4, 2));
+        assert_eq!(a.roll.selected.len(), 2);
+        a.travel(false);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        press(&mut a, &c, egui::Key::L, Modifiers::COMMAND);
+        assert_eq!(a.project.patterns[0].notes[0].len, 8);
+        a.travel(false);
+        tap(&mut a, "Tools");
+        tap(&mut a, "Reverse time");
+        assert_eq!(a.project.patterns[0].notes[3].step, 1);
+        assert_eq!(a.project.patterns[0].notes[0].step, 6);
+        a.travel(false);
+        tap(&mut a, "Tools");
+        tap(&mut a, "Flip pitch");
+        assert_eq!(a.project.patterns[0].notes[0].key, 67);
+        a.travel(false);
+        tap(&mut a, "Tools");
+        tap(&mut a, "Strum down");
+        assert_eq!(a.project.patterns[0].notes[0].step, 3);
+        a.project.validate().unwrap();
+    }
+}
+
+#[test]
+fn piano_tools_reject_collisions_short_strums_and_pattern_overflow() {
+    use crate::edit::Tool;
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 60, 5),
+        Note::new(0, 1, 60, 1),
+        Note::new(0, 0, 67, 1),
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    a.roll.snap = 4;
+    a.note_tool(Tool::Quantize);
+    a.note_tool(Tool::StrumUp);
+    a.roll.snap = 1;
+    a.note_tool(Tool::Chop);
+    assert_eq!(a.project, p);
+    assert!(a.undo.is_empty());
+    a.project.patterns[0]
+        .notes
+        .resize(MAX_NOTES, Note::new(1, 0, 36, 1));
+    a.roll.selected.insert(0);
+    a.note_tool(Tool::Chop);
+    assert!(a.undo.is_empty());
+    assert_eq!(a.project.patterns[0].notes.len(), MAX_NOTES);
+    a.project.patterns[0].notes = vec![Note::new(0, 127, 107, 1)];
+    a.project.patterns[0].bars = 8;
+    a.roll.snap = 4;
+    a.note_tool(Tool::Quantize);
+    assert_eq!(a.project.patterns[0].notes[0].step, 124);
+    a.project.validate().unwrap();
+}
+
+#[test]
+fn build_selected_chord_then_strum_and_reject_out_of_range_roots() {
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![
+        Note {
+            velocity: 81,
+            ..Note::new(0, 0, 60, 8)
+        },
+        Note::new(0, 8, 105, 4),
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    a.goto(View::Piano);
+    a.roll.selected.insert(1);
+    a.note_tool(edit::Tool::Chord(&[4, 7]));
+    assert_eq!(a.project, p);
+    assert!(a.undo.is_empty());
+    a.roll.selected.clear();
+    a.roll.selected.insert(0);
+    let c = Context::default();
+    let tap = |a: &mut Studio, label| tap_label(a, &c, [1050., 690.], label);
+    tap(&mut a, "Tools");
+    tap(&mut a, "Min 7");
+    assert_eq!(a.roll.selected.len(), 4);
+    let notes = &a.project.patterns[0].notes;
+    assert_eq!(
+        notes.iter().map(|n| n.key).collect::<Vec<_>>(),
+        [60, 105, 63, 67, 70]
+    );
+    assert!(notes[2..].iter().all(|n| n.velocity == 81 && n.len == 8));
+    tap(&mut a, "Tools");
+    tap(&mut a, "Strum up");
+    assert_eq!(a.project.patterns[0].notes[4].step, 3);
+    a.travel(false);
+    a.travel(false);
+    assert_eq!(a.project, p);
+}

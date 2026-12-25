@@ -259,6 +259,7 @@ impl Studio {
                         || self.picker.is_some()
                         || self.fx.is_some()
                         || self.clip_edit.is_some()
+                        || self.note_tools
                         || self.plugins.open
                         || self.flp.is_some()
                         || self.recorder.open
@@ -499,6 +500,8 @@ impl Studio {
             }
         } else if self.plugins.open {
             pop("Plug-in browser").show(ctx, |ui| self.master_panel(ui));
+        } else if self.note_tools {
+            pop("Piano Roll tools").show(ctx, |ui| self.note_tools_panel(ui));
         } else if self.clip_edit.is_some() {
             pop("Playlist audio").show(ctx, |ui| self.clip_panel(ui));
         } else if self.fx.is_some() {
