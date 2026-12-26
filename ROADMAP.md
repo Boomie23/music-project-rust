@@ -44,7 +44,7 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 
 Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.
 
-- [ ] Profile deadline misses at 64 frames, including contention during other Windows tasks.
+- [x] Profile deadline misses at 64 frames, including contention during other Windows tasks. Three paired release runs of 10,435 blocks each averaged 14.17–14.60% alone and 16.73–18.18% alongside another WAV export. The 99.9th percentile reached 44.63% and all three pairs met their budgets. One earlier loaded run missed three deadlines. PCM matched throughout. The mixer skips redundant synthesis during hosted bounces and silent voice slots during playback. These wall-clock measurements include scheduling. Native stack sampling returned `NotAnAdmin`, so the cause of rare spikes remains open.
 - [ ] Test sustained MIDI chords and overdub alignment with a physical controller, a pedal and a measured audio loopback.
 - [x] Expand F11 to ten external inserts per channel. Reopened VST3 and CLAP chains produce distinct, sample-exact reference mixes in both gain and clipper orders through two nested groups. The final bus stem begins at the expected frame. Project version 10 migrates the former slot with its wet curve. Incoming bus audio still uses the built-in chain.
 

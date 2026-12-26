@@ -1064,9 +1064,7 @@ fn per_note_slide_changes_playback_and_rejects_bad_ranges() {
     assert!(p.validate().is_err());
 }
 
-#[test]
-#[ignore = "Measure with a release build on an otherwise idle PC"]
-fn render_budget_and_pcm_parity() {
+fn budget_project() -> Project {
     let mut p = Project::demo();
     for (i, t) in p.tracks.iter_mut().enumerate() {
         t.insert.sends = [25, 30];
@@ -1077,35 +1075,71 @@ fn render_budget_and_pcm_parity() {
             t.insert.sidechain = Some(0);
         }
     }
-    let file = temp("budget-reference.wav");
-    export(&p, Mode::Song, &file).unwrap();
+    p
+}
+
+fn reference_mix(p: &Project, name: &str) -> Vec<i16> {
+    let file = temp(name);
+    export(p, Mode::Song, &file).unwrap();
     let reference: Vec<_> = hound::WavReader::open(&file)
         .unwrap()
         .samples::<i16>()
         .collect::<Result<_, _>>()
         .unwrap();
     std::fs::remove_file(file).unwrap();
-    for frames in [64, 128, 256, 480, 512, 1024, 2048] {
-        let mut engine = Engine::new(RATE, &p);
-        let mut timings = Vec::new();
-        let mut block = vec![[0.; 2]; frames];
-        for expected in reference.chunks(frames * 2) {
-            let begin = std::time::Instant::now();
-            for frame in &mut block {
-                *frame = engine.frame(&p, Mode::Song, true);
-            }
-            let elapsed = begin.elapsed().as_secs_f64();
-            timings.push(100. * elapsed * RATE as f64 / frames as f64);
-            for (x, y) in block.iter().flatten().zip(expected) {
-                assert_eq!((*x * 32760.).round() as i16, *y);
-            }
+    reference
+}
+
+fn time_blocks(p: &Project, reference: &[i16], frames: usize) {
+    let mut engine = Engine::new(RATE, p);
+    let mut timings = Vec::with_capacity(reference.len().div_ceil(2 * frames));
+    let mut block = vec![[0.; 2]; frames];
+    for expected in reference.chunks(frames * 2) {
+        let begin = std::time::Instant::now();
+        for frame in &mut block {
+            *frame = engine.frame(p, Mode::Song, true);
         }
-        timings.sort_by(f64::total_cmp);
-        let n = timings.len();
-        println!("{frames:4} frames    {n:5} blocks    mean {:5.2}%    p99 {:5.2}%    max {:5.2}%    missed {}    exact PCM",
-            timings.iter().sum::<f64>()/n as f64,timings[n*99/100],timings[n-1],
-            timings.iter().filter(|x|**x>100.).count());
+        let elapsed = begin.elapsed().as_secs_f64();
+        timings.push(100. * elapsed * RATE as f64 / frames as f64);
+        for (x, y) in block.iter().flatten().zip(expected) {
+            assert_eq!((*x * 32760.).round() as i16, *y);
+        }
     }
+    timings.sort_by(f64::total_cmp);
+    let n = timings.len();
+    println!("{frames:4} frames    {n:5} blocks    mean {:5.2}%    p99 {:5.2}%    p99.9 {:5.2}%    max {:5.2}%    missed {}    exact PCM",
+            timings.iter().sum::<f64>()/n as f64,timings[n*99/100],timings[n*999/1000],timings[n-1],
+            timings.iter().filter(|x|**x>100.).count());
+}
+
+#[test]
+#[ignore = "Measure with a release build on an otherwise idle PC"]
+fn render_budget_and_pcm_parity() {
+    let p = budget_project();
+    let reference = reference_mix(&p, "budget-reference.wav");
+    for frames in [64, 128, 256, 480, 512, 1024, 2048] {
+        time_blocks(&p, &reference, frames);
+    }
+}
+
+#[test]
+#[ignore = "Measure 64-frame scheduling with a concurrent WAV export in release"]
+fn short_block_contention() {
+    let p = budget_project();
+    let reference = reference_mix(&p, "contention-reference.wav");
+    print!("Alone    ");
+    time_blocks(&p, &reference, 64);
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            start.wait();
+            reference_mix(&p, "contention-worker.wav")
+        });
+        print!("With WAV ");
+        start.wait();
+        time_blocks(&p, &reference, 64);
+        assert!(reference == worker.join().unwrap());
+    });
 }
 
 fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {

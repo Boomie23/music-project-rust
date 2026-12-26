@@ -458,6 +458,8 @@ pub struct Engine {
     prior_step: Option<usize>,
     rate: u32,
     voices: [Voice; POLYPHONY],
+    // Keep slot order stable for stealing and summing. The tail is silent.
+    voice_end: usize,
     mix: [Mix; MAX_TRACKS],
     filter: [[f32; 2]; MAX_TRACKS],
     delay: Vec<[f32; 2]>,
@@ -494,6 +496,7 @@ impl Engine {
             prior_step: None,
             rate,
             voices: [Voice::default(); POLYPHONY],
+            voice_end: 0,
             mix: [Mix::default(); MAX_TRACKS],
             filter: [[0.; 2]; MAX_TRACKS],
             delay: vec![[0.; 2]; rate as usize * 2],
@@ -519,6 +522,7 @@ impl Engine {
             bank.reset();
         }
         self.voices.fill(Voice::default());
+        self.voice_end = 0;
         self.strips.fill(fx::Strip::default());
         for bus in &mut self.returns {
             bus.clear();
@@ -768,6 +772,7 @@ impl Engine {
             Voice::trigger(n, track, self.rate, gate, zone)
         };
         self.voices[idx].live = live;
+        self.voice_end = self.voice_end.max(idx + 1);
         Some(idx)
     }
     fn song_note(&mut self, p: &Project, lane: usize, pos: usize, n: Note) {
@@ -804,7 +809,7 @@ impl Engine {
             self.voices[i].link = link;
         }
     }
-    fn sequence(&mut self, p: &Project, mode: Mode) {
+    fn sequence(&mut self, p: &Project, mode: Mode, sources: bool) {
         let len = match mode {
             Mode::Song => self.song_steps,
             Mode::Pattern(_) => mode.bars(p).max(1) * STEPS as usize,
@@ -820,6 +825,23 @@ impl Engine {
             }
             _ => self.clock % len,
         };
+        let pos = self.step;
+        if sources {
+            self.sequence_notes(p, mode);
+        }
+        self.clock += 1;
+        self.next = if mode == Mode::Song && !p.tempos.is_empty() {
+            self.frame + (self.song_times[pos + 1] - self.song_times[pos])
+        } else {
+            boundary(self.clock, self.rate, p)
+        };
+        if sources && mode == Mode::Song {
+            self.step_start = self.frame;
+            self.update_blends(p);
+            self.timeline.locate(p, pos, self.rate, &self.song_times);
+        }
+    }
+    fn sequence_notes(&mut self, p: &Project, mode: Mode) {
         let pos = self.step;
         let bar = pos / STEPS as usize;
         match mode {
@@ -854,17 +876,6 @@ impl Engine {
                 }
             }
         }
-        self.clock += 1;
-        self.next = if mode == Mode::Song && !p.tempos.is_empty() {
-            self.frame + (self.song_times[pos + 1] - self.song_times[pos])
-        } else {
-            boundary(self.clock, self.rate, p)
-        };
-        if mode == Mode::Song {
-            self.step_start = self.frame;
-            self.update_blends(p);
-            self.timeline.locate(p, pos, self.rate, &self.song_times);
-        }
     }
     pub fn frame(&mut self, p: &Project, mode: Mode, running: bool) -> [f32; 2] {
         self.mix_frame(p, mode, running, None, None)
@@ -873,20 +884,31 @@ impl Engine {
         self.events.clear();
         std::mem::replace(&mut self.channel_hosts, hosts)
     }
-    fn raw(&mut self, p: &Project, mode: Mode, running: bool) -> Inputs {
+    fn advance_clock(&mut self, p: &Project, mode: Mode, running: bool, sources: bool) {
         if running {
             if self.frame >= self.next {
-                self.sequence(p, mode)
+                self.sequence(p, mode, sources)
             }
             self.frame += 1;
         }
+    }
+    fn raw(&mut self, p: &Project, mode: Mode, running: bool) -> Inputs {
+        self.advance_clock(p, mode, running, true);
         let mut samples = [[0.; 2]; MAX_TRACKS];
         if running && mode == Mode::Song && !p.audio_clips.is_empty() {
             self.timeline
                 .mix(p, self.rate, self.frame - 1 - self.step_start, &mut samples);
         }
         let rate = self.rate as f32;
-        for v in &mut self.voices {
+        while self.voice_end > 0 {
+            let last = &self.voices[self.voice_end - 1];
+            // External notes still need a release event on the last frame.
+            if last.external.is_some() || last.age < last.length.min(last.cut) {
+                break;
+            }
+            self.voice_end -= 1;
+        }
+        for v in &mut self.voices[..self.voice_end] {
             if let Some((ch, key)) = v.external {
                 if v.age >= v.gate.min(v.cut) {
                     self.events.push(v.track, ch, key, 0);
@@ -918,15 +940,20 @@ impl Engine {
         rendered: Option<Inputs>,
     ) -> [f32; 2] {
         let boundary = running && self.frame >= self.next;
-        let mut samples = self.raw(p, mode, running);
+        let mut samples = if let Some(ready) = rendered {
+            // Offline has already sequenced and synthesized the sources ahead
+            // of their plug-ins. Advance only the compensated mixer clock.
+            debug_assert!(self.channel_hosts.is_none());
+            self.advance_clock(p, mode, running, false);
+            ready
+        } else {
+            self.raw(p, mode, running)
+        };
         let mut marker = boundary.then(|| (self.step, self.next.saturating_sub(self.frame - 1)));
         let elapsed = self.wet_elapsed(mode, running);
         if let Some(bank) = &mut self.channel_hosts {
             bank.process(&mut samples, &self.events, &self.blends, elapsed);
             marker = bank.clock(marker);
-        }
-        if let Some(ready) = rendered {
-            samples = ready;
         }
         self.events.advance();
         if let Some((pos, duration)) = marker {
@@ -1200,6 +1227,70 @@ fn bounded_sample_read_and_release() {
     assert!(engine.voices.iter().any(|v| v.age == 500 && v.length > 500));
     engine.monitor(&p, 0, 0, 60, 0);
     assert!(engine.voices.iter().all(|v| v.length <= 644));
+}
+
+#[test]
+fn prepared_audio_advances_the_mixer_without_retriggering_sources() {
+    let mut p = Project::demo();
+    p.tempos.push(Tempo { step: 16, bpm: 177 });
+    p.tracks[0].pan_lane.edit(20, Some(77));
+    p.tracks[0].controls.push(Control {
+        step: 5,
+        message: ControlMessage::Cc(7, 30),
+    });
+    for mode in [Mode::Song, Mode::Pattern(0)] {
+        let mut source = Engine::new(RATE, &p);
+        let mut mixer = Engine::new(RATE, &p);
+        let mut live = Engine::new(RATE, &p);
+        let mut audible = false;
+        for i in 0..boundary(24, RATE, &p) {
+            let input = source.raw(&p, mode, true);
+            let output = mixer.mix_frame(&p, mode, true, None, Some(input));
+            audible |= output != [0.; 2];
+            assert_eq!(output, live.frame(&p, mode, true), "{mode:?} at {i}");
+            assert_eq!(mixer.step, live.step);
+            assert_eq!(mixer.voice_end, 0);
+        }
+        assert!(audible);
+    }
+}
+
+#[test]
+fn sparse_voice_slots_keep_the_last_release_and_reuse_holes() {
+    let mut p = Project::empty();
+    p.tracks[0] = Track::new(Sound::Sample);
+    p.tracks[0].sample = Some(
+        Sample {
+            rate: RATE,
+            pcm: vec![18000; 64],
+            right: vec![],
+        }
+        .into(),
+    );
+    p.tracks[0].sampler.mode = Playback::Loop;
+    let mut e = Engine::new(RATE, &p);
+    for key in 0..POLYPHONY as u8 {
+        e.monitor(&p, 0, 0, key, 100);
+    }
+    assert_eq!(e.voice_end, POLYPHONY);
+    for key in 0..POLYPHONY as u8 - 1 {
+        e.monitor(&p, 0, 0, key, 0);
+    }
+    for _ in 0..RATE / 2 {
+        e.raw(&p, Mode::Song, false);
+    }
+    assert_eq!(e.voice_end, POLYPHONY);
+    assert_ne!(e.raw(&p, Mode::Song, false)[0], [0.; 2]);
+    e.monitor(&p, 0, 0, 100, 100);
+    assert_eq!(e.voices[0].live, Some((0, 100)));
+    e.monitor(&p, 0, 0, POLYPHONY as u8 - 1, 0);
+    for _ in 0..RATE / 2 {
+        e.raw(&p, Mode::Song, false);
+    }
+    assert_eq!(e.voice_end, 1);
+    e.reset(&p, 0);
+    assert_eq!(e.voice_end, 0);
+    assert_eq!(e.raw(&p, Mode::Song, false)[0], [0.; 2]);
 }
 
 /// User-requested analysis on the editor thread. Keep each attack in the new slice.
