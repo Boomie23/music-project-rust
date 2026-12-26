@@ -20,15 +20,19 @@ $reported = & $binary --version | Out-String
 if ($LASTEXITCODE -ne 0 -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
     throw 'The packaged executable reported a different version or revision.'
 }
-$modules = Get-ChildItem -LiteralPath $root -Recurse | Where-Object { $_.Extension -in '.vst3','.clap','.dll' }
-if ($modules) { throw 'Unexpected plug-in or DLL inside the portable build.' }
+$unexpected = Get-ChildItem -LiteralPath $root -Recurse | Where-Object {
+    $_.Extension -in '.vst3','.clap','.dll','.music','.sound','.rack','.flp'
+}
+if ($unexpected) { throw 'Unexpected plug-in, library, preset or project inside the portable build.' }
 foreach ($file in 'User-Guide.html','Shortcuts.html') {
     $html = Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding utf8
     foreach ($key in 'Ctrl+H','Ctrl+F8','F11') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
-    if ($file -eq 'User-Guide.html' -and !$html.Contains('Automate wet')) {
-        throw 'Channel automation help is missing.'
+    if ($file -eq 'User-Guide.html') {
+        foreach ($topic in 'Automate wet','Copy chain','Save rack','Route typing keys','Single / Layer / Split','Review matching file') {
+            if (!$html.Contains($topic)) { throw "Missing help for $topic." }
+        }
     }
 }
 

@@ -29,6 +29,7 @@ jobs:
           $folder = '${{ steps.package.outputs.folder }}'
           $renderer = Start-Process -FilePath "$folder/Music-Project.exe" -ArgumentList '--render-demo',"$folder/After-Hours.wav" -WindowStyle Hidden -PassThru -Wait
           if ($renderer.ExitCode -ne 0 -or (Get-Item "$folder/After-Hours.wav").Length -lt 100000) { throw 'Render failed' }
+          ./scripts/test-package.ps1 -Folder $folder -Reference "$folder/After-Hours.wav"
       - name: Save portable build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

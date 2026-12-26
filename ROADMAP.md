@@ -15,23 +15,23 @@ Use the FL Studio workflow as the feature target and LYNX as the upstream rewrit
 3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. F11 adds one external instrument and up to ten source effects per channel, plus the master processor. Channels can feed other channels for nested groups. The output menu rejects cycles and the final bus stem includes routed sources once. Channel plug-ins use separate workers and delay compensation for live and offline audio.
 4. Production workflow. Piano Roll Tools adds quantize, legato, chop, timing and pitch reflection, eight chord shapes and two strum directions. Next, expand browsing, project history and recovery. Verify each feature through playback, save, reopen and export.
 
-## Progress checkpoint · December 25, 2026
+## Progress checkpoint · December 26, 2026
 
 23 of 24 local implementation items across 0.1–0.5 are complete (96% rounded). Recording and interchange is at 6 of 6 (100%). Mixing and sound design is at 3 of 3 (100%). Plug-ins and project compatibility is at 4 of 4 for the initial scope (100%). These counts weight each local bullet equally. They do not measure feature parity with upstream. Hardware validation and the release gate remain open.
 
-Windows GNU verification covers 110 regular automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Twenty-one separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
+Windows GNU verification covers 124 regular automated tests including MIDI maps, linked sustains, F8 Quick Add, insert routing, automation, VST3 messages and exact mix reconstruction from stems. Simulated input passes count-in, timing compensation, overdub, trim, fade, undo, reopen and WAV checks. Device panel and take review tests run at 1050 × 690 and 1280 × 820. Twenty-three separate host integration checks passed. Physical loopback latency, microphone monitoring and MIDI hardware still need testing.
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
 ## Windows preview checkpoint
 
-The second Windows preview adds external instruments, MIDI routing, sustain, latency-compensated recording and automated channel plug-in wet mix. It reads .music versions 1–9 and .sound versions 1–3. New saves use project version 9 and preset version 3. Preserve original files for rollback.
+The third Windows preview adds ten external inserts per channel, slot-level failure recovery, MIDI layers, keyboard splits, routed typing keys, portable racks and a way to locate missing processors before export. It reads .music versions 1–10, .sound versions 1–3 and .rack version 1. New projects save as version 10. Use Save As to preserve older files for rollback.
 
-All 110 ordinary tests passed on Windows in debug, release and Nextest. All 24 opt-in checks ran separately in release, including 21 plug-in checks. The silent Windows device check switched between two endpoints at 48 kHz with 480-frame callbacks. The instrument, channel insert and master reported zero late blocks while switching. One automatic-buffer callback exceeded its budget in the first output check. The repeat had none. Both runs reported zero estimated underruns. Physical latency, stability under sustained load and audible quality still need measurement.
+All 124 regular tests passed on Windows in debug, release and Nextest. All 27 opt-in release checks completed, including 23 plug-in checks. Outputs switched between two distinct endpoints at 48 kHz with 480-frame callbacks. The instrument, channel insert and master reported zero late blocks. The last switch back to the default device had one estimated underrun on the first run and none on a repeat. Actual latency, sustained load and audible quality still need measurement.
 
 ### External instruments · Windows integration
 
-F11 now offers SONG wet automation on the external channel insert. PAT uses the manual setting. A delayed CLAP effect driven by an instrument matched the exported PCM during a wet ramp. The editor supports drawing, clearing, cancelling and undo at both tested window sizes. Direct automation of arbitrary plug-in parameters remains open.
+F11 offers SONG wet automation on every external channel insert. PAT uses the manual setting. A delayed CLAP effect driven by an instrument matched the exported PCM during a wet ramp. The editor supports drawing, clearing, cancelling and undo at both tested window sizes. Direct automation of arbitrary plug-in parameters remains open.
 
 The four integration tasks below passed. MIDI takes subtract channel and master latency before quantizing. Audio overdubs compensate channel latency separately from the manual device offset. Simulated tests check count-in alignment and both ends of a take. Live CC64 holds are recorded as note lengths. Ctrl+H ends playback and clears notes while preserving takes.
 
@@ -54,7 +54,7 @@ Portable .rack version 1 saves a channel’s external instrument and inserts. Re
 
 Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.
 
-- [x] Profile deadline misses at 64 frames, including contention during other Windows tasks. Three paired release runs of 10,435 blocks each averaged 14.17–14.60% alone and 16.73–18.18% alongside another WAV export. The 99.9th percentile reached 44.63% and all three pairs met their budgets. One earlier loaded run missed three deadlines. PCM matched throughout. The mixer skips redundant synthesis during hosted bounces and silent voice slots during playback. These wall-clock measurements include scheduling. Native stack sampling returned `NotAnAdmin`, so the cause of rare spikes remains open.
+- [x] Profile deadline misses at 64 frames, including contention during other Windows tasks. Three paired release runs of 10,435 blocks each averaged 14.17–14.60% alone and 16.73–18.18% alongside another WAV export. The 99.9th percentile reached 44.63% and all three pairs met their budgets. One earlier loaded run missed three deadlines. PCM matched throughout. The mixer skips redundant synthesis during hosted bounces and silent voice slots during playback. These wall-clock measurements include scheduling. A Windows administrator launch of Flamegraph captured 100,908 stack samples. This stripped GNU release shows raw addresses. Attribution of the rare spikes remains open.
 - [ ] Test sustained MIDI chords and overdub alignment with a physical controller, a pedal and a measured audio loopback.
 - [x] Expand F11 to ten external inserts per channel. Reopened VST3 and CLAP chains produce distinct, sample-exact reference mixes in both gain and clipper orders through two nested groups. The final bus stem begins at the expected frame. Project version 10 migrates the former slot with its wet curve. Incoming bus audio still uses the built-in chain.
 
@@ -98,9 +98,9 @@ For acceptance, record a vocal over a loop, check timing against a loopback sign
 
 - [x] Add post-fader sends, Room and Hall reverb buses, three-band EQ, compressor, pre-fader sidechain and SONG volume and pan automation lanes. F9 opens the Mixer. Click FX to edit a channel or right-click its fader to draw automation. EQ and compression precede the reorderable channel chain. Reverb times are fixed.
 - [x] Add volume envelopes, per-note slides, offline time stretching, stereo WAV sampling and portable sound presets. The Sound panel previews edits. The Slide lane edits a whole column or selected notes. Live audio takes remain mono.
-- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. The first preview 2 run missed 12 deadlines at 64 frames and three at 512. The isolated repeat missed five at 64 and none at larger sizes. The repeat averaged 14.80–15.28% of the block budget. Investigate short-buffer scheduling before recommending 64 frames.
+- [x] Measure render parity, CPU budget and dropouts at multiple buffer sizes. A release render of the demo with internal inserts and sends matched the 16-bit WAV exactly at block sizes 64, 128, 256, 480, 512, 1024 and 2048. The first preview 3 sweep missed 29 deadlines at 64 frames and one at 1024. The repeat missed nine at 64, seven at 128 and six at 480. Separate 64-frame checks missed 16 blocks alone and none alongside a WAV render, then 31 alone and 16 alongside the render. Both runs matched the WAV throughout. The variation warrants longer testing before recommending a small buffer.
 
-The silent Windows test ran the demo with internal effects enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz with peak load up to 18.3%, zero estimated underruns and zero over-budget blocks. Only the offline test exercised seven distinct block sizes. Repeat on other drivers and run longer hardware tests before release.
+Two silent Windows runs used the demo with internal effects enabled and master at zero for 1.5 seconds per request. Auto and all six fixed requests delivered 480 frames at 48 kHz. Peaks were 34.9% and 89.3%, with zero estimated underruns or over-budget blocks in this test. Only the offline test exercised seven distinct sizes. Repeat on other drivers and run longer hardware tests before release.
 
 ## 0.5 · Plug-ins and project compatibility
 
@@ -114,6 +114,6 @@ One stereo CLAP or VST3 master processor runs in an isolated worker with bounded
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 110 debug and 110 release tests, Nextest, 21 separate release hosting tests and three release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The local Windows GNU build passed formatting, strict Clippy, 124 debug and 124 release tests, Nextest, 23 separate release hosting tests and four release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.
