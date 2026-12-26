@@ -3,5 +3,6 @@
 *.music
 *.flp
 *.sound
+*.rack
 *.tmp
 /cargo-flamegraph.stacks

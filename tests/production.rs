@@ -2116,3 +2116,77 @@ fn midi_layer_targets_validate_migrate_and_follow_track_removals() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn rack_files_are_atomic_validated_and_selective() {
+    let path = temp("external.rack");
+    let mut p = Project::demo();
+    let t = &mut p.tracks[0];
+    assert!(t.save_rack(&path).is_err());
+    let fx = MasterEffect {
+        id: "CLAP/probe".into(),
+        name: "Test".into(),
+        state: vec![111].into(),
+        parameters: vec![EffectValue {
+            id: 55,
+            normalized: 0.6,
+        }]
+        .into(),
+        wet: 55,
+        bypass: false,
+    };
+    t.instrument = Some(fx.clone());
+    t.note_channel = 13;
+    t.external.push(ExternalInsert::new(fx));
+    t.external[0].mix.edit(7, Some(69));
+    t.save_rack(&path).unwrap();
+    let good = std::fs::read(&path).unwrap();
+    let rack = RackPreset::load(&path).unwrap();
+    assert_eq!(rack.instrument, t.instrument);
+    assert_eq!(rack.inserts, t.external);
+    let mut bad = t.clone();
+    bad.external.resize(MAX_EXTERNAL + 1, t.external[0].clone());
+    assert!(bad.save_rack(&path).is_err());
+    assert_eq!(good, std::fs::read(&path).unwrap());
+    assert!(p.with_rack(90, &rack, true, true).is_err());
+    assert!(p.with_rack(1, &rack, false, false).is_err());
+    for (instrument, effects) in [(true, false), (false, true), (true, true)] {
+        let next = p.with_rack(1, &rack, instrument, effects).unwrap();
+        let mut expected = p.clone();
+        if instrument {
+            expected.tracks[1].instrument = p.tracks[0].instrument.clone();
+            expected.tracks[1].note_channel = 13;
+        }
+        if effects {
+            expected.tracks[1].external = p.tracks[0].external.clone();
+        }
+        assert_eq!(next, expected);
+    }
+    let base: serde_json::Value = serde_json::from_slice(&good).unwrap();
+    for field in [
+        "version",
+        "path",
+        "note_channel",
+        "wet",
+        "parameter",
+        "automation",
+        "empty",
+    ] {
+        let mut json = base.clone();
+        match field {
+            "version" => json[field] = 2.into(),
+            "path" => json[field] = "not-a-module".into(),
+            "note_channel" => json[field] = 16.into(),
+            "wet" => json["inserts"][0]["effect"][field] = 101.into(),
+            "parameter" => json["instrument"]["parameters"][0]["normalized"] = 1.1.into(),
+            "automation" => json["inserts"][0]["mix"] = serde_json::json!([[9, 500]]),
+            _ => {
+                json["instrument"] = serde_json::Value::Null;
+                json["inserts"] = serde_json::json!([]);
+            }
+        }
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert!(RackPreset::load(&path).is_err(), "{field}");
+    }
+    std::fs::remove_file(path).unwrap();
+}

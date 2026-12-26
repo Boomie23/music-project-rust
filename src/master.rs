@@ -3,6 +3,7 @@
 use super::*;
 use music_project::host::{Control, Live, Monitor, Session};
 mod channels;
+mod rack;
 use channels::Slot;
 pub(crate) use channels::{channel_render, ChannelHosts};
 
@@ -88,10 +89,12 @@ pub(crate) struct Master {
     selection: Option<PathBuf>,
     mix: Option<u8>,
     draft: Option<Draft>,
+    rack: Option<rack::RackReview>,
     curve: Option<(usize, Lane)>,
 }
 impl Master {
     pub fn cancel_channel_edit(&mut self) {
+        self.rack = None;
         if self
             .pending
             .as_ref()
@@ -106,7 +109,7 @@ impl Master {
         }
     }
     pub fn discard_draft(&mut self) -> bool {
-        self.draft.take().is_some() || self.curve.take().is_some()
+        self.rack.take().is_some() || self.draft.take().is_some() || self.curve.take().is_some()
     }
     pub fn exporter(&self, project: &Project) -> Option<PathBuf> {
         let fx = project.active_effect()?;
@@ -432,6 +435,10 @@ impl Studio {
 
     pub(crate) fn master_panel(&mut self, ui: &mut egui::Ui) {
         ui.set_width(540.);
+        if self.master.rack.is_some() {
+            self.rack_panel(ui);
+            return;
+        }
         ui.horizontal(|ui| {
             let mut slot = self.master.slot;
             ui.add_enabled_ui(

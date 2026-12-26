@@ -475,6 +475,7 @@ impl Studio {
 
     fn clipboard_panel(&mut self, ui: &mut egui::Ui, slot: Slot) {
         ui.horizontal_wrapped(|ui| {
+            self.rack_actions(ui);
             let instrument = matches!(slot, Slot::Instrument(_));
             let occupied = slot.get(&self.project).is_some();
             if occupied {

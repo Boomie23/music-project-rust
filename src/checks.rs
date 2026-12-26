@@ -2104,3 +2104,71 @@ fn missing_button_cycles_only_export_blockers_at_both_sizes() {
         assert_eq!(a.project, p);
     }
 }
+
+#[test]
+fn rack_review_cancel_selective_load_and_undo_fit_both_windows() {
+    let path = std::env::temp_dir().join(format!("review-{}.rack", std::process::id()));
+    let mut source = Track::new(Sound::Keys);
+    let fx = MasterEffect {
+        id: "CLAP/probe".into(),
+        name: "External instrument".into(),
+        state: vec![111].into(),
+        parameters: Arc::default(),
+        wet: 55,
+        bypass: false,
+    };
+    source.instrument = Some(fx.clone());
+    source.note_channel = 14;
+    source.external = vec![ExternalInsert::new(fx.clone()); MAX_EXTERNAL];
+    source.external[9].mix.edit(16, Some(90));
+    source.save_rack(&path).unwrap();
+    for size in [[1050., 690.], [1440., 900.]] {
+        let ctx = Context::default();
+        let mut p = Project::demo();
+        p.tracks[0].external.push(ExternalInsert::new(fx.clone()));
+        p.tracks[0].instrument = Some(fx.clone());
+        let mut a = Studio::new(p.clone(), false);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        let tap = |a: &mut Studio, name| tap_label(a, &ctx, size, name);
+        tap(&mut a, "Channel effect");
+        tap(&mut a, "Close");
+        a.select(4);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+            events: vec![Event::PointerMoved(pos2(350., 185.))],
+            dropped_files: vec![egui::DroppedFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| a.tick(ctx));
+        assert!(a.plugins.open);
+        assert_eq!(a.track, 0);
+        tap(&mut a, "Cancel");
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty());
+        a.review_rack(&path);
+        tap(&mut a, "Instrument and MIDI output");
+        tap(&mut a, "Apply rack");
+        let mut expected = p.clone();
+        expected.tracks[0].external = source.external.clone();
+        assert_eq!(a.project, expected);
+        assert_eq!(a.undo.len(), 1);
+        assert!(a.channel_hosts.paths(&a.project)[0]
+            .effects
+            .iter()
+            .all(Option::is_none));
+        a.review_rack(&path);
+        tap(&mut a, "External effects and wet automation");
+        tap(&mut a, "Apply rack");
+        expected.tracks[0].note_channel = 14;
+        assert_eq!(a.project, expected);
+        assert_eq!(a.undo.len(), 2);
+        tap(&mut a, "Close");
+        a.travel(false);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+    std::fs::remove_file(path).unwrap();
+}

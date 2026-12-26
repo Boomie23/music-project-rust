@@ -677,7 +677,21 @@ fn external_chain_order_reopen_and_nested_bus_stems_match_reference_samples() {
         if reverse {
             p.tracks[0].external.swap(0, 2);
         }
-        p.save(&project).unwrap();
+        let preset = fixture("ordered.rack");
+        p.tracks[0].save_rack(&preset).unwrap();
+        let rack = RackPreset::load(&preset).unwrap();
+        assert!(!std::fs::read_to_string(&preset)
+            .unwrap()
+            .contains("host-fixtures"));
+        std::fs::remove_file(preset).unwrap();
+        let mut destination = p.clone();
+        destination.tracks[0].instrument = None;
+        destination.tracks[0].external.clear();
+        destination.tracks[0].note_channel = 0;
+        let restored = destination.with_rack(0, &rack, true, true).unwrap();
+        assert_eq!(restored, p);
+        assert!(Channels::open(app(), &restored, &[], RATE).is_err());
+        restored.save(&project).unwrap();
         let loaded = Project::load(&project).unwrap();
         assert_eq!(loaded, p);
         let load = || Some(Channels::open(app(), &loaded, &paths, RATE).unwrap());

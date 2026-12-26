@@ -158,6 +158,8 @@
 
 **Copy and paste** Choose Copy instrument, change tracks and click Paste instrument in an empty slot. Copy insert and Copy chain include wet curves. Append adds the whole copy after existing effects. Choose another track first to copy across channels. The number in parentheses is the number of effects being added. One undo removes the copy.
 
+**Save rack / Open rack** To reuse a channel’s external plug-ins in another project, choose Save rack on either channel tab in F11. Open the .rack file there or drop it on a channel. Check the destination and uncheck any section you want to keep. Apply rack replaces the checked sections in one undo step. Reconnect any imported plug-ins using Missing.
+
 **Automate wet** In F11, choose Channel effect and click Automate wet. Select a bar, draw the blend and right-click to erase points. Apply automation commits the curve as one edit. SONG follows the curve. PAT uses the Wet slider. Remove deletes the effect and its curve together.
 
 **Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. A failed insert passes dry audio to the next processor. An instrument failure silences its notes. Choose the affected slot and click Retry to reload its last accepted settings. The delay in F11 excludes device latency.
@@ -197,6 +199,8 @@
 **Stems** Choose a parent folder. Start all exported channel and shared FX files at the same time. Keep 00 Mix.wav muted when recombining stems. It is a separate listening reference with master processing.
 
 **.mid / .midi** Exchange notes and timing with other software. MIDI cannot carry the actual sound of your samples or effects. Opening MIDI creates a new project.
+
+**.rack** A portable preset for a channel’s external instrument and effects. The effects section includes their order, bypass settings and wet curves. The instrument section includes its MIDI output channel. The plug-ins themselves stay on your computer.
 
 **.flp** Review the read-only import before accepting it. Unsupported material may be omitted and missing instruments can appear as muted placeholders. Save the result as a new .music file.
 

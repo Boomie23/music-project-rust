@@ -922,7 +922,7 @@ impl Studio {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.act(Action::Exit)
         }
-        let mut sample = None;
+        let mut channel_drop = None;
         if self.confirm.is_none()
             && !self.recorder.open
             && !self.audio.open
@@ -951,8 +951,8 @@ impl Studio {
                         self.pending_drop = Some(path);
                         self.act(Action::Load);
                     }
-                    "wav" => sample = Some(path),
-                    _ => self.status = "Drop a WAV, MIDI, FLP or .music project".into(),
+                    "wav" | "rack" => channel_drop = Some((path, ext == "rack")),
+                    _ => self.status = "Drop a WAV, MIDI, FLP, .rack or .music file".into(),
                 }
             }
         }
@@ -960,7 +960,9 @@ impl Studio {
         let last_target = self.drop_target.take();
         let last_audio = self.audio_drop.take();
         self.paint(ctx);
-        if let Some(path) = sample.filter(|_| !self.live.recording() && !self.recorder.open) {
+        if let Some((path, rack)) =
+            channel_drop.filter(|_| !self.live.recording() && !self.recorder.open)
+        {
             let placement = if self.view != View::Playlist {
                 None
             } else if ctx.pointer_hover_pos().is_some() {
@@ -973,13 +975,26 @@ impl Studio {
             } else {
                 last_target
             };
-            match load_wav(&path) {
-                Ok(t) if placement.is_some() => self.drop_audio(t, placement.unwrap()),
-                Ok(t) => match target {
-                    Some(i) if i < self.project.tracks.len() => self.replace_track(i, t),
-                    _ => self.add_track(t),
-                },
-                Err(e) => self.status = format!("WAV import failed • {e}"),
+            if rack {
+                if self.master.busy() {
+                    self.status =
+                        "Wait for the current plug-in operation before opening a rack.".into();
+                } else {
+                    if let Some(i) = target.filter(|&i| i < self.project.tracks.len()) {
+                        self.select(i);
+                    }
+                    self.plugins.open = true;
+                    self.review_rack(&path);
+                }
+            } else {
+                match load_wav(&path) {
+                    Ok(t) if placement.is_some() => self.drop_audio(t, placement.unwrap()),
+                    Ok(t) => match target {
+                        Some(i) if i < self.project.tracks.len() => self.replace_track(i, t),
+                        _ => self.add_track(t),
+                    },
+                    Err(e) => self.status = format!("WAV import failed • {e}"),
+                }
             }
         }
         if let Some(store) = &mut self.recovery {
@@ -1085,6 +1100,7 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
         }
         "music" => rfd::FileDialog::new().add_filter("Music Project", &["music"]),
         "sound" => rfd::FileDialog::new().add_filter("Sound preset", &["sound"]),
+        "rack" => rfd::FileDialog::new().add_filter("Channel plug-in rack", &["rack"]),
         "mid" if !save => rfd::FileDialog::new().add_filter("MIDI file", &["mid", "midi"]),
         "mid" => rfd::FileDialog::new().add_filter("MIDI file", &["mid"]),
         _ => rfd::FileDialog::new().add_filter("Wave audio", &["wav"]),

@@ -798,6 +798,104 @@ impl MasterEffect {
         Ok(())
     }
 }
+fn validate_rack(
+    channel: u8,
+    instrument: Option<&MasterEffect>,
+    inserts: &[ExternalInsert],
+) -> Result<(), String> {
+    if channel >= 16 {
+        return Err("Invalid instrument MIDI channel.".into());
+    }
+    if inserts.len() > MAX_EXTERNAL {
+        return Err("Too many external inserts.".into());
+    }
+    if let Some(fx) = instrument {
+        fx.validate()?;
+    }
+    for insert in inserts {
+        insert.effect.validate()?;
+        if !insert.mix.valid(0) {
+            return Err("Invalid external channel wet mix automation.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Portable plug-in settings. Never include a path, device or approval.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RackPreset {
+    version: u8,
+    pub instrument: Option<MasterEffect>,
+    pub note_channel: u8,
+    pub inserts: Vec<ExternalInsert>,
+}
+
+impl RackPreset {
+    fn validate(&self) -> Result<(), String> {
+        if self.version != 1 || self.instrument.is_none() && self.inserts.is_empty() {
+            return Err("Unsupported or empty plug-in rack.".into());
+        }
+        validate_rack(self.note_channel, self.instrument.as_ref(), &self.inserts)
+    }
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let data = std::fs::File::open(path).map_err(err)?;
+        if data.metadata().map_err(err)?.len() > 128 * 1024 * 1024 {
+            return Err("Rack exceeds 128 MB.".into());
+        }
+        let rack: Self = serde_json::from_reader(std::io::BufReader::new(data)).map_err(err)?;
+        rack.validate()?;
+        Ok(rack)
+    }
+}
+
+impl Track {
+    pub fn save_rack(&self, path: &Path) -> Result<(), String> {
+        let rack = RackPreset {
+            version: 1,
+            instrument: self.instrument.clone(),
+            note_channel: self.note_channel,
+            inserts: self.external.clone(),
+        };
+        rack.validate()?;
+        atomic_write(path, |out| write_portable(out, &rack))
+    }
+}
+
+impl Project {
+    /// Validate the complete result before the editor commits a single undo step.
+    pub fn with_rack(
+        &self,
+        track: usize,
+        rack: &RackPreset,
+        instrument: bool,
+        effects: bool,
+    ) -> Result<Self, String> {
+        rack.validate()?;
+        if (!instrument && !effects)
+            || instrument && rack.instrument.is_none()
+            || effects && rack.inserts.is_empty()
+        {
+            return Err("Choose an instrument or effects present in the rack.".into());
+        }
+        let mut next = self.clone();
+        let destination = next
+            .tracks
+            .get_mut(track)
+            .ok_or("Unknown rack destination.")?;
+        if instrument {
+            destination.instrument.clone_from(&rack.instrument);
+            destination.note_channel = rack.note_channel;
+        }
+        if effects {
+            destination.external.clone_from(&rack.inserts);
+        }
+        next.validate()?;
+        next.check_sample_budget()?;
+        Ok(next)
+    }
+}
+
 /// A second destination on a hardware input channel. With a split, the
 /// primary plays below this key and the second plays from this key up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1416,21 +1514,10 @@ impl Project {
         }
         let mut controls = 0;
         for (index, t) in self.tracks.iter().enumerate() {
-            if t.note_channel >= 16 {
-                return Err("Invalid instrument MIDI channel.".into());
-            }
-            if t.external.len() > MAX_EXTERNAL
-                || t.legacy_fx.is_some()
-                || !t.legacy_mix.0.is_empty()
-            {
+            if t.legacy_fx.is_some() || !t.legacy_mix.0.is_empty() {
                 return Err("Invalid external insert layout.".into());
             }
-            for plugin in t.plugins() {
-                plugin.validate()?;
-            }
-            if t.external.iter().any(|s| !s.mix.valid(0)) {
-                return Err("Invalid external channel wet mix automation.".into());
-            }
+            validate_rack(t.note_channel, t.instrument.as_ref(), &t.external)?;
             if t.output
                 .is_some_and(|target| !self.can_route(index, target))
             {

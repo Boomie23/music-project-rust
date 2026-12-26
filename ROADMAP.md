@@ -48,6 +48,8 @@ Ctrl+F8 routes each hardware input channel to a single destination, a pair of in
 
 F11 copies individual instruments, inserts or complete external chains between tracks. The destination keeps its MIDI channel. Each pasted instance has its own recovery state. Missing visits active slots that prevent export, including slots with a zero wet slider and a nonempty SONG curve. Matching paths are offered for review only within the current project session.
 
+Portable .rack version 1 saves a channel’s external instrument and inserts. Review and apply the sections independently in F11. Reopening requires explicit module selection. Regression checks cover malformed presets, atomic saves, both editor sizes and exact VST3 and CLAP gain, clipping and automation through reopened projects and stems.
+
 ### Next integration checks
 
 Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.
