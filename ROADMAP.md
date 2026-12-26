@@ -42,6 +42,8 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 
 ### Next integration checks
 
+Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.
+
 - [ ] Profile deadline misses at 64 frames, including contention during other Windows tasks.
 - [ ] Test sustained MIDI chords and overdub alignment with a physical controller, a pedal and a measured audio loopback.
 - [x] Expand F11 to ten external inserts per channel. Reopened VST3 and CLAP chains produce distinct, sample-exact reference mixes in both gain and clipper orders through two nested groups. The final bus stem begins at the expected frame. Project version 10 migrates the former slot with its wet curve. Incoming bus audio still uses the built-in chain.

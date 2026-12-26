@@ -487,7 +487,7 @@ fn channel_live_monitor_tracks_note_off_reset_and_latency() {
 
 #[test]
 #[ignore = "Build test modules with scripts/test-host.ps1"]
-fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
+fn channel_crash_keeps_the_instrument_and_remaining_inserts_live_until_retry() {
     use music_project::engine::{Engine, LiveChannels, Mode, RATE};
     use std::time::{Duration, Instant};
     let (mut p, mut paths) = channel_project("notes.clap");
@@ -499,6 +499,11 @@ fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
             .clone(),
     );
     paths[1].instrument = Some(fixture("notes.vst3"));
+    let mut next = p.tracks[0].external[0].clone();
+    next.effect.wet = 100;
+    next.effect.state = vec![50].into();
+    p.tracks[0].external.push(next);
+    paths[0].effects.push(Some(fixture("probe.clap")));
     let mut e = Engine::new(RATE, &p);
     for crash in [true, false] {
         paths[0].effects[0] = Some(fixture(if crash { "exit.clap" } else { "probe.clap" }));
@@ -531,11 +536,33 @@ fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
             }
         }
         assert!(active);
-        assert_eq!(m[0].as_ref().unwrap().failed(), crash);
+        let channel = m[0].as_ref().unwrap();
+        assert!(!channel.failed());
+        assert_eq!(
+            channel.next_issue().map(|issue| issue.stage),
+            crash.then_some(Stage::Insert(0))
+        );
+        assert!(
+            channel.next_issue().is_none(),
+            "a failed stage should only report once"
+        );
         assert!(!m[1].as_ref().unwrap().failed());
-        assert_eq!(e.meters[0] > 0., !crash);
+        // Both channels play velocity 100. The failed slot passes dry
+        // and the surviving insert halves it. A retry restores 62.5% gain.
+        let expected = if crash { 0.5 } else { 0.3125 };
         assert!(e.meters[1] > 0.);
+        assert!((e.meters[0] / e.meters[1] - expected).abs() < 0.0001);
     }
+    // A module mismatch while opening the first slot also leaves the
+    // instrument and the later slot connected for monitoring only.
+    paths[0].effects[0] = Some(fixture("gain.vst3"));
+    let (channels, issues) = Channels::available(app(), &p, &paths, RATE);
+    assert_eq!(issues.len(), 1);
+    assert_eq!((issues[0].0, issues[0].1.stage), (0, Stage::Insert(0)));
+    let (bank, m) = LiveChannels::prepare(channels, 512);
+    assert!(m[0].is_some());
+    assert_eq!(bank.latency, 2048 + 2);
+    assert!(Channels::open(app(), &p, &paths, RATE).is_err());
 }
 
 #[test]

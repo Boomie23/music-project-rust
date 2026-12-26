@@ -129,10 +129,14 @@ struct Pipes {
     completed: AtomicUsize,
 }
 pub struct Monitor {
+    issues: Option<std::sync::mpsc::Receiver<HostIssue>>,
     shared: Arc<Pipes>,
     pub latency: usize,
 }
 impl Monitor {
+    pub fn next_issue(&self) -> Option<HostIssue> {
+        self.issues.as_ref()?.try_recv().ok()
+    }
     pub fn failed(&self) -> bool {
         self.shared.failed.load(Acquire)
     }
@@ -173,12 +177,15 @@ impl Live {
         )
     }
     pub fn channel(mut chain: ChannelChain, buffer: usize) -> (Self, Monitor) {
-        Self::worker(
+        let issues = chain.report_live_issues();
+        let (bridge, mut monitor) = Self::worker(
             buffer,
             chain.latency(),
             chain.mix_count(),
             move |audio, reset, notes, mix| chain.process_mix(audio, reset, notes, mix),
-        )
+        );
+        monitor.issues = Some(issues);
+        (bridge, monitor)
     }
     fn worker(
         buffer: usize,
@@ -243,7 +250,11 @@ impl Live {
                 lead,
                 frame: 0,
             },
-            Monitor { shared, latency },
+            Monitor {
+                shared,
+                latency,
+                issues: None,
+            },
         )
     }
     pub fn reset(&mut self) {

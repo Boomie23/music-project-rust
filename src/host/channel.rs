@@ -2,6 +2,7 @@
 //! positions so later automation always reaches the correct processor.
 use super::*;
 use crate::model::{Project, Track, MAX_EXTERNAL};
+use std::sync::mpsc;
 
 /// Preserve the original live delay-line budget for the entire channel.
 pub(crate) const MAX_CHAIN_LATENCY: usize = 384_000;
@@ -19,13 +20,26 @@ impl Paths {
                 .any(|(i, _)| self.effects.get(i).is_some_and(Option::is_some))
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Instrument,
+    Insert(usize),
+    Channel,
+}
+#[derive(Debug)]
+pub struct HostIssue {
+    pub stage: Stage,
+    pub reason: String,
+}
+
 struct Insert {
     slot: usize,
-    session: Session,
+    session: Option<Session>,
     dry: Delay,
     mix: Delay<f32>,
 }
 pub struct ChannelChain {
+    issues: Option<mpsc::Sender<HostIssue>>,
     instrument: Option<Session>,
     instrument_delay: Delay,
     inserts: Vec<Insert>,
@@ -72,16 +86,28 @@ impl ChannelChain {
         t: &Track,
         paths: &Paths,
         rate: u32,
-        partial: bool,
+        mut live: Option<&mut Vec<HostIssue>>,
     ) -> Result<Option<Self>, String> {
         if t.external.len() > MAX_EXTERNAL {
             return Err("Too many external inserts.".into());
         }
         let instrument = match (t.active_instrument(), paths.instrument.as_ref()) {
             (Some(config), Some(path)) => {
-                Some(Session::instrument(exe, path, rate, Some(config.clone()))?)
+                match Session::instrument(exe, path, rate, Some(config.clone())) {
+                    Ok(s) => Some(s),
+                    Err(reason) => match &mut live {
+                        Some(issues) => {
+                            issues.push(HostIssue {
+                                stage: Stage::Instrument,
+                                reason,
+                            });
+                            None
+                        }
+                        None => return Err(reason),
+                    },
+                }
             }
-            (Some(_), None) if !partial => {
+            (Some(_), None) if live.is_none() => {
                 return Err("Reconnect or bypass the channel instrument.".into())
             }
             _ => None,
@@ -91,7 +117,7 @@ impl ChannelChain {
         let mut inserts = Vec::new();
         for (slot, config) in t.active_inserts() {
             let Some(path) = paths.effects.get(slot).and_then(Option::as_ref) else {
-                if partial {
+                if live.is_some() {
                     continue;
                 }
                 return Err(format!(
@@ -100,21 +126,36 @@ impl ChannelChain {
                     config.name
                 ));
             };
-            let session = Session::spawn(exe, path, rate, Some(config.clone()))
-                .map_err(|e| format!("Insert {} ({}): {e}", slot + 1, config.name))?;
+            let opened =
+                Session::spawn(exe, path, rate, Some(config.clone())).and_then(|session| {
+                    if latency + session.info.latency as usize > MAX_CHAIN_LATENCY {
+                        Err(format!(
+                            "Total channel delay exceeds {MAX_CHAIN_LATENCY} frames."
+                        ))
+                    } else {
+                        Ok(session)
+                    }
+                });
+            let session = match opened {
+                Ok(s) => s,
+                Err(reason) => match &mut live {
+                    Some(issues) => {
+                        issues.push(HostIssue {
+                            stage: Stage::Insert(slot),
+                            reason,
+                        });
+                        continue;
+                    }
+                    None => return Err(format!("Insert {} ({}): {reason}", slot + 1, config.name)),
+                },
+            };
             let delay = session.info.latency as usize;
             latency += delay;
-            if latency > MAX_CHAIN_LATENCY {
-                return Err(format!(
-                    "Total channel delay exceeds {MAX_CHAIN_LATENCY} frames at insert {}.",
-                    slot + 1
-                ));
-            }
             // The input to each insert already includes the upstream latency.
             // Delay its dry tap locally and its source-clock curve cumulatively.
             inserts.push(Insert {
                 slot,
-                session,
+                session: Some(session),
                 dry: Delay::new(delay),
                 mix: Delay::new(latency),
             });
@@ -123,6 +164,7 @@ impl ChannelChain {
             return Ok(None);
         }
         Ok(Some(Self {
+            issues: None,
             instrument,
             instrument_delay,
             inserts,
@@ -131,6 +173,13 @@ impl ChannelChain {
     }
     pub fn latency(&self) -> usize {
         self.latency
+    }
+    // Both endpoints are outside the device callback. Only failed sessions
+    // post a message, once, and the UI chooses when to offer a retry.
+    pub(crate) fn report_live_issues(&mut self) -> mpsc::Receiver<HostIssue> {
+        let (tx, rx) = mpsc::channel();
+        self.issues = Some(tx);
+        rx
     }
     pub(crate) fn mix_count(&self) -> usize {
         self.inserts.last().map_or(0, |s| s.slot + 1)
@@ -146,8 +195,26 @@ impl ChannelChain {
             self.instrument_delay.reset();
         }
         let mut sum = *input;
-        if let Some(s) = &mut self.instrument {
-            let signal = s.process_notes(&SILENCE, reset, events)?;
+        let instrument = self
+            .instrument
+            .as_mut()
+            .map(|s| s.process_notes(&SILENCE, reset, events));
+        if instrument.is_some() || !self.instrument_delay.samples.is_empty() {
+            let signal = match instrument {
+                Some(Ok(signal)) => signal,
+                Some(Err(reason)) => {
+                    let Some(tx) = &self.issues else {
+                        return Err(reason);
+                    };
+                    self.instrument = None;
+                    let _ = tx.send(HostIssue {
+                        stage: Stage::Instrument,
+                        reason,
+                    });
+                    SILENCE
+                }
+                None => SILENCE,
+            };
             for (dst, synth) in sum.iter_mut().zip(signal) {
                 let dry = self.instrument_delay.tick(*dst);
                 *dst = [dry[0] + synth[0], dry[1] + synth[1]];
@@ -158,10 +225,28 @@ impl ChannelChain {
                 insert.mix.reset();
                 insert.dry.reset();
             }
-            let signal = insert
-                .session
-                .process(&sum, reset)
-                .map_err(|e| format!("Insert {}: {e}", insert.slot + 1))?;
+            let result = insert.session.as_mut().map(|s| s.process(&sum, reset));
+            let signal = match result {
+                Some(Ok(signal)) => signal,
+                failed => {
+                    if let Some(Err(reason)) = failed {
+                        let Some(tx) = &self.issues else {
+                            return Err(format!("Insert {}: {reason}", insert.slot + 1));
+                        };
+                        insert.session = None;
+                        let _ = tx.send(HostIssue {
+                            stage: Stage::Insert(insert.slot),
+                            reason,
+                        });
+                    }
+                    // Retain the failed stage's latency until a new setup
+                    // replaces this one, preserving downstream automation.
+                    for frame in &mut sum {
+                        *frame = insert.dry.tick(*frame);
+                    }
+                    continue;
+                }
+            };
             for ((dst, wet), amount) in sum.iter_mut().zip(signal).zip(&mix[insert.slot]) {
                 let dry = insert.dry.tick(*dst);
                 let amount = insert.mix.tick(*amount);
@@ -223,7 +308,7 @@ impl Channels {
         p: &Project,
         paths: &[Paths],
         rate: u32,
-    ) -> (Self, Vec<(usize, String)>) {
+    ) -> (Self, Vec<(usize, HostIssue)>) {
         let mut errors = Vec::new();
         let fallback = Paths::default();
         let chains = p
@@ -231,11 +316,23 @@ impl Channels {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                ChannelChain::open(exe, t, paths.get(i).unwrap_or(&fallback), rate, true)
-                    .unwrap_or_else(|e| {
-                        errors.push((i, e));
-                        None
-                    })
+                let mut issues = Vec::new();
+                let chain = ChannelChain::open(
+                    exe,
+                    t,
+                    paths.get(i).unwrap_or(&fallback),
+                    rate,
+                    Some(&mut issues),
+                )
+                .unwrap_or_else(|reason| {
+                    issues.push(HostIssue {
+                        stage: Stage::Channel,
+                        reason,
+                    });
+                    None
+                });
+                errors.extend(issues.into_iter().map(|issue| (i, issue)));
+                chain
             })
             .collect();
         (
@@ -262,7 +359,7 @@ impl Channels {
         let fallback = Paths::default();
         for (i, t) in p.tracks.iter().enumerate() {
             chains.push(
-                ChannelChain::open(exe, t, paths.get(i).unwrap_or(&fallback), rate, false)
+                ChannelChain::open(exe, t, paths.get(i).unwrap_or(&fallback), rate, None)
                     .map_err(|e| format!("Channel {}: {e}", i + 1))?,
             );
         }

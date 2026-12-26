@@ -1,6 +1,6 @@
 //! Channel plugs share F11's trusted-path review, editor and control workflow.
 use super::*;
-use music_project::host::{ChannelConfig, Channels, Paths};
+use music_project::host::{ChannelConfig, Channels, HostIssue, Paths, Stage};
 use std::sync::Weak;
 
 #[derive(Default, Copy, Clone, PartialEq)]
@@ -73,7 +73,7 @@ impl Approval {
 type LiveSetup = (
     engine::LiveChannels,
     Vec<Option<Monitor>>,
-    Vec<(usize, String)>,
+    Vec<(usize, HostIssue)>,
 );
 type Signature = Vec<ChannelConfig>;
 #[derive(Default)]
@@ -130,20 +130,40 @@ impl ChannelHosts {
                     && sig.iter().zip(&p.tracks).all(|(s, t)| s.matches(t, true))
             })
     }
-    fn failed(&mut self, p: &Project, i: usize) {
+    fn failed(&mut self, p: &Project, i: usize, issue: HostIssue) -> String {
+        let target = match issue.stage {
+            Stage::Instrument => Some(Slot::Instrument(i)),
+            Stage::Insert(j) => Some(Slot::Effect(i, j)),
+            Stage::Channel => None,
+        };
         let slots = std::iter::once(Slot::Instrument(i)).chain(
             p.tracks[i]
                 .active_inserts()
                 .map(|(j, _)| Slot::Effect(i, j)),
         );
         for slot in slots {
+            if target.is_some_and(|s| s != slot) {
+                continue;
+            }
             if let Some(fx) = slot.get(p) {
                 if let Some(a) = self.approved.iter_mut().find(|a| a.matches(slot, fx)) {
                     a.failed = true;
                 }
             }
         }
-        self.monitors[i] = None;
+        let label = match issue.stage {
+            Stage::Insert(j) => format!("insert {} bypassed", j + 1),
+            Stage::Instrument => "instrument silent".into(),
+            Stage::Channel => {
+                self.monitors[i] = None;
+                "host stopped".into()
+            }
+        };
+        format!(
+            "Channel {} • {label} • F11 to retry • {}",
+            i + 1,
+            issue.reason
+        )
     }
 }
 
@@ -217,9 +237,8 @@ impl Studio {
                 Ok((bank, monitors, issues)) => {
                     h.latency = bank.latency;
                     h.monitors = monitors;
-                    for (i, e) in issues {
-                        h.failed(p, i);
-                        self.status = format!("Channel {} failed • F11 to retry • {e}", i + 1);
+                    for (i, issue) in issues {
+                        self.status = h.failed(p, i, issue);
                     }
                     if let Some(d) = &self.device {
                         d.channels(Some(bank));
@@ -231,9 +250,18 @@ impl Studio {
             return;
         }
         for i in 0..h.monitors.len() {
+            while let Some(issue) = h.monitors[i].as_ref().and_then(Monitor::next_issue) {
+                self.status = h.failed(p, i, issue);
+            }
             if h.monitors[i].as_ref().is_some_and(Monitor::failed) {
-                h.failed(p, i);
-                self.status = format!("Channel {} host stopped • F11 to retry", i + 1);
+                self.status = h.failed(
+                    p,
+                    i,
+                    HostIssue {
+                        stage: Stage::Channel,
+                        reason: "Worker stopped".into(),
+                    },
+                );
             }
         }
     }
@@ -531,9 +559,39 @@ fn channel_control_history_recalls_only_approved_states() {
     run(&mut a, fx, "exit.clap", Operation::Defaults);
     assert_eq!(a.project, edited);
     assert!(!a.master.notice.is_empty());
+    // Two instances of the same file have independent approvals, even
+    // when the plug-in has an empty state and no native editor.
+    let second = Slot::Effect(0, 1);
+    run(&mut a, second, "gain.vst3", Operation::Defaults);
+    assert!(second.get(&a.project).unwrap().parameters.is_empty());
+    a.channel_hosts.failed(
+        &a.project,
+        0,
+        HostIssue {
+            stage: Stage::Insert(1),
+            reason: "Stopped".into(),
+        },
+    );
+    let paths = a.channel_hosts.paths(&a.project);
+    assert!(paths[0].instrument.is_some() && paths[0].effects[0].is_some());
+    assert!(paths[0].effects[1].is_none());
+    assert!(channel_render(&paths, &a.project).is_err());
+    run(&mut a, second, "gain.vst3", Operation::Restore);
+    assert!(channel_render(&a.channel_hosts.paths(&a.project), &a.project).is_ok());
+    a.before();
+    a.project.tracks[0].external.swap(0, 1);
+    assert_eq!(
+        second.get(&a.project).unwrap().parameters[0].normalized,
+        0.25
+    );
+    let edited = a.project.clone();
     let saved = serde_json::from_slice(&serde_json::to_vec(&edited).unwrap()).unwrap();
     a.reset(saved, None);
-    for (slot, name) in [(inst, "notes.vst3"), (fx, "gain.vst3")] {
+    for (slot, name) in [
+        (inst, "notes.vst3"),
+        (fx, "gain.vst3"),
+        (second, "gain.vst3"),
+    ] {
         assert!(channel_render(&a.channel_hosts.paths(&a.project), &a.project).is_err());
         run(&mut a, slot, name, Operation::Restore);
     }
