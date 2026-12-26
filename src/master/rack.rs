@@ -27,7 +27,7 @@ impl Studio {
 
     pub(super) fn rack_actions(&mut self, ui: &mut egui::Ui) {
         if ui.button("Open rack…").clicked() {
-            if let Some(path) = choose_file("Channel", "rack", false) {
+            if let Some(path) = choose_file("Channel", "rack", false, &mut self.master.notice) {
                 self.review_rack(&path);
             }
         }

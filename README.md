@@ -1,14 +1,20 @@
 # Music Project
 
-A native Windows beat studio and independent Rust rewrite of [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE). This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
+A native Windows and Linux beat studio and independent Rust rewrite of [LYNX SHARE](https://github.com/Ka1-S/LYNX-SHARE). This development build adds live MIDI and computer-keyboard recording alongside MIDI file exchange, multi-bar editing and automatic recovery. It uses egui for the editors, CPAL for audio, and the same Rust engine for device playback and stereo WAV rendering. The interface follows a familiar pattern-based workflow. The implementation and demo sounds are original.
 
 Press **F1** or click **?** for the searchable offline [user guide](GUIDE.md). Start with [First project](GUIDE.md#first-project), [Shortcuts](GUIDE.md#shortcuts) or [Troubleshooting](GUIDE.md#troubleshooting).
 
 The Windows package includes **User-Guide.html** and **Shortcuts.html**. Open either locally and use Ctrl+P in your browser to print. From a development checkout, run `./scripts/build-guide.ps1` to create both files under target.
 
+## Linux preview
+
+[Linux setup, plug-in paths and test instructions](LINUX.md) cover the private x86-64 preview. Extract the .tar.gz on Linux and run `./music-project`. Use X11 or XWayland, OpenGL, ALSA and Zenity. Start with **Auto** in F10. A fixed value requests a callback period. CPAL 0.15.3 on ALSA requests four periods of hardware buffering. Watch the actual callback size and estimated underruns.
+
+The same editor and file formats run on both platforms. Use native plug-ins for each OS. Select **Missing** in F11 to reconnect after moving a song. A vendor’s plug-in state may be platform specific. Check the mix before continuing.
+
 ## First beat
 
-1. Extract the Windows zip and launch **Music-Project.exe**. No installer is needed. The development build is unsigned.
+1. On Windows, extract the zip and launch **Music-Project.exe**. On Linux, follow the [preview setup](LINUX.md). No installer is needed. The development build is unsigned.
 2. Press **Space** to hear the starter loop. Choose **SONG** or press **F5** for the eight-bar demo. **Home** rewinds. **Click** toggles the metronome.
 3. Press **F6** for the Channel Rack. Paint steps with the left mouse button and erase with the right. To hear only one instrument, right-click its green light. A normal click mutes or unmutes it.
 4. Double-click an instrument name or click its miniature score for the **Piano Roll**. Drag across a row to draw a note. Drag a note to move it, drag its right edge to resize it, and right-click to erase. Use the wheel to scroll pitches. Edit the bottom lane to set the velocity of notes starting together.
@@ -65,15 +71,15 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 
 ## Plug-in discovery and controls
 
-The [dependency and plug-in review](LICENSE-REVIEW.md) records licensing decisions and how to regenerate the Windows inventory.
+The [dependency and plug-in review](LICENSE-REVIEW.md) records licensing decisions and how to regenerate the Windows and Linux inventories.
 
-Press **F11** to scan standard Windows folders or pick a folder. Search results by path or format. Scanning checks Windows x64 exports without loading any library. **Select** a trusted module, check the path and choose **Load defaults**. This starts a separate process with your Windows permissions. Process isolation helps with crashes and hangs. It provides no security sandbox.
+Press **F11** to scan standard plug-in folders or pick a folder. Search results by path or format. Scanning checks Windows x64 PE or Linux x86-64 ELF exports without loading any library. **Select** a trusted module, check the path and choose **Load defaults**. This starts a separate process with your account permissions. Process isolation helps with crashes and hangs. It provides no security sandbox.
 
 Use **Instrument** to play Piano Roll, Rack, typing keyboard and MIDI notes through one external instrument per channel. Pick a channel and set **MIDI out** from 1 to 16. This number controls the instrument's first note port. It does not send notes to external hardware. The instrument replaces the built-in voice until bypassed or removed. It needs one mono or stereo output and no audio input. Mono instruments feed both sides of the mixer. The host sends attacks, velocities and releases. Slides, controller messages, pitch bends and sustain are not forwarded to the plug-in.
 
 **Channel effect** supports ten external stereo processors per channel. Select **+ Add**, pick a trusted module and choose **Load defaults**. Select a numbered insert to edit or replace it. **Earlier** and **Later** move the processor, its settings and its wet curve in one undo step. A × marks an inactive slot. The chain processes the channel's own instrument and Playlist audio before its filter, EQ, compressor, internal chain and fader. Signals arriving from other channels join later, so use the built-in effects to process an entire group. **Master** processes the final mix. External effects require one stereo input and output. All slots require 32-bit samples. Additional audio buses and external sidechains are unsupported. **Wet** blends time-aligned dry and processed signals. For a channel effect, choose **Automate wet**, draw a SONG curve by bar and click **Apply automation**. Right-click erases points. The curve interpolates on the sixteenth grid and survives preset edits. Removing the insert removes its curve in the same undo step. PAT uses the fixed Wet value. An insert with a curve stays active even if the slider is at zero. **Bypass** switches to direct playback. Browser auditions and hardware monitoring bypass these plug-ins. Audio take capture skips the external master.
 
-Choose **Editor** for an embedded Win32 editor. A separate instance opens while playback keeps using the previous settings. Close the editor to capture the preset and validate it in a fresh host. A successful edit is one undo step. **Cancel operation** discards the editor copy. Editors must support embedded windows and save their settings in the processor state. The host accepts plug-in resize requests and supports both shared and separate VST3 controllers. The editor processes silence, so live meters inside it will stay quiet. A plug-in that changes its latency or port layout during playback needs to be reconnected.
+Choose **Editor** for a compatible embedded Win32 or X11 editor. A separate instance opens while playback keeps using the previous settings. Close the editor to capture the preset and validate it in a fresh host. A successful edit is one undo step. **Cancel operation** discards the editor copy. Editors must support embedded windows and save their settings in the processor state. The host accepts plug-in resize requests and supports both shared and separate VST3 controllers. The editor processes silence, so live meters inside it will stay quiet. A plug-in that changes its latency or port layout during playback needs to be reconnected.
 
 Choose **Controls** for a searchable list of up to 512 writable parameters. It works with editorless effects such as the test VST3 Gain processor. Sliders show a percentage of the parameter range. Stepped controls snap to allowed values. **Reset** sets a parameter to its default. **Apply controls** tests the changed settings in a fresh host before replacing the current mix. The changes form one undo step. Cancel or Esc discards the draft.
 
@@ -113,7 +119,7 @@ Press **F10** or click **Audio** at bottom left. Choose the output and request *
 
 **Load** and **Peak** show current and maximum time spent in the output callback as percentages of the delivered buffer duration. This includes scheduling delays. **Over budget** counts callbacks longer than that duration. Reset counts also clears this count and peak load.
 
-The active output shows its sample rate and the latest callback size in frames and milliseconds. Windows may adjust the buffer request. The duration shown covers one callback. Total round-trip latency also includes driver, input and monitoring delays. **Estimated underruns** counts gaps between callbacks longer than one block plus 50% or 2 ms of tolerance, whichever is greater. This estimate can miss glitches or count scheduling delays. Reset counts clears the counters.
+The active output shows its sample rate and the latest callback size in frames and milliseconds. The driver may adjust the buffer request. The duration shown covers one callback. Total round-trip latency also includes driver, input and monitoring delays. **Estimated underruns** counts gaps between callbacks longer than one block plus 50% or 2 ms of tolerance, whichever is greater. This estimate can miss glitches or count scheduling delays. Reset counts clears the counters.
 
 Input starts off. To listen through headphones, select a microphone or line input and choose a single channel or a mono mix. Apply the devices, check the meter, then gradually raise **Monitor**. **Mute** silences monitoring immediately. To close the input stream, select **Off** and apply. The input is converted to the output rate. Gaps count times the monitor queue ran dry and overflows count incoming blocks that could not fit. Monitoring never enters a project or export.
 
@@ -162,7 +168,7 @@ The project limits apply after separating parts, including 16 channels, pitches 
 
 ## Recover unsaved work
 
-While you edit, the app schedules a recovery snapshot 30 seconds after the first change since the previous snapshot. It writes one complete project per session in the background. Windows stores these files under `%LOCALAPPDATA%\Music Project\Recovery`. Saving or discarding the project retires that session's snapshot. A crash can lose changes made since the last completed write.
+While you edit, the app schedules a recovery snapshot 30 seconds after the first change since the previous snapshot. It writes one complete project per session in the background. Windows stores these files under `%LOCALAPPDATA%\Music Project\Recovery`. Linux uses `$XDG_STATE_HOME/Music Project/Recovery`, defaulting to `~/.local/state/Music Project/Recovery`. Saving or discarding the project retires that session's snapshot. A crash can lose changes made since the last completed write.
 
 After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
 
@@ -188,9 +194,13 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–9 migrate on open. The version 9 insert and its automation move to slot 1. Saves use version 10, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts Windows CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–9 migrate on open. The version 9 insert and its automation move to slot 1. Saves use version 10, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
 
-The release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
+The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
+
+## Linux verification
+
+On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
 

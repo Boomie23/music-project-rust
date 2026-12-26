@@ -1,4 +1,4 @@
-//! Read-only Windows plug-in discovery. Never execute a candidate library.
+//! Read-only plug-in discovery. Never execute a candidate library.
 //! The child owns directory traversal and all parsing of third-party files.
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -51,6 +51,7 @@ impl Module {
 
     // Resolve only the named exports in a 64-bit Portable Executable.
     // Use u64 file offsets throughout so malformed 32-bit fields cannot wrap.
+    #[cfg(not(target_os = "linux"))]
     fn inspect(&mut self, entry: &[u8]) -> Result<(), String> {
         if self.read::<2>(0)? != *b"MZ" {
             return Err("Not a Windows module".into());
@@ -124,25 +125,117 @@ impl Module {
     }
 }
 
-fn probe(path: &Path, vst: bool, dir: bool) -> Result<(), String> {
+#[cfg(target_os = "linux")]
+impl Module {
+    fn qword(&mut self, at: u64) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.read(at)?))
+    }
+
+    // Read the dynamic symbols without mapping or running untrusted modules.
+    // Validate the section table and cap each allocation before reading.
+    fn section(&mut self, at: u64, length: u64) -> Result<Vec<u8>, String> {
+        let start = self.qword(at + 24)?;
+        let size = self.qword(at + 32)?;
+        if size > 32 * 1024 * 1024 || start > length || size > length - start {
+            return Err("Invalid ELF section bounds".into());
+        }
+        let mut data = vec![0; size as usize];
+        self.0
+            .seek(SeekFrom::Start(start))
+            .and_then(|_| self.0.read_exact(&mut data))
+            .map_err(|_| "Truncated ELF section")?;
+        Ok(data)
+    }
+    fn inspect(&mut self, entry: &[u8]) -> Result<(), String> {
+        if self.read::<7>(0)? != *b"\x7fELF\x02\x01\x01"
+            || self.word(16)? != 3
+            || self.word(18)? != 62
+        {
+            return Err("Requires a Linux x86-64 shared library".into());
+        }
+        let length = self.0.metadata().map_err(|e| e.to_string())?.len();
+        let table = self.qword(40)?;
+        let count = u64::from(self.word(60)?);
+        if self.word(58)? != 64
+            || !(1..=4096).contains(&count)
+            || table < 64
+            || table > length
+            || count * 64 > length - table
+        {
+            return Err("Invalid ELF section table".into());
+        }
+        for i in 0..count {
+            let at = table + 64 * i;
+            if self.dword(at + 4)? != 11 {
+                continue;
+            } // SHT_DYNSYM
+            let strings = self.dword(at + 40)?;
+            if self.qword(at + 56)? != 24
+                || strings >= count
+                || self.dword(table + 64 * strings + 4)? != 3
+            {
+                return Err("Invalid ELF dynamic symbols".into());
+            }
+            let symbols = self.section(at, length)?;
+            let names = self.section(table + 64 * strings, length)?;
+            let (symbols, remainder) = symbols.as_chunks::<24>();
+            if !remainder.is_empty() {
+                return Err("Truncated ELF symbol".into());
+            }
+            for symbol in symbols {
+                // Require a defined GLOBAL or WEAK symbol with external visibility.
+                if !matches!(symbol[4] >> 4, 1 | 2)
+                    || !matches!(symbol[5] & 3, 0 | 3)
+                    || symbol[6..8] == [0, 0]
+                {
+                    continue;
+                }
+                let offset = u32::from_le_bytes(symbol[..4].try_into().unwrap()) as usize;
+                if names
+                    .get(offset..)
+                    .and_then(|name| name.strip_prefix(entry))
+                    .is_some_and(|tail| tail.first() == Some(&0))
+                {
+                    return Ok(());
+                }
+            }
+            break;
+        }
+        Err(format!("Missing {}", String::from_utf8_lossy(entry)))
+    }
+}
+
+pub(crate) fn module_path(path: &Path, vst: bool) -> Result<PathBuf, String> {
     let mut binary = path.to_owned();
-    if dir {
+    if path.is_dir() {
         if !vst {
             return Err("Expected a CLAP file".into());
         }
+        #[cfg(target_os = "linux")]
+        let (arch, name) = ("x86_64-linux", path.with_extension("so"));
+        #[cfg(not(target_os = "linux"))]
+        let (arch, name) = ("x86_64-win", path.to_path_buf());
         for part in [
             std::ffi::OsStr::new("Contents"),
-            std::ffi::OsStr::new("x86_64-win"),
-            path.file_name().unwrap_or_default(),
+            std::ffi::OsStr::new(arch),
+            name.file_name().ok_or("Invalid bundle name")?,
         ] {
             binary.push(part);
-            let meta =
-                fs::symlink_metadata(&binary).map_err(|_| "Missing Windows x64 bundle module")?;
+            let meta = fs::symlink_metadata(&binary)
+                .map_err(|_| format!("Missing {arch} bundle module"))?;
             if linked(&meta) {
                 return Err("Skipped linked bundle path".into());
             }
         }
     }
+    if !binary.is_file() {
+        return Err("Expected a regular plug-in file".into());
+    }
+    Ok(binary)
+}
+
+fn probe(path: &Path, vst: bool) -> Result<(), String> {
+    let binary = module_path(path, vst)?;
     let file = fs::File::open(binary).map_err(|e| e.to_string())?;
     Module(file).inspect(if vst {
         b"GetPluginFactory"
@@ -167,14 +260,20 @@ pub fn discover(paths: Vec<PathBuf>) -> Catalog {
         let ext = path.extension().unwrap_or_default().to_string_lossy();
         let vst = ext.eq_ignore_ascii_case("vst3");
         if vst || ext.eq_ignore_ascii_case("clap") {
+            // Catalog entries cross a JSON boundary. Lossy conversion could
+            // point an approved entry at a different binary.
+            let Some(name) = path.to_str() else {
+                result.skipped += 1;
+                continue;
+            };
             if result.entries.len() >= 4096 {
                 result.truncated = true;
                 break;
             }
             result.entries.push(Candidate {
                 format: if vst { "VST3" } else { "CLAP" }.into(),
-                path: path.to_string_lossy().into_owned(),
-                issue: probe(&path, vst, meta.is_dir()).err(),
+                path: name.to_owned(),
+                issue: probe(&path, vst).err(),
             });
         } else if meta.is_dir() {
             if depth >= 16 {

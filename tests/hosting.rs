@@ -1,12 +1,18 @@
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "linux"))]
 use music_project::{host::*, model::*};
 use std::path::{Path, PathBuf};
 fn app() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_music-project"))
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        std::env::var_os("MUSIC_TEST_EXE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_music-project")))
+    })
 }
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target/host-fixtures")
+    std::env::var_os("MUSIC_TEST_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures"))
         .join(name)
 }
 fn run(name: &str, fx: Option<MasterEffect>) -> Session {
@@ -14,7 +20,7 @@ fn run(name: &str, fx: Option<MasterEffect>) -> Session {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn external_stereo_processors_and_clap_state() {
     let mut block = [[0.; 2]; BLOCK];
     block[0] = [0.75, -0.25];
@@ -35,7 +41,7 @@ fn external_stereo_processors_and_clap_state() {
     assert!(Session::spawn(app(), &fixture("gain.vst3"), 48000, Some(effect)).is_err());
 }
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn crash_and_timeout_leave_daw_alive_and_recovery_works() {
     let block = [[0.25; 2]; BLOCK];
     for module in ["exit.clap", "stall.clap"] {
@@ -49,7 +55,7 @@ fn crash_and_timeout_leave_daw_alive_and_recovery_works() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn bounce_preserves_timing_and_a_crash_never_replaces_the_destination() {
     use music_project::engine::{self, Engine, Mode, RATE};
     let mut project = Project::empty();
@@ -108,7 +114,7 @@ fn bounce_preserves_timing_and_a_crash_never_replaces_the_destination() {
     }
 }
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn live_bridge_aligns_wet_and_dry_resets_and_falls_back_on_failure() {
     use std::{thread, time::Duration};
     let (mut bridge, meter) = Live::new(run("probe.clap", None), 512);
@@ -146,8 +152,8 @@ fn live_bridge_aligns_wet_and_dry_resets_and_falls_back_on_failure() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
-fn win32_parent_opens_an_embedded_clap_editor_and_recalls_edited_gain() {
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
+fn native_parent_opens_an_embedded_clap_editor_and_recalls_edited_gain() {
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let preset = run("probe.clap", None).edit(true, &cancel).unwrap();
     assert_eq!(&*preset.state, &[75]);
@@ -160,7 +166,7 @@ fn win32_parent_opens_an_embedded_clap_editor_and_recalls_edited_gain() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn diagnostic_stdout_is_separate_from_host_audio() {
     let mut fx = run("noisy.clap", None);
     let mut block = [[0.; 2]; BLOCK];
@@ -173,11 +179,13 @@ fn diagnostic_stdout_is_separate_from_host_audio() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn helper_ends_when_the_daw_exits_without_cleanup() {
     use std::io::{BufRead, BufReader, Read, Write};
+    #[cfg(windows)]
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::process::{Command, Stdio};
+    #[cfg(windows)]
     use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::*};
 
     const ROLE: &str = "MUSIC_PROJECT_TEST_OWNER";
@@ -206,6 +214,7 @@ fn helper_ends_when_the_daw_exits_without_cleanup() {
         .map_while(Result::ok)
         .find_map(|line| line.split_once("host-pid=")?.1.parse::<u32>().ok())
         .expect("helper started");
+    #[cfg(windows)]
     let handle = unsafe {
         let raw = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         assert!(!raw.is_null());
@@ -213,15 +222,33 @@ fn helper_ends_when_the_daw_exits_without_cleanup() {
     };
     drop(owner.stdin.take());
     assert!(owner.wait().unwrap().success());
+    #[cfg(windows)]
     assert_eq!(
         unsafe { WaitForSingleObject(handle.as_raw_handle(), 2500) },
         WAIT_OBJECT_0,
         "orphan helper"
     );
+    #[cfg(target_os = "linux")]
+    {
+        let started = std::time::Instant::now();
+        while let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            if stat
+                .rsplit_once(") ")
+                .is_some_and(|(_, fields)| fields.starts_with("Z "))
+            {
+                break;
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(2500),
+                "orphan helper"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn editorless_vst3_gain_is_editable_portable_and_rendered() {
     use music_project::engine::{self, Engine, Mode, RATE};
     let plugin = run("gain.vst3", None);
@@ -276,7 +303,7 @@ fn editorless_vst3_gain_is_editable_portable_and_rendered() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn note_offsets_velocity_channel_release_and_reset() {
     for name in ["notes.vst3", "notes.clap", "midi.clap"] {
         let mut s = Session::instrument(app(), &fixture(name), 48000, None).unwrap();
@@ -348,7 +375,7 @@ fn channel_project(module: &str) -> (Project, Vec<Paths>) {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
     use music_project::engine::{self, Mode, RATE};
     for module in ["notes.vst3", "notes.clap"] {
@@ -439,7 +466,7 @@ fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_live_monitor_tracks_note_off_reset_and_latency() {
     use music_project::engine::{Engine, LiveChannels, Mode, RATE};
     let (p, paths) = channel_project("midi.clap");
@@ -486,7 +513,7 @@ fn channel_live_monitor_tracks_note_off_reset_and_latency() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_crash_keeps_the_instrument_and_remaining_inserts_live_until_retry() {
     use music_project::engine::{Engine, LiveChannels, Mode, RATE};
     use std::time::{Duration, Instant};
@@ -566,7 +593,7 @@ fn channel_crash_keeps_the_instrument_and_remaining_inserts_live_until_retry() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
     use music_project::engine::{self, Engine, LiveChannels, Mode, RATE};
     use std::time::{Duration, Instant};
@@ -638,7 +665,7 @@ fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn external_chain_order_reopen_and_nested_bus_stems_match_reference_samples() {
     use music_project::engine::{self, Mode, RATE};
     let (mut p, mut paths) = channel_project("notes.vst3");
@@ -754,7 +781,7 @@ fn external_chain_order_reopen_and_nested_bus_stems_match_reference_samples() {
 }
 
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn layered_and_split_input_play_clap_and_vst3_and_release_both_on_note_off() {
     use music_project::engine::{Engine, LiveChannels, Mode, RATE};
     use std::time::{Duration, Instant};

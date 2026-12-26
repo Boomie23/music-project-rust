@@ -23,6 +23,17 @@ Windows GNU verification covers 124 regular automated tests including MIDI maps,
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
+## Linux preview · December 26, 2026
+
+Feature expansion is paused for a port of the existing DAW. Linux x86-64 uses the same Rust engine, editing commands, song format and plug-in data as Windows. The Linux target is a private preview. See [Linux setup and testing](LINUX.md).
+
+- [x] Compile a release for Linux on the Windows development PC and run it inside an isolated Debian 12 virtual machine. Launch under Xvfb with Mesa software rendering at 1280 × 820, resize to 1050 × 690 and exercise shortcuts. The virtual machine has no external network or physical devices.
+- [x] Run all 128 standard Linux release tests plus 17 host and control checks. Include isolated CLAP and VST3 instruments and inserts, a CLAP X11 test view, native ELF scanning, orphan cleanup and crash recovery. The Windows GNU build passed 126 standard tests in debug and release, plus 23 plug-in checks. Both targets passed strict Clippy and formatting.
+- [x] Test interchange. A Windows test project saved and reopened on Linux restored the native VST3 gain to 25% and produced identical PCM. The stereo demo on both platforms ran for 667,826 frames at 48 kHz. Only 550 sample values differed, each by one 16-bit step.
+- [x] Exercise the ALSA sequencer with a virtual source, two channels and sustain. Test silent playback at Auto and 64–2,048 frames and switch outputs with the instrument, insert and master running. The original 64-frame request produced a 16-frame ALSA period and stopped. The new mapping requests four periods of hardware buffering. All sizes advanced on the virtual card at 44.1 kHz. Two additional timing checks matched offline PCM across seven block sizes and during concurrent export. The emulated CPU missed some deadlines, especially with small requests. Use Auto first.
+- [x] Provide Linux build, test and private archive scripts and an Ubuntu workflow. Keep this platform checklist separate from the original 24 feature milestones.
+- [ ] Verify on a real Linux desktop with Zenity dialogs, sustained playback, loopback latency, microphone capture, physical MIDI and third-party plug-in editors. Test XWayland and the Ubuntu workflow. Native Wayland without XWayland and Windows plug-in bridging are outside this preview.
+
 ## Windows preview checkpoint
 
 The third Windows preview adds ten external inserts per channel, slot-level failure recovery, MIDI layers, keyboard splits, routed typing keys, portable racks and a way to locate missing processors before export. It reads .music versions 1–10, .sound versions 1–3 and .rack version 1. New projects save as version 10. Use Save As to preserve older files for rollback.
@@ -77,7 +88,7 @@ The native Save As and Open dialogs passed a desktop project round trip on Windo
 - [x] Read version 1 projects and validate clip spans before saving version 2.
 - [x] Write atomic recovery snapshots off the UI thread and offer abandoned sessions on startup.
 
-F1 or ? opens the searchable [Windows user guide](GUIDE.md) with eight topics. Ctrl+F focuses the guide search while it is open. The guide and its shortcut page are generated as offline HTML for the Windows package. All eight topics fit at 1050 × 690 and 1280 × 820.
+F1 or ? opens the searchable [desktop user guide](GUIDE.md) with eight topics. Ctrl+F focuses the guide search while it is open. The guide and its shortcut page are generated as offline HTML for the Windows package. All eight topics fit at 1050 × 690 and 1280 × 820.
 
 F8 and Ctrl+F open a searchable Quick Add panel for built-in sounds and embedded samples. Ctrl+F8 opens MIDI devices. L switches PAT and SONG in place.
 
@@ -104,16 +115,16 @@ Two silent Windows runs used the demo with internal effects enabled and master a
 
 ## 0.5 · Plug-ins and project compatibility
 
-- [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
+- [x] Prototype CLAP and VST3 scanning in a separate process. F11 inspects Windows x64 PE and Linux x86-64 ELF exports without loading a library. Tests cover inert header fixtures, broken files, bundles and cancellation. No bridge is needed for discovery.
 - [x] Implement plug-in hosting and test UI opening, preset recall, latency compensation, offline bounces and crash recovery using freely available test plug-ins.
 
-One stereo CLAP or VST3 master processor runs in an isolated worker with bounded queues and a watchdog. F11 connects trusted effects, controls wet mix and bypass, opens embedded Win32 editors and retries failed hosts. Nine opt-in checks use the vst3-rs gain example and a purpose-built CLAP delay to cover preset recall, live and offline alignment, exact reference mixes, failed export preservation, editorless parameter edits, undo and redo, console output, child exit, timeout and Windows cleanup when the parent exits abruptly. Four more checks use DISTRHO Meters and Latency. They exercise an actual edit in both hidden Win32 views, apply generic parameter overrides, reopen the saved preset, reset processing and reject unsupported mono buses. Test visible editors at different scales and with other plug-ins before distribution. See the external instrument checks above for later work. External sidechains, direct plug-in parameter automation and external processing of incoming group audio remain open.
+One stereo CLAP or VST3 master processor runs in an isolated worker with bounded queues and a watchdog. F11 connects trusted effects, controls wet mix and bypass, opens compatible embedded Win32 or X11 editors and retries failed hosts. Nine opt-in checks use the vst3-rs gain example and a purpose-built CLAP delay to cover preset recall, live and offline alignment, exact reference mixes, failed export preservation, editorless parameter edits, undo and redo, console output, child exit, timeout and Windows cleanup when the parent exits abruptly. Four more checks use DISTRHO Meters and Latency. They exercise an actual edit in both hidden Win32 views, apply generic parameter overrides, reopen the saved preset, reset processing and reject unsupported mono buses. Test visible editors at different scales and with other plug-ins before distribution. See the external instrument checks above for later work. External sidechains, direct plug-in parameter automation and external processing of incoming group audio remain open.
 
 - [x] Start a read-only FLP importer for tempo, pattern notes and Playlist placement using independently created fixtures. The review shows unsupported plug-ins and omitted material before importing muted placeholders. Test real user-authored files before claiming broad compatibility.
 - [x] Review licensing before integrating third-party code or redistributing any plug-in. See the [engineering review](LICENSE-REVIEW.md) and offline inventory script. No SDK or plug-in is bundled. Final notices and package review remain open.
 
 ## Release gate
 
-The local Windows GNU build passed formatting, strict Clippy, 124 debug and 124 release tests, Nextest, 23 separate release hosting tests and four release timing and device checks. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
+The third Windows preview passed formatting, strict Clippy, 124 debug and 124 release tests, Nextest, 23 separate release hosting tests and four release timing and device checks. See the Linux preview checkpoint above for the latest cross-platform regression totals. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
 Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.

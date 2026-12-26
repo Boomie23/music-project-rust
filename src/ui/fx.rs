@@ -419,7 +419,7 @@ fn sound_panel(ui: &mut egui::Ui, index: usize, editor: &mut FxEditor) -> (bool,
             .add_enabled(!busy, egui::Button::new("Open preset"))
             .clicked()
         {
-            if let Some(path) = choose_file("Sound", "sound", false) {
+            if let Some(path) = choose_file("Sound", "sound", false, &mut editor.message) {
                 match editor.draft.load_preset(index, &path) {
                     Ok(()) => {
                         changed = true;

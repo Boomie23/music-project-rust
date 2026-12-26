@@ -1535,6 +1535,7 @@ dependencies = [
  "cpal",
  "eframe",
  "hound",
+ "libc",
  "libloading",
  "midir",
  "rfd",
@@ -1542,6 +1543,7 @@ dependencies = [
  "serde_json",
  "vst3",
  "windows-sys 0.61.2",
+ "x11-dl",
 ]
 
 [[package]]

@@ -15,13 +15,19 @@ midir = "0.10.3"
 
 [target.'cfg(windows)'.dependencies]
 rfd = {version = "0.15", default-features = false}
-clap-sys = "0.6.0"
-libloading = "0.8.9"
-vst3 = "0.3.0"
 windows-sys = {version="0.61.2", features=[
     "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security",
     "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"
 ]}
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+clap-sys = "0.6.0"
+libloading = "0.8.9"
+vst3 = "0.3.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+x11-dl = "2.21"
 
 [profile.release]
 opt-level = 2

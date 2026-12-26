@@ -1,8 +1,9 @@
 # Produce a local review inventory without modifying dependencies or downloading anything.
+param([switch]$Linux)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $triple = 'x86_64-pc-windows-gnu'
+    $triple = if ($Linux) { 'x86_64-unknown-linux-gnu' } else { 'x86_64-pc-windows-gnu' }
     $raw = cargo metadata --format-version 1 --locked --offline --filter-platform $triple
     if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed. Restore dependencies and retry.' }
     $metadata = ($raw -join [Environment]::NewLine) | ConvertFrom-Json
@@ -26,7 +27,8 @@ try {
     }
     $out = Join-Path $PSScriptRoot '..\target'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    $path = Join-Path $out 'windows-license-review.csv'
+    $name = if ($Linux) { 'linux-license-review.csv' } else { 'windows-license-review.csv' }
+    $path = Join-Path $out $name
     $csvOptions = @{}
     if ($PSVersionTable.PSVersion.Major -lt 6) { $csvOptions.NoTypeInformation = $true }
     $inventory | Sort-Object Package, Version | Export-Csv -LiteralPath $path -Encoding UTF8 @csvOptions

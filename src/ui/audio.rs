@@ -197,7 +197,9 @@ impl Studio {
             ui.colored_label(COLORS[2], &panel.error);
         }
         ui.separator();
-        ui.small("Apply stops playback and mutes monitoring. Windows may adjust the buffer size.");
+        ui.small(
+            "Apply stops playback and mutes monitoring. The driver may adjust the buffer size.",
+        );
         ui.add_space(4.);
         let mut apply = false;
         ui.horizontal(|ui| {

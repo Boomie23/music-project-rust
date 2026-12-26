@@ -74,7 +74,7 @@ impl Editor {
                 .add_enabled(t.zones.len() < MAX_ZONES, egui::Button::new("Add WAV"))
                 .clicked()
             {
-                if let Some(path) = choose_file("Wave", "wav", false) {
+                if let Some(path) = choose_file("Wave", "wav", false, &mut self.message) {
                     paths.push(path);
                 }
             }

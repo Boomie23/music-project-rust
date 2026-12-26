@@ -2,6 +2,44 @@ use super::*;
 use music_project::plugins::{scan, Catalog};
 use std::sync::atomic::AtomicBool;
 
+fn standard_folders() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(home) = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            paths.extend([home.join(".clap"), home.join(".vst3")]);
+        }
+        for root in ["/usr/local/lib", "/usr/lib"] {
+            paths.extend(["clap", "vst3"].map(|kind| PathBuf::from(root).join(kind)));
+        }
+        for name in ["CLAP_PATH", "VST3_PATH"] {
+            if let Some(value) = std::env::var_os(name) {
+                paths.extend(std::env::split_paths(&value).filter(|p| p.is_absolute()));
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        if let Some(root) = std::env::var_os("CommonProgramFiles") {
+            let root = PathBuf::from(root);
+            paths.extend([root.join("VST3"), root.join("CLAP")]);
+        }
+        if let Some(root) = std::env::var_os("LOCALAPPDATA") {
+            let root = PathBuf::from(root);
+            paths.extend([
+                root.join("Programs/Common/VST3"),
+                root.join("Programs/Common/CLAP"),
+            ]);
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
 #[derive(Default)]
 pub(crate) struct Plugins {
     pub open: bool,
@@ -62,7 +100,11 @@ impl Plugins {
             }
         }
         ui.set_width(540.);
-        ui.label("CLAP and VST3    /    Windows x64");
+        ui.label(if cfg!(target_os = "linux") {
+            "CLAP and VST3    /    Linux x86-64"
+        } else {
+            "CLAP and VST3    /    Windows x64"
+        });
         ui.small(
             "Scanning never loads a library. Select a plug-in to review its path before loading.",
         );
@@ -73,22 +115,12 @@ impl Plugins {
                 }
             } else {
                 if ui.button("Scan standard folders").clicked() {
-                    let mut paths = Vec::new();
-                    if let Some(root) = std::env::var_os("CommonProgramFiles") {
-                        let root = PathBuf::from(root);
-                        paths.extend([root.join("VST3"), root.join("CLAP")]);
-                    }
-                    if let Some(root) = std::env::var_os("LOCALAPPDATA") {
-                        let root = PathBuf::from(root);
-                        paths.extend([
-                            root.join("Programs/Common/VST3"),
-                            root.join("Programs/Common/CLAP"),
-                        ]);
-                    }
-                    self.start(paths);
+                    self.start(standard_folders());
                 }
                 if ui.button("Scan a folder…").clicked() {
-                    if let Some(folder) = choose_folder("Choose a CLAP or VST3 folder") {
+                    if let Some(folder) =
+                        choose_folder("Choose a CLAP or VST3 folder", &mut self.message)
+                    {
                         self.start(vec![folder]);
                     }
                 }

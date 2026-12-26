@@ -67,6 +67,28 @@ pub struct Settings {
     pub input: Option<Endpoint>,
     pub channel: Option<usize>,
 }
+
+// F10 requests the callback size. CPAL 0.15.3's ALSA backend sets the
+// *total* hardware buffer and asks for a period of one quarter that size.
+// Check the total against the driver's bounds, but report callback units.
+fn output_buffer(frames: u32, limits: &cpal::SupportedBufferSize) -> Result<u32, String> {
+    let periods = if cfg!(target_os = "linux") { 4 } else { 1 };
+    let size = frames
+        .checked_mul(periods)
+        .ok_or("Buffer too large. Try Auto.")?;
+    if let cpal::SupportedBufferSize::Range { min, max } = *limits {
+        if !(min..=max).contains(&size) {
+            let first = min.div_ceil(periods);
+            let last = max / periods;
+            if first > last {
+                return Err("Unsupported output buffer. Try Auto.".into());
+            }
+            return Err(format!("Output supports {first}–{last} frames. Try Auto."));
+        }
+    }
+    Ok(size)
+}
+
 impl Settings {
     pub(super) fn output_config(
         &self,
@@ -75,12 +97,8 @@ impl Settings {
         let default = output.default_output_config().map_err(err)?;
         let mut config = default.config();
         if let Some(size) = self.frames {
-            if let cpal::SupportedBufferSize::Range { min, max } = *default.buffer_size() {
-                if !(min..=max).contains(&size) {
-                    return Err(format!("Output supports {min}–{max} frames. Try Auto."));
-                }
-            }
-            config.buffer_size = cpal::BufferSize::Fixed(size);
+            config.buffer_size =
+                cpal::BufferSize::Fixed(output_buffer(size, default.buffer_size())?);
         }
         Ok((output, config, default.sample_format()))
     }
@@ -363,8 +381,44 @@ mod tests {
         );
     }
     #[test]
+    fn requested_callback_respects_hardware_limits() {
+        let limits = cpal::SupportedBufferSize::Range {
+            min: 129,
+            max: 1024,
+        };
+        #[cfg(target_os = "linux")]
+        {
+            assert!(output_buffer(32, &limits).is_err());
+            assert_eq!(output_buffer(64, &limits).unwrap(), 256);
+            assert_eq!(output_buffer(256, &limits).unwrap(), 1024);
+            assert!(output_buffer(257, &limits).is_err());
+            assert!(output_buffer(u32::MAX, &cpal::SupportedBufferSize::Unknown).is_err());
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(output_buffer(128, &limits).is_err());
+            assert_eq!(output_buffer(256, &limits).unwrap(), 256);
+            assert_eq!(output_buffer(1024, &limits).unwrap(), 1024);
+            assert!(output_buffer(1025, &limits).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "Requires a physical Windows audio output. Opens only silent playback."]
     fn windows_output_smoke() {
+        check_output();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Requires working ALSA output. Opens only silent playback."]
+    fn linux_output_smoke() {
+        check_output();
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn check_output() {
         use std::time::Duration;
         let mut p = Project::demo();
         p.master = 0;
@@ -375,6 +429,7 @@ mod tests {
         }
         let input = Input::default();
         let mut settings = Settings::default();
+        let mut failures = Vec::new();
         for frames in [
             None,
             Some(64),
@@ -385,7 +440,13 @@ mod tests {
             Some(2048),
         ] {
             settings.frames = frames;
-            let device = Device::open(&p, &input, &settings).unwrap();
+            let device = match Device::open(&p, &input, &settings) {
+                Ok(device) => device,
+                Err(error) => {
+                    failures.push(format!("Could not open {frames:?}: {error}"));
+                    continue;
+                }
+            };
             assert!(device.io.stream.is_none());
             let transport = Transport {
                 running: true,
@@ -396,7 +457,6 @@ mod tests {
             device.update(None, transport, None);
             std::thread::sleep(Duration::from_millis(1500));
             let (step, levels, error) = device.update(None, transport, None);
-            assert!(step > 0 && levels[MAX_TRACKS] == 0. && error.is_none());
             let size = device.io.stats.frames.load(Relaxed);
             println!(
                 "Requested {frames:?}, got {size} frames at {} Hz, estimated underruns {}, peak {:.1}%, over budget {}",
@@ -405,8 +465,15 @@ mod tests {
                 device.io.stats.peak_load.load(Relaxed) as f32 * 0.1,
                 device.io.stats.over_budget.load(Relaxed)
             );
-            assert!(size > 0);
-            assert!(device.io.stats.failure().is_none());
+            if step == 0
+                || levels[MAX_TRACKS] != 0.
+                || error.is_some()
+                || size == 0
+                || device.io.stats.failure().is_some()
+            {
+                failures.push(format!("Requested {frames:?}, got {size}, step {step}, master {}, device error {error:?}", levels[MAX_TRACKS]));
+            }
         }
+        assert!(failures.is_empty(), "{failures:?}");
     }
 }

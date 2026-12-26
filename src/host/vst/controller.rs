@@ -277,16 +277,18 @@ pub(super) unsafe fn show(
     let view =
         ComPtr::from_raw(controller.edit.createView(c"editor".as_ptr())).ok_or("No VST3 editor")?;
     let mut rect: ViewRect = std::mem::zeroed();
-    if view.isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
-        || view.getSize(&mut rect) != kResultOk
-    {
-        return Err("VST3 editor requires an embedded Win32 view".into());
+    #[cfg(windows)]
+    let platform = kPlatformTypeHWND;
+    #[cfg(target_os = "linux")]
+    let platform = kPlatformTypeX11EmbedWindowID;
+    if view.isPlatformTypeSupported(platform) != kResultOk || view.getSize(&mut rect) != kResultOk {
+        return Err("No compatible embedded VST3 view. Try Controls.".into());
     }
     let (w, h) = dimensions(&rect);
     let window = editor::Window::new(w, h)?;
     let frame = ComWrapper::new(Frame(window.0));
     view.setFrame(frame.as_com_ref::<IPlugFrame>().unwrap().as_ptr());
-    if view.attached(window.0, kPlatformTypeHWND) != kResultOk {
+    if view.attached(window.0, platform) != kResultOk {
         view.setFrame(null_mut());
         return Err("VST3 editor failed to attach".into());
     }

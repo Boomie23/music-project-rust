@@ -1,6 +1,29 @@
 use super::*;
 use egui::{pos2, vec2, Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_file_dialog_preserves_the_approved_path_and_reports_missing_zenity() {
+    use std::os::unix::{ffi::OsStrExt, process::ExitStatusExt};
+    use std::process::{ExitStatus, Output};
+    let response = |code, bytes: &[u8]| {
+        Ok(Output {
+            status: ExitStatus::from_raw(code << 8),
+            stdout: bytes.to_vec(),
+            stderr: Vec::new(),
+        })
+    };
+    let mut status = "Ready".to_string();
+    let path = dialog_selection(response(0, b"/tmp/\xff music \n"), &mut status).unwrap();
+    assert_eq!(path.as_os_str().as_bytes(), b"/tmp/\xff music ");
+    assert!(dialog_selection(response(1, b"/tmp/ignored"), &mut status).is_none());
+    assert_eq!(status, "Ready");
+    assert!(dialog_selection(Err(std::io::ErrorKind::NotFound.into()), &mut status).is_none());
+    assert!(status.contains("Install Zenity"));
+    assert!(dialog_selection(response(0, b"\n"), &mut status).is_none());
+    assert!(status.contains("empty path"));
+}
+
 fn frame(app: &mut Studio, c: &Context, events: Vec<Event>, size: [f32; 2]) -> egui::FullOutput {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1]))),

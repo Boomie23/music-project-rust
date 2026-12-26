@@ -131,18 +131,28 @@ pub(crate) fn for_render(path: Option<PathBuf>, p: &Project) -> Result<Option<Se
     let exe = program()?;
     Session::spawn(&exe, &path, engine::RATE, Some(fx.clone())).map(Some)
 }
+#[cfg(all(test, any(windows, target_os = "linux")))]
+fn test_fixtures() -> PathBuf {
+    std::env::var_os("MUSIC_TEST_FIXTURES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures"))
+}
 fn program() -> Result<PathBuf, String> {
     #[cfg(not(test))]
     return std::env::current_exe().map_err(err);
     // The Rust test runner does not implement the application's host CLI.
     #[cfg(test)]
-    Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(if cfg!(debug_assertions) {
-            "target/debug"
-        } else {
-            "target/release"
-        })
-        .join("music-project.exe"))
+    Ok(std::env::var_os("MUSIC_TEST_EXE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(if cfg!(debug_assertions) {
+                    "target/debug"
+                } else {
+                    "target/release"
+                })
+                .join(format!("music-project{}", std::env::consts::EXE_SUFFIX))
+        }))
 }
 impl Studio {
     pub(crate) fn forget_master(&mut self) {
@@ -579,7 +589,7 @@ impl Studio {
             ui.separator();
             ui.colored_label(
                 ui::MASTER_COLOR,
-                "Only open plug-ins you trust. They run with your Windows permissions.",
+                "Only open plug-ins you trust. They run with your account permissions.",
             );
             ui.label(ui::abbreviate(&path.to_string_lossy(), 75))
                 .on_hover_text(path.display().to_string());
@@ -603,10 +613,22 @@ impl Studio {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 #[test]
 #[ignore = "Silent Windows output switching with scripts/test-host.ps1 -Release fixtures"]
 fn windows_host_switches_outputs_and_preserves_a_working_device() {
+    check_host_output_switch();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "Requires working ALSA output and scripts/test-linux.sh fixtures"]
+fn linux_host_switches_outputs_and_preserves_a_working_device() {
+    check_host_output_switch();
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+fn check_host_output_switch() {
     use device::{Endpoint, Settings};
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::{Duration, Instant};
@@ -630,7 +652,7 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
         .or_else(|| choices.get(1))
         .expect("No named output")
         .clone();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/probe.clap");
+    let path = test_fixtures().join("probe.clap");
     for (slot, file) in [
         (Slot::Instrument(0), "notes.vst3"),
         (Slot::Effect(0, 0), "probe.clap"),
@@ -717,9 +739,9 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
     );
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn master_control_history_reconnects_only_the_current_session() {
     fn settle(a: &mut Studio) {
         let start = std::time::Instant::now();
@@ -738,7 +760,7 @@ fn master_control_history_reconnects_only_the_current_session() {
         );
     }
     let mut a = Studio::new(Project::empty(), false);
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/gain.vst3");
+    let path = test_fixtures().join("gain.vst3");
     a.connect_master(path.clone(), false);
     settle(&mut a);
     a.start_master(path.clone(), Operation::Inspect);

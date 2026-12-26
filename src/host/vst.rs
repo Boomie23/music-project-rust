@@ -173,13 +173,14 @@ impl IBStreamTrait for Stream {
     }
 }
 struct Module(Library);
+#[cfg(windows)]
+const EXIT: &[u8] = b"ExitDll\0";
+#[cfg(target_os = "linux")]
+const EXIT: &[u8] = b"ModuleExit\0";
 impl Drop for Module {
     fn drop(&mut self) {
         unsafe {
-            if let Ok(exit) = self
-                .0
-                .get::<unsafe extern "system" fn() -> bool>(b"ExitDll\0")
-            {
+            if let Ok(exit) = self.0.get::<unsafe extern "system" fn() -> bool>(EXIT) {
                 exit();
             }
         }
@@ -222,21 +223,56 @@ fn text(s: &[c_char]) -> String {
     )
     .to_string()
 }
-pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
-    let binary = if path.is_dir() {
-        path.join("Contents/x86_64-win")
-            .join(path.file_name().ok_or("Invalid bundle")?)
-    } else {
-        path.to_path_buf()
+// Project IDs have used the Windows COM byte order since the first host.
+// The Linux factory receives its original, unmodified native class ID.
+fn project_id(cid: TUID) -> String {
+    let bytes = cid.map(|v| v as u8);
+    #[cfg(target_os = "linux")]
+    let bytes = {
+        let mut b = bytes;
+        b[..4].reverse();
+        b[4..6].reverse();
+        b[6..8].reverse();
+        b
     };
+    format!("VST3/{bytes:02x?}")
+}
+
+#[test]
+fn factory_class_ids_use_the_existing_windows_project_format() {
+    let id = vst3::uid(0x01234567, 0x89abcdef, 0x11223344, 0x55667788);
+    assert_eq!(
+        project_id(id),
+        "VST3/[67, 45, 23, 01, ab, 89, ef, cd, 11, 22, 33, 44, 55, 66, 77, 88]"
+    );
+}
+
+pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
+    let binary = crate::plugins::module_path(path, true)?;
     // VST3 objects and callbacks never cross the process boundary.
     unsafe {
         let library = Library::new(binary).map_err(err)?;
+        #[cfg(windows)]
         if let Ok(init) = library.get::<unsafe extern "system" fn() -> bool>(b"InitDll\0") {
             if !init() {
                 return Err("VST3 InitDll failed".into());
             }
         }
+        #[cfg(target_os = "linux")]
+        let library = {
+            // ModuleEntry expects the original dlopen handle. Restore its
+            // owning wrapper immediately, including on initialization failure.
+            let raw = libloading::os::unix::Library::from(library).into_raw();
+            let library = Library::from(libloading::os::unix::Library::from_raw(raw));
+            if let Ok(init) =
+                library.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"ModuleEntry\0")
+            {
+                if !init(raw) {
+                    return Err("VST3 ModuleEntry failed".into());
+                }
+            }
+            library
+        };
         let module = Module(library);
         let factory = ComPtr::from_raw(module
             .0
@@ -251,7 +287,7 @@ pub(super) fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>,
             {
                 continue;
             }
-            let id = format!("VST3/{:02x?}", class.cid.map(|v| v as u8));
+            let id = project_id(class.cid);
             if request.effect.as_ref().is_some_and(|e| e.id != id) {
                 continue;
             }

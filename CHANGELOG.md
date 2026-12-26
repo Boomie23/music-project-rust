@@ -2,6 +2,9 @@
 
 ## 0.3.0 · In development
 
+- Add a private x86-64 Linux preview with X11 or XWayland, ALSA audio and MIDI, Zenity file dialogs and native CLAP and VST3 hosting. Share the existing project format and preserve Windows VST3 identifiers when reconnecting on Linux.
+- Add a Linux build, test and packaging workflow. See [Linux setup](LINUX.md) for requirements and verification limits.
+
 - Save and review portable .rack files from F11. Import the instrument, external effects or both. Copy individual inserts and whole chains across tracks.
 - Layer two instruments or split the keyboard in Ctrl+F8. Both tracks capture velocity and sustained note lengths. Enable Route typing keys to play and record the same routes without a controller.
 - Use Missing in F11 to find active processors that prevent export. If an insert fails during playback, the other processors keep working.

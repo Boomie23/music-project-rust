@@ -504,7 +504,7 @@ impl Studio {
                 if let Some(path) = self
                     .pending_drop
                     .take()
-                    .or_else(|| choose_file(&self.project.title, ext, false))
+                    .or_else(|| choose_file(&self.project.title, ext, false, &mut self.status))
                 {
                     let midi = path.extension().is_some_and(|s| {
                         s.eq_ignore_ascii_case("mid") || s.eq_ignore_ascii_case("midi")
@@ -540,7 +540,7 @@ impl Studio {
                 if let Some(path) = self
                     .pending_drop
                     .take()
-                    .or_else(|| choose_file("sample", "wav", false))
+                    .or_else(|| choose_file("sample", "wav", false, &mut self.status))
                 {
                     match load_wav(&path) {
                         Ok(t) => self.add_track(t),
@@ -606,7 +606,10 @@ impl Studio {
                     self.status = "Choose a pattern or add clips before exporting stems.".into();
                     return;
                 }
-                if let Some(parent) = choose_folder("Choose a parent folder for the new stem set") {
+                if let Some(parent) = choose_folder(
+                    "Choose a parent folder for the new stem set",
+                    &mut self.status,
+                ) {
                     self.render_stems(parent, mode);
                 }
             }
@@ -1051,19 +1054,41 @@ impl Studio {
     }
 }
 #[cfg(windows)]
-fn choose_folder(title: &str) -> Option<PathBuf> {
+fn choose_folder(title: &str, _status: &mut String) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
 #[cfg(not(windows))]
-fn choose_folder(_title: &str) -> Option<PathBuf> {
-    let output = std::process::Command::new("zenity")
-        .args(["--file-selection", "--directory"])
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
+fn choose_folder(title: &str, status: &mut String) -> Option<PathBuf> {
+    let mut cmd = std::process::Command::new("zenity");
+    cmd.args(["--file-selection", "--directory", "--title", title]);
+    dialog_selection(cmd.output(), status)
+}
+
+#[cfg(not(windows))]
+fn dialog_selection(
+    output: std::io::Result<std::process::Output>,
+    status: &mut String,
+) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    match output {
+        Ok(mut out) if out.status.success() => {
+            // Only remove the line terminator. Spaces and non-UTF-8 bytes
+            // may identify a different file than the one the user approved.
+            if out.stdout.last() == Some(&b'\n') {
+                out.stdout.pop();
+            }
+            if !out.stdout.is_empty() {
+                return Some(std::ffi::OsString::from_vec(out.stdout).into());
+            }
+            *status = "The file chooser returned an empty path.".into();
+        }
+        Ok(out) if out.status.code() == Some(1) => {} // Cancelled
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            *status = "Install Zenity to open the file chooser.".into();
+        }
+        _ => *status = "File chooser failed. Check Zenity and your display.".into(),
+    }
+    None
 }
 fn press_modifiers(ctx: &egui::Context, want: egui::Key) -> Option<egui::Modifiers> {
     ctx.input(|i| {
@@ -1080,7 +1105,7 @@ fn press_modifiers(ctx: &egui::Context, want: egui::Key) -> Option<egui::Modifie
 }
 
 fn choose_save(name: &str, ext: &str, status: &mut String) -> Option<PathBuf> {
-    let path = choose_file(name, ext, true)?;
+    let path = choose_file(name, ext, true, status)?;
     confirmed_destination(path, ext, status)
 }
 
@@ -1099,7 +1124,7 @@ fn confirmed_destination(path: PathBuf, ext: &str, status: &mut String) -> Optio
 }
 
 #[cfg(windows)]
-fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
+fn choose_file(name: &str, ext: &str, save: bool, _status: &mut String) -> Option<PathBuf> {
     let dialog = match ext {
         "music" if !save => {
             rfd::FileDialog::new().add_filter("Project or FL Studio import", &["music", "flp"])
@@ -1118,8 +1143,7 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
     }
 }
 #[cfg(not(windows))]
-fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
-    // Development fallback for Linux when running the desktop outside Windows.
+fn choose_file(name: &str, ext: &str, save: bool, status: &mut String) -> Option<PathBuf> {
     let mut cmd = std::process::Command::new("zenity");
     cmd.arg("--file-selection");
     if ext == "music" && !save {
@@ -1136,10 +1160,7 @@ fn choose_file(name: &str, ext: &str, save: bool) -> Option<PathBuf> {
             &format!("--filename={name}.{ext}"),
         ]);
     }
-    let out = cmd.output().ok()?;
-    out.status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    dialog_selection(cmd.output(), status)
 }
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {

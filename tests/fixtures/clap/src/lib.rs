@@ -258,13 +258,53 @@ unsafe extern "C" fn ext(_: *const clap_plugin, id: *const c_char) -> *const c_v
 
 use clap_sys::ext::gui::*;
 unsafe extern "C" fn api(_: *const clap_plugin, id: *const c_char, floating: bool) -> bool {
-    !floating && CStr::from_ptr(id) == CLAP_WINDOW_API_WIN32
+    let api = if cfg!(target_os = "linux") {
+        CLAP_WINDOW_API_X11
+    } else {
+        CLAP_WINDOW_API_WIN32
+    };
+    !floating && CStr::from_ptr(id) == api
 }
 unsafe extern "C" fn gui_size(_: *const clap_plugin, w: *mut u32, h: *mut u32) -> bool {
     *w = 200;
     *h = 100;
     true
 }
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn parent(p: *const clap_plugin, w: *const clap_window) -> bool {
+    use std::ffi::c_ulong;
+    #[link(name = "X11")]
+    extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+        fn XCreateSimpleWindow(
+            display: *mut c_void,
+            parent: c_ulong,
+            x: i32,
+            y: i32,
+            w: u32,
+            h: u32,
+            border: u32,
+            foreground: c_ulong,
+            background: c_ulong,
+        ) -> c_ulong;
+        fn XSync(display: *mut c_void, discard: i32) -> i32;
+        fn XDestroyWindow(display: *mut c_void, id: c_ulong) -> i32;
+        fn XCloseDisplay(display: *mut c_void) -> i32;
+    }
+    let display = XOpenDisplay(null());
+    if display.is_null() {
+        return false;
+    }
+    let child = XCreateSimpleWindow(display, (*w).specific.x11, 0, 0, 180, 60, 0, 0, 0);
+    XSync(display, 0);
+    if child != 0 {
+        XDestroyWindow(display, child);
+    }
+    XCloseDisplay(display);
+    effect(p).gain = 75;
+    child != 0
+}
+#[cfg(not(target_os = "linux"))]
 unsafe extern "C" fn parent(p: *const clap_plugin, w: *const clap_window) -> bool {
     use std::ptr::null_mut;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;

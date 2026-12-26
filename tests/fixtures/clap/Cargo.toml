@@ -10,4 +10,6 @@ crate-type = ["cdylib"]
 [dependencies]
 clap-sys = "0.6.0"
 vst3 = "0.3.0"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = {version="0.61.2",features=["Win32_UI_WindowsAndMessaging","Win32_Foundation"]}

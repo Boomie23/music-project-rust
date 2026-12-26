@@ -44,11 +44,15 @@ pub(super) struct Recovery {
 }
 impl Recovery {
     pub fn open() -> Result<Self, String> {
-        let home = std::env::var_os("LOCALAPPDATA")
-            .or_else(|| std::env::var_os("XDG_STATE_HOME"))
+        #[cfg(windows)]
+        let home = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        #[cfg(not(windows))]
+        let home = std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
-            .ok_or("User data folder is unavailable")?;
+            .filter(|p| p.is_absolute());
+        let home = home.ok_or("User data folder is unavailable")?;
         Self::new(&home.join("Music Project").join("Recovery"))
     }
     fn new(dir: &Path) -> Result<Self, String> {

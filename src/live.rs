@@ -495,3 +495,52 @@ impl Studio {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "Requires the ALSA sequencer, creates a temporary virtual MIDI port"]
+fn linux_midi_loopback() {
+    use midir::{os::unix::VirtualOutput, MidiOutput};
+    use std::time::{Duration, Instant};
+    let name = format!("MusicProjectTest-{}", std::process::id());
+    let mut source = MidiOutput::new(&name)
+        .unwrap()
+        .create_virtual(&name)
+        .unwrap();
+    let mut live = Live::default();
+    live.scan();
+    let index = live
+        .ports
+        .iter()
+        .position(|(label, _)| label.contains(&name))
+        .expect("Virtual MIDI source was not enumerated");
+    live.connect(index).unwrap();
+    // Send through the sequencer, including a pedal-held note and a second channel.
+    for msg in [
+        [0x93, 60, 98],
+        [0xb3, 64, 127],
+        [0x83, 60, 0],
+        [0x94, 65, 81],
+        [0xb3, 64, 0],
+        [0x84, 65, 0],
+    ] {
+        source.send(&msg).unwrap();
+    }
+    let start = Instant::now();
+    while live.input.lock().unwrap().pending.len() < 4 {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "MIDI loopback timed out"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let events = live
+        .input
+        .lock()
+        .unwrap()
+        .pending
+        .iter()
+        .map(|e| (e.channel, e.key, e.velocity))
+        .collect::<Vec<_>>();
+    assert_eq!(events, [(3, 60, 98), (4, 65, 81), (3, 60, 0), (4, 65, 0)]);
+}

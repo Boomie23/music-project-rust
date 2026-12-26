@@ -1,4 +1,4 @@
-# Music Project · Windows guide
+# Music Project · Desktop guide
 
 ## First project
 
@@ -150,7 +150,9 @@
 
 **Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
 
-**Plug-ins · F11** Choose Instrument, Channel effect or Master. Select the destination track, scan a folder and select a trusted Windows x64 CLAP or VST3 file. Check its path. Load defaults starts a separate process with your Windows permissions.
+**Plug-ins · F11** Choose Instrument, Channel effect or Master. Select the destination track, scan a folder and select a trusted x64 CLAP or VST3 for your operating system. Check its path. Load defaults starts a separate process with your account permissions.
+
+**Linux** Put native plug-ins in ~/.clap or ~/.vst3 and choose Scan standard folders. Windows plug-in binaries cannot run here. On a shared project, use Missing to reconnect the matching Linux build. Use Controls if the X11 editor cannot open.
 
 **Instrument** One mono or stereo plug-in plays the channel’s notes and velocities in place of its built-in sound. MIDI out selects a note channel inside the plug-in. Bypass brings the original sound back. Play the pattern or close F11 to use the typing keyboard.
 
@@ -180,7 +182,7 @@
 
 **Sustain pedal** CC64 keeps released notes sounding until pedal up. Each MIDI input channel has its own pedal. Recording stores the longer notes, so the part plays back without a pedal. Tap the same key to retrigger it.
 
-**Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Windows may adjust the request. Applying stops playback and mutes monitoring.
+**Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Your audio driver may adjust the request. Applying stops playback and mutes monitoring.
 
 **Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.
 
@@ -209,6 +211,8 @@
 **Recovery** After an unexpected exit, reopen the DAW without a file. Choose Restore copy to open the snapshot, then Save As to keep it in your own folder. Later keeps the snapshot for another launch. The app schedules a snapshot 30 seconds after the first unsaved change. Save regularly to protect recent edits.
 
 ## Troubleshooting
+
+**Linux file chooser** Install Zenity for Open, Save As, export and folder selection. Include the displayed file extension when saving. The desktop and plug-in windows need X11 or XWayland.
 
 **No sound** Press F10 and check the active output. Check master and channel levels, mute and solo. Try PAT with a pattern that has notes. SONG needs clips in the Playlist.
 

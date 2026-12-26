@@ -95,7 +95,7 @@ pub(crate) struct ChannelHosts {
     latency: usize,
 }
 impl ChannelHosts {
-    #[cfg(all(windows, test))]
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub(super) fn monitor(&self, track: usize) -> Option<&Monitor> {
         self.monitors.get(track)?.as_ref()
     }
@@ -743,14 +743,12 @@ impl Studio {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 #[test]
-#[ignore = "Build test modules with scripts/test-host.ps1"]
+#[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_control_history_recalls_only_approved_states() {
     fn run(a: &mut Studio, slot: Slot, name: &str, op: Operation) {
-        let module = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target/host-fixtures")
-            .join(name);
+        let module = test_fixtures().join(name);
         a.select_slot(slot);
         a.start_slot(slot, module, op);
         let start = std::time::Instant::now();

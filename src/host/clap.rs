@@ -24,7 +24,7 @@ struct Flags {
     size: AtomicU64,
 }
 // A plug-in can request a resize on any thread. Only the editor thread
-// touches the Win32 parent, and a disappearing editor never gets reused.
+// touches the native parent, and a disappearing editor never gets reused.
 unsafe extern "C" fn resize(h: *const clap_host, w: u32, height: u32) -> bool {
     if !(1..=8192).contains(&w) || !(1..=8192).contains(&height) {
         return false;
@@ -533,12 +533,15 @@ impl Processor for Instance {
                 .as_ref()
                 .and_then(|s| s.save)
                 .ok_or("Editor needs CLAP state support")?;
+            #[cfg(windows)]
             let api = CLAP_WINDOW_API_WIN32.as_ptr();
+            #[cfg(target_os = "linux")]
+            let api = CLAP_WINDOW_API_X11.as_ptr();
             let destroy = gui.destroy.ok_or("No GUI destructor")?;
             if !gui.is_api_supported.ok_or("No GUI API")?(p, api, false)
                 || !gui.create.ok_or("No GUI factory")?(p, api, false)
             {
-                return Err("No embedded Win32 editor".into());
+                return Err("No compatible embedded CLAP editor. Try Controls.".into());
             }
             let mut parent = None;
             let result = (|| -> Result<(), String> {
@@ -549,7 +552,10 @@ impl Processor for Instance {
                 let window = parent.insert(editor::Window::new(width, height)?);
                 let target = clap_window {
                     api,
+                    #[cfg(windows)]
                     specific: clap_window_handle { win32: window.0 },
+                    #[cfg(target_os = "linux")]
+                    specific: clap_window_handle { x11: window.0 as _ },
                 };
                 if !gui.set_parent.ok_or("No parent support")?(p, &target)
                     || !gui.show.ok_or("No editor window")?(p)

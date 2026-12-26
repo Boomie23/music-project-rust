@@ -1,6 +1,6 @@
 //! Each trusted instrument or effect runs in its own disposable process.
 //! The real-time callback never talks to a pipe or waits for the child.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use crate::model::EffectValue;
 use crate::model::{err, MasterEffect, CONTROL_LIMIT};
 pub(crate) mod channel;
@@ -17,13 +17,19 @@ use std::sync::{
 };
 use std::time::Duration;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod clap;
 #[cfg(windows)]
 mod editor;
+#[cfg(target_os = "linux")]
+#[path = "host/x11.rs"]
+mod editor;
 #[cfg(windows)]
 mod lifetime;
-#[cfg(windows)]
+#[cfg(target_os = "linux")]
+#[path = "host/linux_lifetime.rs"]
+mod lifetime;
+#[cfg(any(windows, target_os = "linux"))]
 mod vst;
 pub const BLOCK: usize = 256;
 pub type Audio = [[f32; 2]; BLOCK];
@@ -172,7 +178,7 @@ pub struct Session {
     progress: Arc<AtomicU64>,
 }
 impl Session {
-    /// The ID of this session's helper process, for Windows diagnostics.
+    /// The ID of this session's helper process, for diagnostics.
     pub fn process_id(&self) -> u32 {
         self.pid
     }
@@ -208,6 +214,8 @@ impl Session {
             return Err("Invalid module path or rate".into());
         }
         let mut cmd = Command::new(exe);
+        #[cfg(target_os = "linux")]
+        cmd.env(lifetime::OWNER, std::process::id().to_string());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -388,7 +396,7 @@ impl Session {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 trait Processor {
     fn info(&self) -> &Info;
     fn controls(&self) -> Result<Vec<Control>, String>;
@@ -408,7 +416,7 @@ trait Processor {
         notes: &[NoteEvent],
     ) -> Result<Audio, String>;
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
     let ext = path.extension().unwrap_or_default().to_string_lossy();
     if !path.is_absolute() || !(8000..=192000).contains(&request.rate) {
@@ -440,7 +448,7 @@ fn load(path: &Path, request: &Request) -> Result<Box<dyn Processor>, String> {
     }
     Ok(plugin)
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn run_child(path: PathBuf) {
     let Ok((mut stdin, mut stdout)) = lifetime::private_streams() else {
         return;
@@ -553,11 +561,11 @@ pub fn run_child(path: PathBuf) {
         }
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn run_child(_: PathBuf) {
     let _ = send(
         &mut std::io::stdout(),
-        &Result::<Info, String>::Err("Requires Windows x64.".into()),
+        &Result::<Info, String>::Err("External hosting requires Windows or Linux x64.".into()),
     );
 }
 
