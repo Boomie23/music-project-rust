@@ -659,7 +659,7 @@ impl Engine {
             .saturating_sub(master_frames as u64)
     }
     /// Key releases only affect monitored voices, never sequenced notes.
-    pub fn monitor(&mut self, p: &Project, track: usize, channel: u8, key: u8, velocity: u8) {
+    pub fn monitor(&mut self, p: &Project, focus: usize, channel: u8, key: u8, velocity: u8) {
         let id = Some((channel, key));
         for voice in &mut self.voices {
             if voice.live == id {
@@ -684,9 +684,16 @@ impl Engine {
                 voice.length = voice.length.min(voice.age.saturating_add(tail));
             }
         }
-        if velocity == 0 || track >= p.tracks.len() {
+        if velocity == 0 {
             return;
         }
+        for track in p.midi_targets(channel, key, focus).into_iter().flatten() {
+            if track < p.tracks.len() {
+                self.monitor_attack(p, track, channel, key, velocity);
+            }
+        }
+    }
+    fn monitor_attack(&mut self, p: &Project, track: usize, channel: u8, key: u8, velocity: u8) {
         let note = Note {
             velocity,
             ..Note::new(track, 0, key, 1)
@@ -699,7 +706,7 @@ impl Engine {
             || p.tracks[track].sound.melodic()
             || p.tracks[track].envelope.enabled
         {
-            self.start_voice(p, note, self.rate * 60, id, zone);
+            self.start_voice(p, note, self.rate * 60, Some((channel, key)), zone);
         } else {
             self.trigger_source(p, note, zone);
         }

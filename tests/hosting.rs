@@ -738,3 +738,66 @@ fn external_chain_order_reopen_and_nested_bus_stems_match_reference_samples() {
         std::fs::remove_file(f).unwrap();
     }
 }
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn layered_and_split_input_play_clap_and_vst3_and_release_both_on_note_off() {
+    use music_project::engine::{Engine, LiveChannels, Mode, RATE};
+    use std::time::{Duration, Instant};
+    let (mut p, mut paths) = channel_project("notes.clap");
+    paths[1].instrument = Some(fixture("notes.vst3"));
+    p.tracks[1].instrument = Some(
+        Session::instrument(app(), paths[1].instrument.as_ref().unwrap(), RATE, None)
+            .unwrap()
+            .info
+            .effect
+            .clone(),
+    );
+    p.midi_routes[14] = Some(0);
+    p.midi_layers[14] = Some(MidiLayer {
+        track: 1,
+        split: None,
+    });
+    p.midi_routes[15] = Some(0);
+    p.midi_layers[15] = Some(MidiLayer {
+        track: 1,
+        split: Some(60),
+    });
+    p.validate().unwrap();
+    let (bank, monitors) =
+        LiveChannels::prepare(Channels::open(app(), &p, &paths, RATE).unwrap(), 512);
+    let latency = bank.latency;
+    let mut e = Engine::new(RATE, &p);
+    e.replace_channels(Some(bank));
+    let mut count = 0;
+    for (channel, key, expected) in [
+        (14, 60, [true, true]),
+        (15, 59, [true, false]),
+        (15, 60, [false, true]),
+    ] {
+        e.reset(&p, 0);
+        e.monitor(&p, 6, channel, key, 100);
+        for block in 0..latency / BLOCK + 4 {
+            if block == 2 {
+                e.monitor(&p, 7, channel, key, 0);
+            }
+            for sample in 0..BLOCK {
+                let frame = e.frame(&p, Mode::Song, false);
+                if block * BLOCK + sample >= latency + BLOCK * 3 {
+                    assert!(frame.iter().all(|x| x.abs() < 1e-10), "release {frame:?}");
+                }
+            }
+            let start = Instant::now();
+            count += 1;
+            while monitors.iter().flatten().any(|m| m.completed() < count) {
+                assert!(start.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        assert_eq!([e.meters[0] > 0.01, e.meters[1] > 0.01], expected);
+        assert!(monitors
+            .iter()
+            .flatten()
+            .all(|m| !m.failed() && m.next_issue().is_none()));
+    }
+}

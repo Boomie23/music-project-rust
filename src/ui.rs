@@ -372,6 +372,82 @@ impl Studio {
             });
         self.modal(ctx);
     }
+    fn midi_routing(&mut self, ui: &mut egui::Ui) {
+        ui.label("MIDI routing for monitoring and pattern recording");
+        let mut ch = self.live.route_channel + 1;
+        ui.add(egui::Slider::new(&mut ch, 1..=16).text("Incoming MIDI channel"));
+        self.live.route_channel = ch - 1;
+        let i = self.live.route_channel as usize;
+        let mut dest = self.project.midi_routes[i];
+        let mut second = self.project.midi_layers[i];
+        let tracks = &self.project.tracks;
+        let label = |j: usize| format!("{:02}   {}", j + 1, short(&tracks[j].name, 22));
+        ui.horizontal(|ui| {
+            ui.label("First");
+            egui::ComboBox::from_id_salt("midi-routing")
+                .width(265.)
+                .selected_text(dest.map_or("Follow selected channel".into(), label))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut dest, None, "Follow selected channel");
+                    for j in 0..tracks.len() {
+                        ui.selectable_value(&mut dest, Some(j), label(j));
+                    }
+                });
+        });
+        let first = dest.unwrap_or(self.track);
+        ui.horizontal(|ui| {
+            if ui.selectable_label(second.is_none(), "Single").clicked() {
+                second = None;
+            }
+            ui.add_enabled_ui(tracks.len() > 1, |ui| {
+                for (title, split) in [("Layer", false), ("Split", true)] {
+                    let active = second.is_some_and(|s| s.split.is_some() == split);
+                    if ui.selectable_label(active, title).clicked() && !active {
+                        second = Some(MidiLayer {
+                            track: second.map_or((first + 1) % tracks.len(), |s| s.track),
+                            split: split.then_some(60),
+                        });
+                    }
+                }
+            });
+        });
+        if let Some(extra) = &mut second {
+            ui.horizontal(|ui| {
+                ui.label("Second");
+                egui::ComboBox::from_id_salt("midi-second")
+                    .width(265.)
+                    .selected_text(label(extra.track))
+                    .show_ui(ui, |ui| {
+                        for j in 0..tracks.len() {
+                            ui.selectable_value(&mut extra.track, j, label(j));
+                        }
+                    });
+            });
+            if let Some(at) = &mut extra.split {
+                ui.horizontal(|ui| {
+                    ui.label("Second starts at");
+                    egui::ComboBox::from_id_salt("midi-split")
+                        .selected_text(keyname(*at))
+                        .show_ui(ui, |ui| {
+                            for key in 13..=107 {
+                                ui.selectable_value(at, key, keyname(key));
+                            }
+                        });
+                    ui.label(format!("First ends at {}", keyname(*at - 1)));
+                });
+            }
+            if extra.track == first {
+                ui.colored_label(ORANGE, "Same destination. Each key plays once.");
+            }
+        }
+        if dest != self.project.midi_routes[i] || second != self.project.midi_layers[i] {
+            self.before();
+            self.project.midi_routes[i] = dest;
+            self.project.midi_layers[i] = second;
+            self.stop();
+        }
+    }
+
     fn modal(&mut self, ctx: &egui::Context) {
         let pop = |name| {
             egui::Window::new(name)
@@ -523,7 +599,7 @@ impl Studio {
                     }
                 }
                 ui.label(&self.live.message);
-                egui::ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(135.).show(ui, |ui| {
                     for index in 0..self.live.ports.len() {
                         if ui.button(&self.live.ports[index].0).clicked() {
                             if !self.ensure_audio() {
@@ -539,23 +615,7 @@ impl Studio {
                 });
                 ui.add_space(8.);
                 ui.separator();
-                ui.label("MIDI routing for monitoring and pattern recording");
-                let mut ch=self.live.route_channel+1;
-                ui.add(egui::Slider::new(&mut ch,1..=16).text("Incoming MIDI channel"));
-                self.live.route_channel=ch-1;
-                let i=self.live.route_channel as usize;
-                let mut dest=self.project.midi_routes[i];
-                let label=|j:usize|format!("{:02}   {}",j+1,short(&self.project.tracks[j].name,22));
-                egui::ComboBox::from_id_salt("midi-routing")
-                    .width(280.).selected_text(dest.map_or("Follow selected channel".into(),label))
-                    .show_ui(ui,|ui|{
-                        ui.selectable_value(&mut dest,None,"Follow selected channel");
-                        for j in 0..self.project.tracks.len(){ui.selectable_value(&mut dest,Some(j),label(j));}
-                    });
-                if dest!=self.project.midi_routes[i]{
-                    self.before();self.project.midi_routes[i]=dest;
-                    self.live.input.lock().unwrap().clear_pending();self.stop();
-                }
+                self.midi_routing(ui);
                 ui.label("R records notes and pedal holds. Space keeps the take. Ctrl+H silences stuck notes.");
                 ui.horizontal(|ui| {
                     if ui.button("Silence notes").clicked(){self.silence_notes();}

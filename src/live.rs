@@ -23,7 +23,7 @@ struct Keys {
 pub struct Buffer {
     keys: [Keys; 16],
     pending: Vec<Event>,
-    captured: Vec<(u64, Event)>,
+    captured: Vec<(u64, Event, usize)>,
     generation: Option<u64>,
     frame: u64,
     overflow: bool,
@@ -127,16 +127,10 @@ impl Buffer {
         }
         self.frame = engine.heard_position(master_frames);
         for e in self.pending.drain(..) {
-            engine.monitor(
-                p,
-                e.destination(p, transport.track),
-                e.channel,
-                e.key,
-                e.velocity,
-            );
+            engine.monitor(p, transport.track, e.channel, e.key, e.velocity);
             if self.generation.is_some() {
                 if self.captured.len() < CAPACITY {
-                    self.captured.push((self.frame, e));
+                    self.captured.push((self.frame, e, transport.track));
                 } else {
                     self.overflow = true;
                 }
@@ -145,72 +139,68 @@ impl Buffer {
     }
 }
 
-impl Event {
-    fn destination(self, p: &Project, focus: usize) -> usize {
-        p.midi_routes
-            .get(self.channel as usize)
-            .copied()
-            .flatten()
-            .unwrap_or(focus)
-    }
+struct Held {
+    start: usize,
+    velocity: u8,
+    targets: [Option<usize>; 2],
 }
 struct Take {
     original: Project,
     rate: u32,
-    held: BTreeMap<(u8, u8), (usize, u8, usize)>,
+    held: BTreeMap<(u8, u8), Held>,
     full: bool,
 }
 
 impl Take {
     fn event(&mut self, part: &mut Pattern, track: usize, snap: u8, at: usize, e: Event) {
         let id = (e.channel, e.key);
-        if let Some((start, velocity, destination)) = self.held.remove(&id) {
-            self.write(
-                part,
-                destination,
-                e.key,
-                velocity,
-                start,
-                at.saturating_sub(start).max(snap as usize),
-            );
+        if let Some(held) = self.held.remove(&id) {
+            self.write(part, e.key, held, at, snap);
         }
         if e.velocity > 0 {
-            self.held
-                .insert(id, (at, e.velocity, e.destination(&self.original, track)));
+            self.held.insert(
+                id,
+                Held {
+                    start: at,
+                    velocity: e.velocity,
+                    targets: self.original.midi_targets(e.channel, e.key, track),
+                },
+            );
         }
     }
-    fn write(
-        &mut self,
-        part: &mut Pattern,
-        track: usize,
-        key: u8,
-        velocity: u8,
-        start: usize,
-        length: usize,
-    ) {
+    fn write(&mut self, part: &mut Pattern, key: u8, held: Held, end: usize, snap: u8) {
+        let Held {
+            start,
+            velocity,
+            targets,
+        } = held;
+        let length = end.saturating_sub(start).max(snap as usize);
         let steps = part.steps() as usize;
         let step = start % steps;
         let len = length.min(steps);
         let first = len.min(steps - step);
-        // Keep both pieces of a wrapped note or neither.
-        if part.notes.len() + 1 + usize::from(first < len) > MAX_NOTES {
+        // Keep every layer and both pieces of a wrapped note or none of them.
+        let count = targets.iter().flatten().count() * (1 + usize::from(first < len));
+        if part.notes.len() + count > MAX_NOTES {
             self.full = true;
             return;
         }
-        let mut add = |step, len| {
-            part.notes.push(Note {
-                slide: 0,
-                tie: None,
-                track,
-                key,
-                velocity,
-                step,
-                len,
-            })
-        };
-        add(step as u8, first as u8);
-        if first < len {
-            add(0, (len - first) as u8);
+        for track in targets.into_iter().flatten() {
+            let mut add = |step, len| {
+                part.notes.push(Note {
+                    slide: 0,
+                    tie: None,
+                    track,
+                    key,
+                    velocity,
+                    step,
+                    len,
+                })
+            };
+            add(step as u8, first as u8);
+            if first < len {
+                add(0, (len - first) as u8);
+            }
         }
     }
 }
@@ -336,9 +326,9 @@ impl Studio {
         if let Some(take) = &mut self.live.take {
             let part = &mut self.project.patterns[self.pattern];
             let before = part.notes.len();
-            for (frame, e) in input.captured.drain(..) {
+            for (frame, e, focus) in input.captured.drain(..) {
                 let at = engine::nearest_step(frame, take.rate, &take.original, self.roll.snap);
-                take.event(part, self.track, self.roll.snap, at, e);
+                take.event(part, focus, self.roll.snap, at, e);
             }
             let full = take.full;
             let changed = before != part.notes.len();
@@ -374,9 +364,9 @@ impl Studio {
         let mut input = self.live.input.lock().unwrap();
         input.generation = None;
         let snap = self.roll.snap;
-        for (frame, e) in input.captured.drain(..) {
+        for (frame, e, focus) in input.captured.drain(..) {
             let at = engine::nearest_step(frame, take.rate, &take.original, snap);
-            take.event(part, self.track, snap, at, e);
+            take.event(part, focus, snap, at, e);
         }
         let end = engine::nearest_step(input.frame, take.rate, &take.original, snap);
         for e in input.pending.drain(..) {
@@ -384,15 +374,8 @@ impl Studio {
         }
         input.clear_pending();
         drop(input);
-        for ((_, key), (start, velocity, destination)) in std::mem::take(&mut take.held) {
-            take.write(
-                part,
-                destination,
-                key,
-                velocity,
-                start,
-                end.saturating_sub(start).max(snap as usize),
-            );
+        for ((_, key), held) in std::mem::take(&mut take.held) {
+            take.write(part, key, held, end, snap);
         }
         let count = part.notes.len() - take.original.patterns[self.pattern].notes.len();
         if count > 0 {

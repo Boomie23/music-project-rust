@@ -2069,3 +2069,50 @@ fn version_nine_insert_migrates_with_its_lane_and_never_uses_ambiguous_chains() 
     invalid(&old);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn midi_layer_targets_validate_migrate_and_follow_track_removals() {
+    let path = temp("midi-layers.music");
+    let mut p = Project::empty();
+    p.midi_routes[0] = Some(5);
+    let mut old = serde_json::to_value(&p).unwrap();
+    old["version"] = 9.into();
+    old.as_object_mut().unwrap().remove("midi_layers");
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), p);
+
+    p.midi_layers[0] = Some(MidiLayer {
+        track: 7,
+        split: None,
+    });
+    p.midi_layers[15] = Some(MidiLayer {
+        track: 6,
+        split: Some(60),
+    });
+    p.validate().unwrap();
+    assert_eq!(p.midi_targets(0, 60, 3), [Some(5), Some(7)]);
+    assert_eq!(p.midi_targets(16, 60, 3), [Some(3), None]);
+    assert_eq!(p.midi_targets(15, 59, 2), [Some(2), None]);
+    assert_eq!(p.midi_targets(15, 60, 2), [Some(6), None]);
+    old["midi_layers"] = serde_json::to_value(p.midi_layers).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+    p.remove_track(5);
+    assert_eq!(p.midi_routes[0], None);
+    assert_eq!(p.midi_targets(0, 60, 6), [Some(6), None]);
+    assert_eq!(p.midi_targets(0, 60, 2), [Some(2), Some(6)]);
+    p.remove_track(5);
+    assert_eq!(p.midi_layers[15], None);
+    assert_eq!(p.midi_layers[0].unwrap().track, 5);
+    p.save(&path).unwrap();
+    let good = p.clone();
+    for (track, at) in [(0, 12), (0, 108), (6, 60)] {
+        p.midi_layers[0] = Some(MidiLayer {
+            track,
+            split: Some(at),
+        });
+        assert!(p.save(&path).is_err());
+        assert_eq!(Project::load(&path).unwrap(), good);
+    }
+    std::fs::remove_file(path).unwrap();
+}

@@ -1866,3 +1866,132 @@ fn reorder_external_inserts_keeps_automation_and_removes_only_the_selected_slot(
         assert_eq!(a.project, reordered);
     }
 }
+
+#[test]
+fn midi_split_panel_edits_are_single_steps_at_both_sizes() {
+    for size in [[1050., 690.], [1536., 914.]] {
+        let ctx = Context::default();
+        let initial = Project::empty();
+        let mut a = Studio::new(initial.clone(), false);
+        a.select(6);
+        a.live.dialog = true;
+        a.live.route_channel = 15;
+        tap_label(&mut a, &ctx, size, "Layer");
+        let layer = MidiLayer {
+            track: 7,
+            split: None,
+        };
+        assert_eq!(a.project.midi_layers[15], Some(layer));
+        tap_label(&mut a, &ctx, size, "Split");
+        assert_eq!(a.project.midi_layers[15].unwrap().split, Some(60));
+        tap_label(&mut a, &ctx, size, "Single");
+        tap_label(&mut a, &ctx, size, "Close");
+        assert!(!a.live.dialog);
+        assert_eq!(a.project, initial);
+        assert_eq!(a.undo.len(), 3);
+        a.travel(false);
+        assert_eq!(a.project.midi_targets(15, 59, 6), [Some(6), None]);
+        assert_eq!(a.project.midi_targets(15, 60, 6), [Some(7), None]);
+        a.travel(false);
+        assert_eq!(a.project.midi_targets(15, 60, 6), [Some(6), Some(7)]);
+        a.travel(false);
+        assert_eq!(a.project, initial);
+    }
+}
+
+#[test]
+fn midi_layers_record_both_pedal_holds_and_split_the_next_input() {
+    let mut p = Project::empty();
+    p.midi_routes[0] = Some(6);
+    p.midi_layers[0] = Some(MidiLayer {
+        track: 7,
+        split: None,
+    });
+    p.midi_routes[1] = Some(5);
+    p.midi_layers[1] = Some(MidiLayer {
+        track: 6,
+        split: Some(60),
+    });
+    let mut app = Studio::new(p.clone(), false);
+    let mut audio = engine::Engine::new(engine::RATE, &p);
+    app.begin_take(engine::RATE);
+    capture(
+        &mut app,
+        &mut audio,
+        0,
+        &[
+            [0xb0, 64, 127],
+            [0x90, 62, 103],
+            [0x91, 59, 80],
+            [0x91, 60, 81],
+        ],
+    );
+    capture(
+        &mut app,
+        &mut audio,
+        1,
+        &[[0x80, 62, 0], [0x81, 59, 0], [0x81, 60, 0]],
+    );
+    for i in [5, 6, 7] {
+        assert!(audio.meters[i] > 0.);
+    }
+    capture(&mut app, &mut audio, 4, &[[0xb0, 64, 0]]);
+    app.finish_take();
+    let notes = &app.project.patterns[0].notes;
+    assert_eq!(notes.len(), 4);
+    for (track, key, velocity, len) in [
+        (6, 62, 103, 4),
+        (7, 62, 103, 4),
+        (5, 59, 80, 1),
+        (6, 60, 81, 1),
+    ] {
+        assert!(notes.contains(&Note {
+            velocity,
+            ..Note::new(track, 0, key, len)
+        }));
+    }
+    let file = std::env::temp_dir().join(format!("music-layers-{}.music", std::process::id()));
+    app.project.save(&file).unwrap();
+    let loaded = Project::load(&file).unwrap();
+    assert_eq!(loaded, app.project);
+    let wave = file.with_extension("wav");
+    engine::export(&loaded, Mode::Pattern(0), &wave).unwrap();
+    let mut playback = engine::Engine::new(engine::RATE, &loaded);
+    let mut reader = hound::WavReader::open(&wave).unwrap();
+    let mut pcm = reader.samples::<i16>();
+    while let Some(left) = pcm.next() {
+        let frame = [left.unwrap(), pcm.next().unwrap().unwrap()];
+        assert_eq!(
+            frame,
+            playback
+                .frame(&loaded, Mode::Pattern(0), true)
+                .map(|x| (x * 32760.).round() as i16)
+        );
+    }
+    drop(reader);
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(wave).unwrap();
+    assert_eq!(app.undo.len(), 1);
+    app.travel(false);
+    assert_eq!(app.project, p);
+}
+
+#[test]
+fn full_pattern_never_keeps_a_partial_layer_or_half_a_wrapped_pair() {
+    let mut p = Project::empty();
+    p.midi_layers[0] = Some(MidiLayer {
+        track: 5,
+        split: None,
+    });
+    p.patterns[0].notes = vec![Note::new(0, 4, 36, 1); MAX_NOTES - 3];
+    let mut audio = engine::Engine::new(engine::RATE, &p);
+    let mut app = Studio::new(p.clone(), false);
+    app.select(6);
+    app.begin_take(engine::RATE);
+    capture(&mut app, &mut audio, 15, &[[0x90, 61, 110]]);
+    capture(&mut app, &mut audio, 17, &[[0x80, 61, 0]]);
+    assert!(!app.live.recording());
+    assert_eq!(app.project, p);
+    assert!(app.status.contains("full"));
+    assert!(app.undo.is_empty());
+}

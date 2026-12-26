@@ -40,6 +40,10 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 - [x] Route the instrument through channel effects and groups. VST3 and CLAP test pulses match reference audio through automated level, pan, group effects and master processing. Reopen, missing modules, undo, stem alignment and preservation of existing files after host failure passed on Windows.
 - [x] Verify both CLAP and VST3 builds of the unmodified DISTRHO SendNote example on Windows. The mono instrument plays through both speakers and reopens its default state. SendNote handles events at block granularity. Exact sample offsets are checked separately with the stereo probes. Keep all test modules outside the package.
 
+### MIDI layers and splits
+
+Ctrl+F8 routes each hardware input channel to a single destination, a pair of instruments or a pair separated by a split key. Version 10 stores these assignments. Both layers share the same recorded velocity and pedal release. A note that wraps around the pattern must fit on both tracks or the recorder skips the whole pair. Tests cover track removal, undo, legacy import, both window sizes and exact playback after reopening and export. A Windows integration test played CLAP and VST3 instruments together, on opposite sides of C4 and through release.
+
 ### Next integration checks
 
 Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.

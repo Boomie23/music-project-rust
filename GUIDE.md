@@ -170,6 +170,8 @@
 
 **MIDI routing** Press Ctrl+F8 and choose an incoming channel from 1 to 16. Select a destination or Follow selected channel. Monitoring and pattern recording share the assignment. The typing keyboard still plays the selected sound.
 
+**Single / Layer / Split** In Ctrl+F8, choose the first instrument. Layer plays both instruments together. Split plays the first below the split key and the second from that key up. The split starts at C4. Pick a different key from the list. If both destinations point to one track it sounds once. Recording writes each part to its own channel in the current pattern.
+
 **Sustain pedal** CC64 keeps released notes sounding until pedal up. Each MIDI input channel has its own pedal. Recording stores the longer notes, so the part plays back without a pedal. Tap the same key to retrigger it.
 
 **Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Windows may adjust the request. Applying stops playback and mutes monitoring.

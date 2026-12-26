@@ -798,10 +798,20 @@ impl MasterEffect {
         Ok(())
     }
 }
+/// A second destination on a hardware input channel. With a split, the
+/// primary plays below this key and the second plays from this key up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MidiLayer {
+    pub track: usize,
+    pub split: Option<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default)]
     pub midi_routes: [Option<usize>; 16],
+    #[serde(default)]
+    pub midi_layers: [Option<MidiLayer>; 16],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio_sources: Vec<AudioSource>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -929,6 +939,7 @@ impl Project {
             audio_clips: vec![],
             master_fx: None,
             midi_routes: [None; 16],
+            midi_layers: [None; 16],
             tempos: vec![],
             meters: vec![],
             title: "Untitled".into(),
@@ -1296,12 +1307,34 @@ impl Project {
         old.midi_program = t.midi_program;
         old.sound = t.sound;
     }
+    /// Resolve once per attack. The typing keyboard uses channel 16, outside
+    /// the zero-based hardware range. Never double-trigger a shared target.
+    pub fn midi_targets(&self, channel: u8, key: u8, focus: usize) -> [Option<usize>; 2] {
+        let i = channel as usize;
+        let first = self.midi_routes.get(i).copied().flatten().unwrap_or(focus);
+        match self.midi_layers.get(i).copied().flatten() {
+            Some(MidiLayer { track, split: None }) if track != first => [Some(first), Some(track)],
+            Some(MidiLayer {
+                track,
+                split: Some(at),
+            }) if key >= at => [Some(track), None],
+            _ => [Some(first), None],
+        }
+    }
+
     pub fn remove_track(&mut self, index: usize) {
         if self.tracks.len() == 1 || index >= self.tracks.len() {
             return;
         }
         self.tracks.remove(index);
-        for route in &mut self.midi_routes {
+        for (route, layer) in self.midi_routes.iter_mut().zip(&mut self.midi_layers) {
+            if let Some(extra) = layer {
+                if extra.track == index {
+                    *layer = None;
+                } else if extra.track > index {
+                    extra.track -= 1;
+                }
+            }
             match route {
                 Some(i) if *i == index => *route = None,
                 Some(i) if *i > index => *i -= 1,
@@ -1347,6 +1380,12 @@ impl Project {
             .any(|&i| i >= self.tracks.len())
         {
             return Err("Unknown MIDI destination.".into());
+        }
+        if self.midi_layers.iter().flatten().any(|layer| {
+            layer.track >= self.tracks.len()
+                || layer.split.is_some_and(|key| !(13..=107).contains(&key))
+        }) {
+            return Err("Invalid second MIDI destination or split key.".into());
         }
         if self.version != VERSION
             || !(40..=240).contains(&self.tempo)
@@ -1502,6 +1541,9 @@ impl Project {
                 return Err("Version 1 supports only one-bar patterns".into());
             }
             p.version = 2;
+        }
+        if p.version < 10 && p.midi_layers.iter().any(Option::is_some) {
+            return Err("MIDI layers require version 10.".into());
         }
         if p.version < 10 && p.tracks.iter().any(|t| !t.external.is_empty()) {
             return Err("External insert chains require version 10.".into());
