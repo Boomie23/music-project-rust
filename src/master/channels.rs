@@ -76,9 +76,18 @@ type LiveSetup = (
     Vec<(usize, HostIssue)>,
 );
 type Signature = Vec<ChannelConfig>;
+
+// Keep only the settings on this project's clipboard. Look up approval at
+// paste time so that a host failure after Copy cannot restart the failed DLL.
+enum PluginCopy {
+    Instrument(MasterEffect),
+    Inserts(Vec<ExternalInsert>),
+}
+
 #[derive(Default)]
 pub(crate) struct ChannelHosts {
     approved: Vec<Approval>,
+    clipboard: Option<PluginCopy>,
     device: Option<usize>,
     snapshot: Option<Signature>,
     pending: Option<mpsc::Receiver<Result<LiveSetup, String>>>,
@@ -271,6 +280,77 @@ impl Studio {
         self.master.selection = None;
         self.master.notice.clear();
     }
+    // Visit active processors in signal order. An unapproved preset always
+    // needs confirmation, even if its ID matches another connected slot.
+    pub(super) fn missing_plugins(&mut self, ui: &mut egui::Ui) {
+        let mut first = None;
+        let mut after = None;
+        let mut found = false;
+        let mut count = 0;
+        let mut visit = |slot: Slot, missing: bool| {
+            if missing {
+                count += 1;
+                first.get_or_insert(slot);
+                if found {
+                    after.get_or_insert(slot);
+                }
+            }
+            found |= self.master.slot == slot;
+        };
+        for (i, t) in self.project.tracks.iter().enumerate() {
+            let slots = std::iter::once(Slot::Instrument(i))
+                .chain((0..t.external.len()).map(|j| Slot::Effect(i, j)));
+            for slot in slots {
+                let active = match slot {
+                    Slot::Instrument(_) => t.active_instrument(),
+                    Slot::Effect(_, j) => t.external[j].active(),
+                    Slot::Master => unreachable!(),
+                };
+                visit(
+                    slot,
+                    active.is_some_and(|fx| {
+                        self.channel_hosts
+                            .approval(slot, fx)
+                            .is_none_or(|a| a.failed)
+                    }),
+                );
+            }
+        }
+        visit(
+            Slot::Master,
+            self.project.active_effect().is_some() && self.master.exporter(&self.project).is_none(),
+        );
+        if let Some(next) = after.or(first) {
+            if ui
+                .button(format!("Missing ({count})"))
+                .on_hover_text(
+                    "Visit the next missing or failed plug-in blocking WAV and stem export",
+                )
+                .clicked()
+            {
+                if let Slot::Instrument(i) | Slot::Effect(i, _) = next {
+                    self.select(i);
+                }
+                self.select_slot(next);
+            }
+        }
+    }
+
+    fn matching_module(&self, slot: Slot, fx: &MasterEffect) -> Option<PathBuf> {
+        let mut paths = self
+            .channel_hosts
+            .approved
+            .iter()
+            .filter(|a| {
+                !a.failed
+                    && a.state.strong_count() > 0
+                    && a.id == fx.id
+                    && a.instrument == matches!(slot, Slot::Instrument(_))
+            })
+            .map(|a| &a.path);
+        let first = paths.next()?;
+        paths.all(|p| p == first).then(|| first.clone())
+    }
     pub(super) fn slot_path(&self, slot: Slot, fx: &MasterEffect) -> Option<PathBuf> {
         if slot == Slot::Master {
             self.master
@@ -318,6 +398,128 @@ impl Studio {
             }
         }
     }
+    fn copy_channels(&mut self, slot: Slot, whole_chain: bool) {
+        let copy = match slot {
+            Slot::Instrument(i) => self.project.tracks[i]
+                .instrument
+                .clone()
+                .map(PluginCopy::Instrument),
+            Slot::Effect(i, j) => {
+                let inserts = &self.project.tracks[i].external;
+                if whole_chain && !inserts.is_empty() {
+                    Some(PluginCopy::Inserts(inserts.clone()))
+                } else {
+                    inserts
+                        .get(j)
+                        .map(|fx| PluginCopy::Inserts(vec![fx.clone()]))
+                }
+            }
+            Slot::Master => None,
+        };
+        if copy.is_some() {
+            self.channel_hosts.clipboard = copy;
+        }
+    }
+
+    fn paste_channels(&mut self, slot: Slot) -> Result<(), String> {
+        let mut next = self.project.clone();
+        let mut approvals = Vec::new();
+        let mut independent = |target, fx: &mut MasterEffect| {
+            if let Some(a) = self
+                .channel_hosts
+                .approval(target, fx)
+                .filter(|a| !a.failed)
+            {
+                approvals.push((target, a.path.clone()));
+            }
+            // The state identity is also the approval and failure identity.
+            // Two identical presets must remain independently recoverable.
+            fx.state = Arc::new((*fx.state).clone());
+        };
+        let first = match (slot, &self.channel_hosts.clipboard) {
+            (Slot::Instrument(i), Some(PluginCopy::Instrument(source))) => {
+                if next.tracks[i].instrument.is_some() {
+                    return Err("Choose an empty instrument slot.".into());
+                }
+                let mut fx = source.clone();
+                independent(slot, &mut fx);
+                next.tracks[i].instrument = Some(fx);
+                slot
+            }
+            (Slot::Effect(i, _), Some(PluginCopy::Inserts(source))) => {
+                let inserts = &mut next.tracks[i].external;
+                let start = inserts.len();
+                if start + source.len() > MAX_EXTERNAL {
+                    return Err("There are too few empty insert slots for this chain.".into());
+                }
+                for mut item in source.iter().cloned() {
+                    independent(Slot::Effect(i, inserts.len()), &mut item.effect);
+                    inserts.push(item);
+                }
+                Slot::Effect(i, start)
+            }
+            _ => return Err("Copy a matching channel plug-in first.".into()),
+        };
+        next.validate()?;
+        next.check_sample_budget()?;
+        self.before();
+        self.project = next;
+        for (target, path) in approvals {
+            self.channel_hosts
+                .bind(target, target.get(&self.project).unwrap(), path);
+        }
+        self.select_slot(first);
+        self.seek(self.step);
+        Ok(())
+    }
+
+    fn clipboard_panel(&mut self, ui: &mut egui::Ui, slot: Slot) {
+        ui.horizontal_wrapped(|ui| {
+            let instrument = matches!(slot, Slot::Instrument(_));
+            let occupied = slot.get(&self.project).is_some();
+            if occupied {
+                let copy = if instrument {
+                    "Copy instrument"
+                } else {
+                    "Copy insert"
+                };
+                if ui.button(copy).clicked() {
+                    self.copy_channels(slot, false);
+                }
+            }
+            let count = self.project.tracks[self.track].external.len();
+            if !instrument && count > 1 && ui.button("Copy chain").clicked() {
+                self.copy_channels(slot, true);
+            }
+            let (enabled, title, hint) = match &self.channel_hosts.clipboard {
+                Some(PluginCopy::Instrument(fx)) if instrument => (
+                    !occupied,
+                    "Paste instrument".to_owned(),
+                    format!("Paste {} into an empty instrument slot", fx.name),
+                ),
+                Some(PluginCopy::Inserts(items)) if !instrument => (
+                    count + items.len() <= MAX_EXTERNAL,
+                    format!("Append ({})", items.len()),
+                    format!(
+                        "Append with wet automation. {} free slots",
+                        MAX_EXTERNAL - count
+                    ),
+                ),
+                _ => return,
+            };
+            if ui
+                .add_enabled(enabled, egui::Button::new(title))
+                .on_hover_text(&hint)
+                .on_disabled_hover_text(hint)
+                .clicked()
+            {
+                if let Err(e) = self.paste_channels(slot) {
+                    self.master.notice = e;
+                }
+            }
+        });
+    }
+
     fn select_insert(&mut self, ui: &mut egui::Ui, track: usize, current: usize) -> Slot {
         let items = &self.project.tracks[track].external;
         let count = items.len();
@@ -330,8 +532,21 @@ impl Studio {
                 } else {
                     format!("{}×", n + 1)
                 };
+                let issue = match self
+                    .channel_hosts
+                    .approval(Slot::Effect(track, n), &item.effect)
+                {
+                    _ if item.active().is_none() => "Bypassed",
+                    Some(a) if a.failed => "Failed",
+                    None => "Disconnected",
+                    Some(_) => "",
+                };
+                let mut label = egui::RichText::new(label);
+                if !issue.is_empty() && item.active().is_some() {
+                    label = label.color(ui::MASTER_COLOR);
+                }
                 ui.selectable_value(&mut selected, n, label)
-                    .on_hover_text(&item.effect.name);
+                    .on_hover_text(format!("{}  {issue}", item.effect.name));
             }
             if count < MAX_EXTERNAL {
                 ui.selectable_value(&mut selected, count, "+ Add")
@@ -373,139 +588,156 @@ impl Studio {
         slot
     }
 
-    pub(super) fn channel_panel(&mut self, ui: &mut egui::Ui, mut slot: Slot, busy: bool) {
+    pub(super) fn channel_panel(&mut self, ui: &mut egui::Ui, slot: Slot, busy: bool) {
         if !slot.valid(&self.project) {
             return;
         }
+        ui.add_enabled_ui(!busy, |ui| self.slot_editor(ui, slot));
+    }
+
+    fn slot_editor(&mut self, ui: &mut egui::Ui, mut slot: Slot) {
         let instrument = matches!(slot, Slot::Instrument(_));
-        ui.add_enabled_ui(!busy, |ui| {
-            ui.horizontal(|ui| {
-                let mut index = self.track;
-                let label = |i: usize| {
-                    format!(
-                        "{:02}   {}",
-                        i + 1,
-                        ui::abbreviate(&self.project.tracks[i].name, 22)
-                    )
-                };
-                egui::ComboBox::from_id_salt("plugin_target")
-                    .width(208.)
-                    .selected_text(label(index))
+        ui.horizontal(|ui| {
+            let mut index = self.track;
+            let label = |i: usize| {
+                format!(
+                    "{:02}   {}",
+                    i + 1,
+                    ui::abbreviate(&self.project.tracks[i].name, 22)
+                )
+            };
+            egui::ComboBox::from_id_salt("plugin_target")
+                .width(208.)
+                .selected_text(label(index))
+                .show_ui(ui, |ui| {
+                    for i in 0..self.project.tracks.len() {
+                        ui.selectable_value(&mut index, i, label(i));
+                    }
+                });
+            if index != self.track {
+                self.select(index);
+                slot = slot.on_track(index, &self.project);
+                self.select_slot(slot);
+            }
+            if instrument {
+                let mut ch = self.project.tracks[index].note_channel;
+                egui::ComboBox::from_label("MIDI out")
+                    .selected_text((ch + 1).to_string())
                     .show_ui(ui, |ui| {
-                        for i in 0..self.project.tracks.len() {
-                            ui.selectable_value(&mut index, i, label(i));
+                        for c in 0..16 {
+                            ui.selectable_value(&mut ch, c, (c + 1).to_string());
                         }
                     });
-                if index != self.track {
-                    self.select(index);
-                    slot = slot.on_track(index,&self.project);
-                    self.select_slot(slot);
+                if ch != self.project.tracks[index].note_channel {
+                    self.before();
+                    self.project.tracks[index].note_channel = ch;
+                    self.seek(self.step);
                 }
-                if instrument {
-                    let mut ch = self.project.tracks[index].note_channel;
-                    egui::ComboBox::from_label("MIDI out")
-                        .selected_text((ch + 1).to_string())
-                        .show_ui(ui, |ui| {
-                            for c in 0..16 {
-                                ui.selectable_value(&mut ch, c, (c + 1).to_string());
-                            }
-                        });
-                    if ch != self.project.tracks[index].note_channel {
-                        self.before();
-                        self.project.tracks[index].note_channel = ch;
-                        self.seek(self.step);
-                    }
-                }
-            });
-            if let Slot::Effect(i,j)=slot{
-                slot=self.select_insert(ui,i,j);
             }
-            let Some(fx) = slot.get(&self.project).cloned() else {
-                ui.label(if instrument {
-                    "Choose a mono or stereo instrument. Bypass restores the built-in sound."
-                } else {
-                    "Select a stereo effect. It processes this source before the mixer."
-                });
-                return;
-            };
-            let h = &self.channel_hosts;
-            let approval = h.approval(slot, &fx);
-            let status = if fx.bypass
-                || matches!(slot,Slot::Effect(i,j) if self.project.tracks[i].external[j].active().is_none())
-            {
-                "Bypassed".into()
-            } else if approval.is_none() {
-                if instrument {
-                    "Disconnected • instrument silent"
-                } else {
-                    "Disconnected • dry"
-                }
-                .into()
-            } else if approval.is_some_and(|a| a.failed) {
-                "Host failed • retry required".into()
-            } else if self.device.is_none() {
-                "Offline render only".into()
-            } else if let Some(Some(m)) = h.monitors.get(self.track) {
-                format!("{} frames aligned • {} late", h.latency, m.late())
+        });
+        if let Slot::Effect(i, j) = slot {
+            slot = self.select_insert(ui, i, j);
+        }
+        self.clipboard_panel(ui, slot);
+        slot = self.master.slot;
+        let Some(fx) = slot.get(&self.project).cloned() else {
+            ui.label(if instrument {
+                "Choose a mono or stereo instrument. Bypass restores the built-in sound."
             } else {
-                "Connecting…".into()
-            };
-            ui.label(format!("{}    /    {status}", ui::abbreviate(&fx.name, 28)));
-            let path = approval.map(|a| a.path.clone());
-            ui.horizontal_wrapped(|ui| {
-                if let Slot::Effect(i,j)=slot {
-                    let mut wet = self.master.mix.unwrap_or(fx.wet);
-                    let response =
-                        ui.add(egui::Slider::new(&mut wet, 0..=100).suffix("%").text("Wet"));
-                    if response.changed() {
-                        self.master.mix = Some(wet);
-                    }
-                    if self.master.mix.is_some() && !response.dragged() {
-                        self.master.mix = None;
-                        if wet != fx.wet {
-                            self.before();
-                            self.project.tracks[i].external[j].effect.wet=wet;
-                        }
-                    }
-                    let lane = &self.project.tracks[i].external[j].mix;
-                    if ui
-                        .selectable_label(!lane.0.is_empty(), "Automate wet")
-                        .clicked()
-                    {
-                        self.master.curve =
-                            Some(((self.step / STEPS as usize).min(BARS - 1), lane.clone()));
-                    }
-                }
+                "Select a stereo effect. It processes this source before the mixer."
+            });
+            return;
+        };
+        let h = &self.channel_hosts;
+        let approval = h.approval(slot, &fx);
+        let status = if fx.bypass
+            || matches!(slot, Slot::Effect(i, j) if self.project.tracks[i].external[j].active().is_none())
+        {
+            "Bypassed".into()
+        } else if approval.is_none() {
+            if instrument {
+                "Disconnected • instrument silent"
+            } else {
+                "Disconnected • dry"
+            }
+            .into()
+        } else if approval.is_some_and(|a| a.failed) {
+            "Host failed • retry required".into()
+        } else if self.device.is_none() {
+            "Offline render only".into()
+        } else if let Some(Some(m)) = h.monitors.get(self.track) {
+            format!("{} frames aligned • {} late", h.latency, m.late())
+        } else {
+            "Connecting…".into()
+        };
+        ui.label(format!("{}    /    {status}", ui::abbreviate(&fx.name, 28)));
+        let path = approval.map(|a| a.path.clone());
+        if path.is_none() && self.master.selection.is_none() {
+            if let Some(module) = self.matching_module(slot, &fx) {
                 if ui
-                    .button(if fx.bypass { "Enable" } else { "Bypass" })
+                    .button("Review matching file")
+                    .on_hover_text(module.display().to_string())
                     .clicked()
                 {
-                    let mut changed = fx.clone();
-                    changed.bypass = !fx.bypass;
-                    self.before();
-                    slot.set(&mut self.project, Some(changed));
-                    self.seek(self.step);
+                    self.master.selection = Some(module);
                 }
-                if let Some(path) = path {
-                    for (name, op) in [
-                        ("Editor", Operation::Editor),
-                        ("Controls", Operation::Inspect),
-                        ("Retry", Operation::Restore),
-                    ] {
-                        if ui.button(name).clicked() {
-                            self.start_slot(slot, path.clone(), op);
-                        }
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            if let Slot::Effect(i, j) = slot {
+                let mut wet = self.master.mix.unwrap_or(fx.wet);
+                let response = ui.add(egui::Slider::new(&mut wet, 0..=100).suffix("%").text("Wet"));
+                if response.changed() {
+                    self.master.mix = Some(wet);
+                }
+                if self.master.mix.is_some() && !response.dragged() {
+                    self.master.mix = None;
+                    if wet != fx.wet {
+                        self.before();
+                        self.project.tracks[i].external[j].effect.wet = wet;
                     }
                 }
-                if ui.button("Remove").clicked() {
-                    self.before();
-                    slot.set(&mut self.project, None);
-                    if let Slot::Effect(i,j)=slot{
-                        self.select_slot(Slot::Effect(i,j.min(self.project.tracks[i].external.len().saturating_sub(1))));
-                    }
-                    self.seek(self.step);
+                let lane = &self.project.tracks[i].external[j].mix;
+                if ui
+                    .selectable_label(!lane.0.is_empty(), "Automate wet")
+                    .clicked()
+                {
+                    self.master.curve =
+                        Some(((self.step / STEPS as usize).min(BARS - 1), lane.clone()));
                 }
-            });
+            }
+            if ui
+                .button(if fx.bypass { "Enable" } else { "Bypass" })
+                .clicked()
+            {
+                let mut changed = fx.clone();
+                changed.bypass = !fx.bypass;
+                self.before();
+                slot.set(&mut self.project, Some(changed));
+                self.seek(self.step);
+            }
+            if let Some(path) = path {
+                for (name, op) in [
+                    ("Editor", Operation::Editor),
+                    ("Controls", Operation::Inspect),
+                    ("Retry", Operation::Restore),
+                ] {
+                    if ui.button(name).clicked() {
+                        self.start_slot(slot, path.clone(), op);
+                    }
+                }
+            }
+            if ui.button("Remove").clicked() {
+                self.before();
+                slot.set(&mut self.project, None);
+                if let Slot::Effect(i, j) = slot {
+                    self.select_slot(Slot::Effect(
+                        i,
+                        j.min(self.project.tracks[i].external.len().saturating_sub(1)),
+                    ));
+                }
+                self.seek(self.step);
+            }
         });
     }
 }
@@ -598,4 +830,38 @@ fn channel_control_history_recalls_only_approved_states() {
     assert!(channel_render(&a.channel_hosts.paths(&a.project), &a.project).is_ok());
     assert_eq!(a.project, edited);
     assert!(!a.dirty && a.undo.is_empty());
+    // Copies may reuse this session's known path. They must have separate
+    // identities so that failures and retries apply only to their own slot.
+    a.copy_channels(fx, true);
+    a.paste_channels(Slot::Effect(1, 0)).unwrap();
+    assert_eq!(a.project.tracks[0].external, a.project.tracks[1].external);
+    assert!(channel_render(&a.channel_hosts.paths(&a.project), &a.project).is_ok());
+    a.channel_hosts.failed(
+        &a.project,
+        0,
+        HostIssue {
+            stage: Stage::Insert(0),
+            reason: "Test failure after copy".into(),
+        },
+    );
+    a.paste_channels(Slot::Effect(2, 0)).unwrap();
+    let paths = a.channel_hosts.paths(&a.project);
+    assert!(paths[0].effects[0].is_none());
+    assert!(paths[1].effects.iter().all(Option::is_some));
+    assert!(paths[2].effects[0].is_none());
+    assert!(paths[2].effects[1].is_some());
+    let missing = Slot::Effect(2, 0);
+    assert_eq!(
+        a.matching_module(missing, missing.get(&a.project).unwrap()),
+        paths[1].effects[0]
+    );
+    assert!(a
+        .matching_module(inst, missing.get(&a.project).unwrap())
+        .is_none());
+    a.reset(edited, None);
+    assert!(a.channel_hosts.clipboard.is_none());
+    assert!(a.channel_hosts.paths(&a.project)[0]
+        .effects
+        .iter()
+        .all(Option::is_none));
 }

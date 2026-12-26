@@ -156,6 +156,8 @@
 
 **Channel effect** Use + Add to append up to ten stereo effects. Click a number to select an insert. Earlier and Later move it with its wet automation. A × marks an inactive insert. Each processor receives the previous slot’s output. The chain processes this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
 
+**Copy and paste** Choose Copy instrument, change tracks and click Paste instrument in an empty slot. Copy insert and Copy chain include wet curves. Append adds the whole copy after existing effects. Choose another track first to copy across channels. The number in parentheses is the number of effects being added. One undo removes the copy.
+
 **Automate wet** In F11, choose Channel effect and click Automate wet. Select a bar, draw the blend and right-click to erase points. Apply automation commits the curve as one edit. SONG follows the curve. PAT uses the Wet slider. Remove deletes the effect and its curve together.
 
 **Wet / Bypass / Retry** Wet blends the effect with time-aligned original audio. Bypass skips it. A failed insert passes dry audio to the next processor. An instrument failure silences its notes. Choose the affected slot and click Retry to reload its last accepted settings. The delay in F11 excludes device latency.
@@ -164,7 +166,7 @@
 
 **Controls** Search the plug-in’s editable parameters even if it has no editor. Each slider uses a percentage of the available range. Reset sets one parameter to its default. Apply controls tests your settings in a fresh host and keeps the edit as one undo step.
 
-**Reopen a project** Projects store settings without executable paths. Choose each saved slot and the matching trusted module in F11, then choose Restore saved plug-in. Reconnect or bypass each active slot before exporting WAVs or stems.
+**Reopen a project** Projects store settings without executable paths. Click Missing in F11 to visit each active slot that needs attention. Orange numbers mark missing or failed inserts. Select its trusted module or choose Review matching file to check a path used earlier in this project. Confirm with Restore saved plug-in. Reconnect or bypass each active slot before exporting WAVs or stems.
 
 ## Devices and recording
 

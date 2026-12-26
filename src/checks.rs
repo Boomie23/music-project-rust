@@ -1995,3 +1995,112 @@ fn full_pattern_never_keeps_a_partial_layer_or_half_a_wrapped_pair() {
     assert!(app.status.contains("full"));
     assert!(app.undo.is_empty());
 }
+
+#[test]
+fn copying_plugins_appends_complete_independent_chains_and_protects_existing_instruments() {
+    for size in [[1050., 690.], [1440., 900.]] {
+        let ctx = Context::default();
+        let mut p = Project::empty();
+        let fx = MasterEffect {
+            id: "CLAP/test".into(),
+            name: "Original".into(),
+            state: vec![93].into(),
+            parameters: Default::default(),
+            wet: 55,
+            bypass: false,
+        };
+        p.tracks[0].instrument = Some(fx.clone());
+        for n in 0..2 {
+            let mut item = ExternalInsert::new(fx.clone());
+            item.effect.wet += n;
+            item.mix.edit(n as usize, Some(88));
+            p.tracks[0].external.push(item);
+        }
+        let mut a = Studio::new(p.clone(), false);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        let tap = |a: &mut Studio, name| tap_label(a, &ctx, size, name);
+        tap(&mut a, "Instrument");
+        tap(&mut a, "Copy instrument");
+        tap(&mut a, "Paste instrument");
+        assert!(a.undo.is_empty());
+        a.select(1);
+        tap(&mut a, "Paste instrument");
+        assert_eq!(a.project.tracks[1].instrument, p.tracks[0].instrument);
+        assert!(!Arc::ptr_eq(
+            &fx.state,
+            &a.project.tracks[1].instrument.as_ref().unwrap().state
+        ));
+        a.select(0);
+        tap(&mut a, "Channel effect");
+        tap(&mut a, "Copy chain");
+        a.select(1);
+        tap(&mut a, "Append (2)");
+        assert_eq!(a.project.tracks[1].external, p.tracks[0].external);
+        assert_eq!(a.undo.len(), 2);
+        tap(&mut a, "Copy insert");
+        tap(&mut a, "Append (1)");
+        let copy = &a.project.tracks[1].external;
+        assert_eq!(copy.len(), 3);
+        assert_eq!(copy[0], copy[2]);
+        assert!(!Arc::ptr_eq(&copy[0].effect.state, &copy[2].effect.state));
+        assert!(a.channel_hosts.paths(&a.project)[1]
+            .effects
+            .iter()
+            .all(Option::is_none));
+        tap(&mut a, "Copy chain");
+        tap(&mut a, "Append (3)");
+        tap(&mut a, "Append (3)");
+        tap(&mut a, "Append (3)");
+        assert_eq!(a.project.tracks[1].external.len(), 9);
+        tap(&mut a, "Close");
+        assert_eq!(a.undo.len(), 5);
+        for _ in 0..5 {
+            a.travel(false);
+        }
+        assert_eq!(a.project, p);
+    }
+}
+
+#[test]
+fn missing_button_cycles_only_export_blockers_at_both_sizes() {
+    for size in [[1050., 690.], [1440., 900.]] {
+        let ctx = Context::default();
+        let mut p = Project::empty();
+        let fx = MasterEffect {
+            id: "CLAP/test".into(),
+            name: "Missing".into(),
+            state: Arc::default(),
+            parameters: Arc::default(),
+            wet: 100,
+            bypass: false,
+        };
+        p.tracks[3].instrument = Some(fx.clone());
+        p.tracks[4].external.push(ExternalInsert::new(fx.clone()));
+        p.tracks[4].external[0].effect.wet = 0;
+        p.tracks[4].external.push(ExternalInsert::new(fx.clone()));
+        p.tracks[4].external[1].effect.wet = 0;
+        p.tracks[4].external[1].mix.edit(2, Some(99));
+        p.master_fx = Some(fx);
+        let mut a = Studio::new(p.clone(), false);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        let tap = |a: &mut Studio, name| tap_label(a, &ctx, size, name);
+        tap(&mut a, "Missing (3)");
+        assert_eq!(a.track, 3);
+        tap(&mut a, "Missing (3)");
+        assert_eq!(a.track, 4);
+        assert!(a.undo.is_empty());
+        tap(&mut a, "Bypass");
+        assert!(a.project.tracks[4].external[1].effect.bypass);
+        tap(&mut a, "Missing (2)");
+        tap(&mut a, "Bypass");
+        assert!(a.project.master_fx.as_ref().unwrap().bypass);
+        tap(&mut a, "Missing (1)");
+        tap(&mut a, "Bypass");
+        assert!(a.project.tracks[3].instrument.as_ref().unwrap().bypass);
+        tap(&mut a, "Close");
+        for _ in 0..3 {
+            a.travel(false);
+        }
+        assert_eq!(a.project, p);
+    }
+}

@@ -451,6 +451,9 @@ impl Studio {
             if slot != self.master.slot {
                 self.select_slot(slot);
             }
+            if !self.master.busy() && self.master.draft.is_none() && self.master.curve.is_none() {
+                self.missing_plugins(ui);
+            }
             if ui
                 .button(if self.transport.running {
                     "Pause"

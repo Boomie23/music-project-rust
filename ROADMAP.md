@@ -44,6 +44,10 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 
 Ctrl+F8 routes each hardware input channel to a single destination, a pair of instruments or a pair separated by a split key. Version 10 stores these assignments. Both layers share the same recorded velocity and pedal release. A note that wraps around the pattern must fit on both tracks or the recorder skips the whole pair. Tests cover track removal, undo, legacy import, both window sizes and exact playback after reopening and export. A Windows integration test played CLAP and VST3 instruments together, on opposite sides of C4 and through release.
 
+### Channel plug-in workflow
+
+F11 copies individual instruments, inserts or complete external chains between tracks. The destination keeps its MIDI channel. Each pasted instance has its own recovery state. Missing visits active slots that prevent export, including slots with a zero wet slider and a nonempty SONG curve. Matching paths are offered for review only within the current project session.
+
 ### Next integration checks
 
 Live failure recovery is per slot. A Windows test terminates the first of two inserts and checks that the instrument and second processor still play at the expected gain. Restoring the slot recovers the full chain. Export continues to reject unavailable active processors. Stereo stems use separate staging folders for concurrent renders.
