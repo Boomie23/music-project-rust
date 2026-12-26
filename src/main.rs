@@ -420,6 +420,7 @@ impl Studio {
     fn reset(&mut self, p: Project, path: Option<PathBuf>) {
         self.forget_master();
         self.forget_channels();
+        self.live.typing_octave = None;
         self.project = p;
         self.rename = None;
         self.automation_open = false;
@@ -856,6 +857,10 @@ impl Studio {
                 self.goto(v)
             }
         }
+        if self.live.typing_octave.is_some() {
+            self.typing_keys(ctx);
+            return;
+        }
         for (delta, k) in TYPING_KEYS.into_iter().enumerate() {
             if key(k) {
                 let pitch = self.project.tracks[self.track].keyboard_root() + delta as u8;
@@ -957,6 +962,7 @@ impl Studio {
             }
         }
         self.keys(ctx);
+        self.release_typing(ctx);
         let last_target = self.drop_target.take();
         let last_audio = self.audio_drop.take();
         self.paint(ctx);

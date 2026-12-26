@@ -3,7 +3,7 @@
 ## 0.3.0 · In development
 
 - Save and review portable .rack files from F11. Import the instrument, external effects or both. Copy individual inserts and whole chains across tracks.
-- Layer two instruments or split the keyboard in Ctrl+F8. Both tracks capture velocity and sustained note lengths.
+- Layer two instruments or split the keyboard in Ctrl+F8. Both tracks capture velocity and sustained note lengths. Enable Route typing keys to play and record the same routes without a controller.
 - Use Missing in F11 to find active processors that prevent export. If an insert fails during playback, the other processors keep working.
 - Keep overlapping stem exports separate. Skip redundant source playback when bouncing a hosted channel.
 - Chain up to ten external stereo effects per channel in F11. Reordering keeps each preset and wet curve together. Version 9 songs open with their saved channel insert in slot 1.

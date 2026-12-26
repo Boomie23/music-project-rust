@@ -376,6 +376,9 @@ impl Studio {
         ui.label("MIDI routing for monitoring and pattern recording");
         let mut ch = self.live.route_channel + 1;
         ui.add(egui::Slider::new(&mut ch, 1..=16).text("Incoming MIDI channel"));
+        if self.live.typing_octave.is_some() && self.live.route_channel != ch - 1 {
+            self.stop();
+        }
         self.live.route_channel = ch - 1;
         let i = self.live.route_channel as usize;
         let mut dest = self.project.midi_routes[i];
@@ -446,6 +449,27 @@ impl Studio {
             self.project.midi_layers[i] = second;
             self.stop();
         }
+        ui.horizontal(|ui| {
+            let mut route = self.live.typing_octave.is_some();
+            let mut octave = self.live.typing_octave.unwrap_or(3);
+            ui.checkbox(&mut route, "Route typing keys")
+                .on_hover_text("Use this incoming channel’s destinations for Z through comma");
+            if route {
+                let range = |o: u8| format!("C{o} – C{}", o + 1);
+                egui::ComboBox::from_id_salt("typing-octave")
+                    .selected_text(range(octave))
+                    .show_ui(ui, |ui| {
+                        for o in 0..=6 {
+                            ui.selectable_value(&mut octave, o, range(o));
+                        }
+                    });
+                ui.label(format!("MIDI {ch}"));
+            }
+            if self.live.typing_octave != route.then_some(octave) {
+                self.live.typing_octave = route.then_some(octave);
+                self.stop();
+            }
+        });
     }
 
     fn modal(&mut self, ctx: &egui::Context) {

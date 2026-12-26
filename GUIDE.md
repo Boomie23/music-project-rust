@@ -172,9 +172,11 @@
 
 ## Devices and recording
 
-**MIDI routing** Press Ctrl+F8 and choose an incoming channel from 1 to 16. Select a destination or Follow selected channel. Monitoring and pattern recording share the assignment. The typing keyboard still plays the selected sound.
+**MIDI routing** Press Ctrl+F8 and choose an incoming channel from 1 to 16. Select a destination or Follow selected channel. Monitoring and pattern recording share the assignment. The typing keyboard plays the selected sound by default.
 
 **Single / Layer / Split** In Ctrl+F8, choose the first instrument. Layer plays both instruments together. Split plays the first below the split key and the second from that key up. The split starts at C4. Pick a different key from the list. If both destinations point to one track it sounds once. Recording writes each part to its own channel in the current pattern.
+
+**Route typing keys** To try MIDI routing without hardware, check this box in Ctrl+F8 and close the panel. Hold Z S X D C V G B H N J M and comma to play a chromatic octave through the incoming channel shown in the panel. With the default split and C3–C4 range, Z plays the first instrument and comma plays the second. Play several keys together for a chord. R records the notes. The checkbox resets when you open or start a project.
 
 **Sustain pedal** CC64 keeps released notes sounding until pedal up. Each MIDI input channel has its own pedal. Recording stores the longer notes, so the part plays back without a pedal. Tap the same key to retrigger it.
 

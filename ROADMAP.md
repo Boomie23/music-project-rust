@@ -42,7 +42,7 @@ The four integration tasks below passed. MIDI takes subtract channel and master 
 
 ### MIDI layers and splits
 
-Ctrl+F8 routes each hardware input channel to a single destination, a pair of instruments or a pair separated by a split key. Version 10 stores these assignments. Both layers share the same recorded velocity and pedal release. A note that wraps around the pattern must fit on both tracks or the recorder skips the whole pair. Tests cover track removal, undo, legacy import, both window sizes and exact playback after reopening and export. A Windows integration test played CLAP and VST3 instruments together, on opposite sides of C4 and through release.
+Ctrl+F8 routes each hardware input channel to a single destination, a pair of instruments or a pair separated by a split key. Version 10 stores these assignments. Route typing keys optionally plays the selected input across one octave of the computer keyboard. This preference lasts for the current project session. Both layers share the same recorded velocity and pedal release. A note that wraps around the pattern must fit on both tracks or the recorder skips the whole pair. Tests cover track removal, undo, legacy import, both window sizes and exact playback after reopening and export. A Windows integration test played CLAP and VST3 instruments together, on opposite sides of C4 and through release.
 
 ### Channel plug-in workflow
 

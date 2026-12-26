@@ -660,7 +660,25 @@ impl Engine {
     }
     /// Key releases only affect monitored voices, never sequenced notes.
     pub fn monitor(&mut self, p: &Project, focus: usize, channel: u8, key: u8, velocity: u8) {
-        let id = Some((channel, key));
+        self.monitor_targets(
+            p,
+            p.midi_targets(channel, key, focus),
+            channel,
+            key,
+            velocity,
+        );
+    }
+    /// Keep the physical source identity separate from the route. A typing
+    /// key and a hardware key can share an input without stealing releases.
+    pub fn monitor_targets(
+        &mut self,
+        p: &Project,
+        targets: [Option<usize>; 2],
+        source: u8,
+        key: u8,
+        velocity: u8,
+    ) {
+        let id = Some((source, key));
         for voice in &mut self.voices {
             if voice.live == id {
                 voice.live = None;
@@ -687,9 +705,9 @@ impl Engine {
         if velocity == 0 {
             return;
         }
-        for track in p.midi_targets(channel, key, focus).into_iter().flatten() {
+        for track in targets.into_iter().flatten() {
             if track < p.tracks.len() {
-                self.monitor_attack(p, track, channel, key, velocity);
+                self.monitor_attack(p, track, source, key, velocity);
             }
         }
     }

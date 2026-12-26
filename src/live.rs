@@ -10,8 +10,14 @@ const CAPACITY: usize = 512;
 #[derive(Clone, Copy)]
 struct Event {
     channel: u8,
+    route: Option<u8>,
     key: u8,
     velocity: u8,
+}
+impl Event {
+    fn targets(self, project: &Project, focus: usize) -> [Option<usize>; 2] {
+        project.midi_targets(self.route.unwrap_or(self.channel), self.key, focus)
+    }
 }
 #[derive(Default, Clone, Copy)]
 struct Keys {
@@ -22,6 +28,7 @@ struct Keys {
 
 pub struct Buffer {
     keys: [Keys; 16],
+    typing: [Option<Event>; TYPING_KEYS.len()],
     pending: Vec<Event>,
     captured: Vec<(u64, Event, usize)>,
     generation: Option<u64>,
@@ -32,6 +39,7 @@ impl Default for Buffer {
     fn default() -> Self {
         Self {
             keys: Default::default(),
+            typing: Default::default(),
             pending: Vec::with_capacity(CAPACITY),
             captured: Vec::with_capacity(CAPACITY),
             generation: None,
@@ -41,8 +49,17 @@ impl Default for Buffer {
     }
 }
 impl Buffer {
+    fn release_typing(&mut self, index: usize) {
+        if let Some(event) = self.typing[index].take() {
+            self.push(Event {
+                velocity: 0,
+                ..event
+            });
+        }
+    }
     pub fn clear_pending(&mut self) {
         self.keys.fill(Keys::default());
+        self.typing.fill(None);
         self.pending.clear();
     }
     fn push(&mut self, event: Event) {
@@ -82,6 +99,7 @@ impl Buffer {
                 releases &= releases - 1;
                 self.push(Event {
                     channel,
+                    route: None,
                     key,
                     velocity: 0,
                 });
@@ -110,6 +128,7 @@ impl Buffer {
         }
         self.push(Event {
             channel,
+            route: None,
             key,
             velocity,
         });
@@ -127,7 +146,13 @@ impl Buffer {
         }
         self.frame = engine.heard_position(master_frames);
         for e in self.pending.drain(..) {
-            engine.monitor(p, transport.track, e.channel, e.key, e.velocity);
+            engine.monitor_targets(
+                p,
+                e.targets(p, transport.track),
+                e.channel,
+                e.key,
+                e.velocity,
+            );
             if self.generation.is_some() {
                 if self.captured.len() < CAPACITY {
                     self.captured.push((self.frame, e, transport.track));
@@ -163,7 +188,7 @@ impl Take {
                 Held {
                     start: at,
                     velocity: e.velocity,
-                    targets: self.original.midi_targets(e.channel, e.key, track),
+                    targets: e.targets(&self.original, track),
                 },
             );
         }
@@ -208,6 +233,7 @@ impl Take {
 #[derive(Default)]
 pub struct Live {
     pub route_channel: u8,
+    pub typing_octave: Option<u8>,
     pub input: Input,
     pub dialog: bool,
     pub ports: Vec<(String, MidiInputPort)>,
@@ -391,31 +417,67 @@ impl Studio {
             "Recording stopped. No notes added.".into()
         };
     }
-    pub fn record_keys(&mut self, ctx: &egui::Context) {
-        use egui::Key::*;
-        let stop = ctx.input(|i| {
+    pub fn typing_keys(&mut self, ctx: &egui::Context) {
+        let (root, route) = match self.live.typing_octave {
+            Some(octave) => (12 * (octave + 1), Some(self.live.route_channel)),
+            None => (self.project.tracks[self.track].keyboard_root(), None),
+        };
+        ctx.input(|i| {
+            if !i.focused || i.events.is_empty() {
+                return;
+            }
             let mut input = self.live.input.lock().unwrap();
             for event in &i.events {
-                if let egui::Event::Key {
+                let egui::Event::Key {
                     key,
                     pressed,
                     repeat: false,
                     modifiers,
                     ..
                 } = event
+                else {
+                    continue;
+                };
+                let Some(index) = TYPING_KEYS.iter().position(|k| k == key) else {
+                    continue;
+                };
+                if *pressed && !modifiers.command && !modifiers.alt && input.typing[index].is_none()
                 {
-                    if *pressed && modifiers.command {
-                        continue;
-                    }
-                    if let Some(index) = TYPING_KEYS.iter().position(|k| k == key) {
-                        input.push(Event {
-                            channel: 16,
-                            key: self.project.tracks[self.track].keyboard_root() + index as u8,
-                            velocity: if *pressed { 100 } else { 0 },
-                        });
-                    }
+                    let event = Event {
+                        channel: 16,
+                        route,
+                        key: root + index as u8,
+                        velocity: 100,
+                    };
+                    input.typing[index] = Some(event);
+                    input.push(event);
+                } else if !pressed {
+                    input.release_typing(index);
                 }
             }
+        });
+    }
+
+    // A dialog, shortcut or focus loss may consume the key-up event. Release
+    // the original pitch even if the user has since selected another sound.
+    pub fn release_typing(&mut self, ctx: &egui::Context) {
+        if self.live.typing_octave.is_none() && !self.live.recording() {
+            return;
+        }
+        ctx.input(|i| {
+            let mut input = self.live.input.lock().unwrap();
+            for (index, key) in TYPING_KEYS.iter().enumerate() {
+                if !i.focused || !i.key_down(*key) {
+                    input.release_typing(index);
+                }
+            }
+        });
+    }
+
+    pub fn record_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key::*;
+        self.typing_keys(ctx);
+        let stop = ctx.input(|i| {
             i.events.iter().any(|event| {
                 matches!(
                     event,

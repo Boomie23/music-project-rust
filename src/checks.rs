@@ -2172,3 +2172,80 @@ fn rack_review_cancel_selective_load_and_undo_fit_both_windows() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn routed_typing_keys_hold_chords_record_splits_and_release_through_modal_windows() {
+    for size in [[1050., 690.], [1440., 900.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.midi_routes[0] = Some(6);
+        p.midi_layers[0] = Some(MidiLayer {
+            track: 7,
+            split: Some(60),
+        });
+        let mut app = Studio::new(p.clone(), false);
+        let mut audio = engine::Engine::new(engine::RATE, &p);
+        app.live.dialog = true;
+        tap_label(&mut app, &c, size, "Route typing keys");
+        tap_label(&mut app, &c, size, "Close");
+        assert_eq!(app.live.typing_octave, Some(3));
+        assert!(app.undo.is_empty());
+        let key = |key, pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        use egui::Key::{Comma, X, Z};
+        frame(&mut app, &c, vec![key(Z, true), key(Comma, true)], size);
+        capture(&mut app, &mut audio, 0, &[]);
+        for _ in 0..2000 {
+            audio.frame(&p, engine::Mode::Pattern(0), false);
+        }
+        assert!(audio.meters[6] > 0. && audio.meters[7] > 0.);
+        app.live.dialog = true;
+        frame(&mut app, &c, vec![key(Z, false), key(Comma, false)], size);
+        capture(&mut app, &mut audio, 0, &[]);
+        for _ in 0..engine::RATE {
+            audio.frame(&p, engine::Mode::Pattern(0), false);
+        }
+        audio.meters.fill(0.);
+        for _ in 0..256 {
+            audio.frame(&p, engine::Mode::Pattern(0), false);
+        }
+        assert!(audio.meters[6] < 1e-6 && audio.meters[7] < 1e-6);
+        app.live.dialog = false;
+        app.begin_take(engine::RATE);
+        frame(
+            &mut app,
+            &c,
+            vec![key(Z, true), key(X, true), key(Comma, true)],
+            size,
+        );
+        capture(&mut app, &mut audio, 0, &[[0x90, 48, 67]]);
+        capture(&mut app, &mut audio, 1, &[[0x80, 48, 0]]);
+        frame(&mut app, &c, vec![key(Z, false), key(X, false)], size);
+        capture(&mut app, &mut audio, 2, &[]);
+        frame(&mut app, &c, vec![key(Comma, false)], size);
+        capture(&mut app, &mut audio, 4, &[]);
+        app.finish_take();
+        let notes = &app.project.patterns[0].notes;
+        assert_eq!(notes.len(), 4);
+        for (track, pitch, velocity, len) in [
+            (6, 48, 67, 1),
+            (6, 48, 100, 2),
+            (6, 50, 100, 2),
+            (7, 60, 100, 4),
+        ] {
+            assert!(notes.contains(&Note {
+                velocity,
+                ..Note::new(track, 0, pitch, len)
+            }));
+        }
+        app.travel(false);
+        assert_eq!(app.project, p);
+        app.reset(p, None);
+        assert_eq!(app.live.typing_octave, None);
+    }
+}

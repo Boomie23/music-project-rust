@@ -134,6 +134,8 @@ Takes require a free channel and a free pattern note. A pass can span up to eigh
 3. Press **R** or click **Record** at the bottom right. Playback starts immediately from the beginning of the selected pattern. Existing notes keep playing. The editor stays locked to this channel while recording.
 4. Press **Space**, **R**, **Home**, **Esc** or **Stop** to keep the take and release held notes. **Ctrl+Z** undoes the entire take. Edit the notes, save the project or export the result as usual.
 
+To test a split without a controller, choose a pitched channel and press **Ctrl+F8**. Choose **Split**, set a second instrument and enable **Route typing keys**. Leave the typing range at C3–C4. Close the panel, then hold **Z** for the lower instrument and **comma** for the upper one. **Layer** sends both notes to both instruments. Press **R** to record or **Space** to finish a take. The optional typing route follows the input channel shown in Ctrl+F8. It clears when opening or starting a project.
+
 By default all MIDI channels play the selected instrument. In Ctrl+F8 assign each input to one track, layer two sounds or split the keyboard between them. The second track starts at the split key, initially C4. Both destinations share note velocity and pedal timing. A held key releases on its original destinations. The recorder accepts notes C0–B7 and preserves velocity. It subtracts channel and master plug-in buffering from the MIDI timestamps on audio block boundaries and rounds starts and releases to the closest grid line, including sixteenth-note swing. Notes last at least one grid unit and at most one pattern. Notes crossing the loop are split and retrigger at the beginning. Replaying a held key on the same input channel ends its previous note. Sustain (CC64) extends monitored and recorded notes independently on each incoming MIDI channel. Pedal release and reset (CC121) release sustained keys. CC120 and CC123 release held keys for that input channel. Live pitch bends and other controllers are ignored. Press **Ctrl+H** to clear held notes and effect tails across the project. This stops playback and preserves a take in progress. Physical controller timing and hot-plug behavior still need hardware testing.
 
 ## FL Studio project import
@@ -164,7 +166,7 @@ While you edit, the app schedules a recovery snapshot 30 seconds after the first
 
 After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
 
-In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixed channel or follow the selection. Layer records a separate note on both tracks. Split records each key on its own side. If the two choices coincide the note plays once. The computer keyboard always follows the selection. Removing the first destination restores Follow selected channel. Removing the second restores Single.
+In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixed channel or follow the selection. Layer records a separate note on both tracks. Split records each key on its own side. If the two choices coincide the note plays once. The computer keyboard follows the selection by default. Removing the first destination restores Follow selected channel. Removing the second restores Single.
 
 ## Piano Roll editing
 
