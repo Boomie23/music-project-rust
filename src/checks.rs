@@ -1627,7 +1627,7 @@ fn disconnected_channel_slots_are_editable_and_undoable_in_f11() {
             bypass: false,
         };
         p.tracks[3].instrument = Some(fx.clone());
-        p.tracks[3].plugin_fx = Some(fx);
+        p.tracks[3].external.push(ExternalInsert::new(fx));
         let mut a = Studio::new(p.clone(), false);
         a.select(3);
         press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
@@ -1637,7 +1637,7 @@ fn disconnected_channel_slots_are_editable_and_undoable_in_f11() {
         assert_eq!(a.undo.len(), 1);
         tap_label(&mut a, &ctx, size, "Channel effect");
         tap_label(&mut a, &ctx, size, "Remove");
-        assert!(a.project.tracks[3].plugin_fx.is_none());
+        assert!(a.project.tracks[3].external.is_empty());
         assert_eq!(a.undo.len(), 2);
         tap_label(&mut a, &ctx, size, "Close");
         assert!(!a.plugins.open);
@@ -1648,7 +1648,7 @@ fn disconnected_channel_slots_are_editable_and_undoable_in_f11() {
             .channel_hosts
             .paths(&p)
             .iter()
-            .all(|s| s.instrument.is_none() && s.effect.is_none()));
+            .all(|s| s.instrument.is_none() && s.effects.iter().all(Option::is_none)));
     }
 }
 
@@ -1765,14 +1765,14 @@ fn external_wet_editor_draw_cancel_remove_and_undo() {
     for size in [[1050., 690.], [1440., 900.]] {
         let ctx = Context::default();
         let mut p = Project::empty();
-        p.tracks[0].plugin_fx = Some(MasterEffect {
+        p.tracks[0].external.push(ExternalInsert::new(MasterEffect {
             id: "CLAP/wet".into(),
             name: "Unavailable insert".into(),
             state: Default::default(),
             parameters: Default::default(),
             wet: 0,
             bypass: false,
-        });
+        }));
         assert!(!p.uses_channels());
         let mut a = Studio::new(p.clone(), false);
         press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
@@ -1801,7 +1801,7 @@ fn external_wet_editor_draw_cancel_remove_and_undo() {
         }
         assert_eq!(a.project, p);
         tap(&mut a, "Apply automation");
-        assert_eq!(a.project.tracks[0].plugin_mix.0.len(), 1);
+        assert_eq!(a.project.tracks[0].external[0].mix.0.len(), 1);
         assert!(a.project.uses_channels());
         assert_eq!(a.undo.len(), 1);
         let automated = a.project.clone();
@@ -1810,10 +1810,59 @@ fn external_wet_editor_draw_cancel_remove_and_undo() {
         tap(&mut a, "Cancel");
         assert_eq!(a.project, automated);
         tap(&mut a, "Remove");
-        assert!(a.project.tracks[0].plugin_mix.0.is_empty());
+        assert!(a.project.tracks[0].external.is_empty());
         a.travel(false);
         assert_eq!(a.project, automated);
         a.travel(false);
         assert_eq!(a.project, p);
+    }
+}
+
+#[test]
+fn reorder_external_inserts_keeps_automation_and_removes_only_the_selected_slot() {
+    for size in [[1050., 690.], [1440., 900.]] {
+        let ctx = Context::default();
+        let mut p = Project::empty();
+        for n in 0..MAX_EXTERNAL {
+            let mut item = ExternalInsert::new(MasterEffect {
+                id: format!("CLAP/plugin-{n}"),
+                name: format!("Processor number {}", n + 1),
+                state: vec![n as u8].into(),
+                parameters: Default::default(),
+                wet: 45 + n as u8,
+                bypass: false,
+            });
+            item.mix.edit(n, Some((n + 1) as i16));
+            p.tracks[0].external.push(item);
+        }
+        let mut a = Studio::new(p.clone(), false);
+        press(&mut a, &ctx, egui::Key::F11, Modifiers::NONE);
+        let tap = |a: &mut Studio, label| tap_label(a, &ctx, size, label);
+        tap(&mut a, "Channel effect");
+        tap(&mut a, "Later");
+        let mut reordered = p.clone();
+        reordered.tracks[0].external.swap(0, 1);
+        assert_eq!(a.project, reordered);
+        assert_eq!(a.undo.len(), 1);
+        tap(&mut a, "Bypass");
+        assert!(a.project.tracks[0].external[1].effect.bypass);
+        tap(&mut a, "Earlier");
+        assert_eq!(
+            a.project.tracks[0].external[0].mix,
+            p.tracks[0].external[0].mix
+        );
+        tap(&mut a, "10");
+        tap(&mut a, "Remove");
+        assert_eq!(a.project.tracks[0].external.len(), 9);
+        assert_eq!(a.project.tracks[0].external[8], p.tracks[0].external[8]);
+        tap(&mut a, "+ Add");
+        tap(&mut a, "Close");
+        assert_eq!(a.undo.len(), 4);
+        for _ in 0..4 {
+            a.travel(false);
+        }
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, reordered);
     }
 }

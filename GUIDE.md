@@ -154,7 +154,7 @@
 
 **Instrument** One mono or stereo plug-in plays the channel’s notes and velocities in place of its built-in sound. MIDI out selects a note channel inside the plug-in. Bypass brings the original sound back. Play the pattern or close F11 to use the typing keyboard.
 
-**Channel effect** One stereo processor acts on this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
+**Channel effect** Use + Add to append up to ten stereo effects. Click a number to select an insert. Earlier and Later move it with its wet automation. A × marks an inactive insert. Each processor receives the previous slot’s output. The chain processes this track’s voice and Playlist audio before the built-in effects. To process incoming group audio, use the built-in mixer chain. Master processes the complete mix.
 
 **Automate wet** In F11, choose Channel effect and click Automate wet. Select a bar, draw the blend and right-click to erase points. Apply automation commits the curve as one edit. SONG follows the curve. PAT uses the Wet slider. Remove deletes the effect and its curve together.
 

@@ -1940,7 +1940,7 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
         bypass: false,
     };
     p.tracks[0].instrument = Some(plugin.clone());
-    p.tracks[0].plugin_fx = Some(plugin);
+    p.tracks[0].external.push(ExternalInsert::new(plugin));
     p.midi_routes[7] = Some(0);
     p.tracks[0].note_channel = 15;
     p.patterns[0].notes.push(Note::new(0, 0, 45, 2));
@@ -1950,20 +1950,21 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
     broken.tracks[0].note_channel = 16;
     assert!(broken.save(&path).is_err());
     broken = p.clone();
-    broken.tracks[0].plugin_fx.as_mut().unwrap().id.clear();
+    broken.tracks[0].external[0].effect.id.clear();
     assert!(broken.save(&path).is_err());
     broken = p.clone();
-    broken.tracks[0].plugin_mix.edit(3, Some(101));
+    broken.tracks[0].external[0].mix.edit(3, Some(101));
     assert!(broken.save(&path).is_err());
-    broken.tracks[0].plugin_mix.edit(3, Some(52));
-    broken.tracks[0].plugin_fx = None;
+    broken.tracks[0].external[0].mix.edit(3, Some(52));
+    let copy = broken.tracks[0].external[0].clone();
+    broken.tracks[0].external.resize(MAX_EXTERNAL + 1, copy);
     assert!(broken.save(&path).is_err());
     assert_eq!(Project::load(&path).unwrap(), p);
     std::fs::write(&wave, b"existing").unwrap();
     assert!(export(&p, Mode::Pattern(0), &wave).is_err());
     assert_eq!(std::fs::read(&wave).unwrap(), b"existing");
     p.tracks[0].instrument.as_mut().unwrap().bypass = true;
-    p.tracks[0].plugin_fx.as_mut().unwrap().wet = 0;
+    p.tracks[0].external[0].effect.wet = 0;
     export(&p, Mode::Pattern(0), &wave).unwrap();
     assert!(hound::WavReader::open(&wave)
         .unwrap()
@@ -1975,4 +1976,62 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
     assert!(Project::load(&path).is_err());
     std::fs::remove_file(path).unwrap();
     std::fs::remove_file(wave).unwrap();
+}
+
+#[test]
+fn version_nine_insert_migrates_with_its_lane_and_never_uses_ambiguous_chains() {
+    let path = temp("migrate-external.music");
+    let mut baseline = Project::empty();
+    let mut old = serde_json::to_value(&baseline).unwrap();
+    old["version"] = 9.into();
+    let fx = MasterEffect {
+        id: "CLAP/legacy".into(),
+        name: "Legacy".into(),
+        state: vec![0, 12, 17, 255].into(),
+        parameters: vec![EffectValue {
+            id: 27,
+            normalized: 0.75,
+        }]
+        .into(),
+        wet: 0,
+        bypass: false,
+    };
+    let mut mix = Lane::default();
+    mix.edit(4, Some(91));
+    old["tracks"][2]["plugin_fx"] = serde_json::to_value(&fx).unwrap();
+    old["tracks"][2]["plugin_mix"] = serde_json::to_value(&mix).unwrap();
+    let saved = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&path, &saved).unwrap();
+    baseline.tracks[2]
+        .external
+        .push(ExternalInsert { effect: fx, mix });
+    let mut loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded, baseline);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert!(loaded.uses_channels());
+    let insert = loaded.tracks[2].external[0].clone();
+    loaded.tracks[2].external.resize(MAX_EXTERNAL, insert);
+    loaded.tracks[2].external[7].effect.bypass = true;
+    loaded.tracks[2].external[9].mix.edit(7, Some(11));
+    loaded.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), loaded);
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json["version"], 10);
+    assert!(json["tracks"][2].get("plugin_fx").is_none());
+    assert!(json["tracks"][2].get("plugin_mix").is_none());
+    let invalid = |value: &serde_json::Value| {
+        std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err());
+    };
+    let mut ambiguous = old.clone();
+    ambiguous["tracks"][2]["external"] = json["tracks"][2]["external"].clone();
+    invalid(&ambiguous);
+    ambiguous["version"] = 10.into();
+    invalid(&ambiguous);
+    old["tracks"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("plugin_fx");
+    invalid(&old);
+    std::fs::remove_file(path).unwrap();
 }

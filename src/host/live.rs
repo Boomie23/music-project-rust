@@ -1,10 +1,11 @@
 //! Fixed-capacity single-producer/single-consumer queues. The callback
 //! only copies complete packets and never waits on the processing worker.
+use super::channel::MixBlock;
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 const CAPACITY: usize = 64;
 struct Slot {
-    mix: [std::sync::atomic::AtomicU32; BLOCK],
+    mix: Vec<[std::sync::atomic::AtomicU32; BLOCK]>,
     notes: [std::sync::atomic::AtomicU32; MAX_EVENTS],
     count: AtomicUsize,
     samples: [AtomicU64; BLOCK],
@@ -17,13 +18,15 @@ struct Queue {
     slots: Vec<Slot>,
 }
 impl Queue {
-    fn new() -> Self {
+    fn new(inserts: usize) -> Self {
         Self {
             read: 0.into(),
             write: 0.into(),
             slots: (0..CAPACITY)
                 .map(|_| Slot {
-                    mix: std::array::from_fn(|_| 0.into()),
+                    mix: (0..inserts)
+                        .map(|_| std::array::from_fn(|_| 0.into()))
+                        .collect(),
                     notes: std::array::from_fn(|_| 0.into()),
                     count: 0.into(),
                     samples: std::array::from_fn(|_| 0.into()),
@@ -42,7 +45,7 @@ impl Queue {
         seq: u64,
         audio: &Audio,
         notes: &[NoteEvent],
-        mix: Option<&[f32; BLOCK]>,
+        mix: Option<&[MixBlock]>,
     ) -> bool {
         let w = self.write.load(Relaxed);
         if w.wrapping_sub(self.read.load(Acquire)) >= CAPACITY {
@@ -53,7 +56,7 @@ impl Queue {
         slot.seq.store(seq, Relaxed);
         slot.count.store(notes.len(), Relaxed);
         if let Some(mix) = mix {
-            for (v, w) in slot.mix.iter().zip(mix) {
+            for (v, w) in slot.mix.iter().flatten().zip(mix.iter().flatten()) {
                 v.store(w.to_bits(), Relaxed);
             }
         }
@@ -73,7 +76,7 @@ impl Queue {
         &self,
         expected: Option<(u64, u64)>,
         dst: &mut Audio,
-        mut events: Option<(&mut Vec<NoteEvent>, &mut [f32; BLOCK])>,
+        mut events: Option<(&mut Vec<NoteEvent>, &mut [MixBlock])>,
     ) -> Option<(u64, u64)> {
         // Drop stale packets, but never consume a result from the future.
         for _ in 0..CAPACITY {
@@ -89,7 +92,7 @@ impl Queue {
             let accept = expected.is_none_or(|want| key == want);
             if accept {
                 if let Some((notes, mix)) = events.take() {
-                    for (dst, v) in mix.iter_mut().zip(&slot.mix) {
+                    for (dst, v) in mix.iter_mut().flatten().zip(slot.mix.iter().flatten()) {
                         *dst = f32::from_bits(v.load(Relaxed));
                     }
                     notes.clear();
@@ -147,7 +150,7 @@ impl Drop for Monitor {
 }
 
 pub struct Live {
-    mix: [f32; BLOCK],
+    mix: Vec<MixBlock>,
     shared: Arc<Pipes>,
     input: Audio,
     output: Audio,
@@ -165,26 +168,31 @@ impl Live {
         Self::worker(
             buffer,
             session.info.latency as usize,
+            0,
             move |audio, reset, _, _| session.process(audio, reset),
         )
     }
-    pub fn channel(mut pair: Pair, buffer: usize) -> (Self, Monitor) {
-        Self::worker(buffer, pair.latency(), move |audio, reset, notes, mix| {
-            pair.process_mix(audio, reset, notes, mix)
-        })
+    pub fn channel(mut chain: ChannelChain, buffer: usize) -> (Self, Monitor) {
+        Self::worker(
+            buffer,
+            chain.latency(),
+            chain.mix_count(),
+            move |audio, reset, notes, mix| chain.process_mix(audio, reset, notes, mix),
+        )
     }
     fn worker(
         buffer: usize,
         delay: usize,
-        mut run: impl FnMut(&Audio, bool, &[NoteEvent], &[f32; BLOCK]) -> Result<Audio, String>
+        inserts: usize,
+        mut run: impl FnMut(&Audio, bool, &[NoteEvent], &[MixBlock]) -> Result<Audio, String>
             + Send
             + 'static,
     ) -> (Self, Monitor) {
         let lead = (buffer.clamp(512, 2048) * 2 + 1024).next_multiple_of(BLOCK);
         let latency = lead + delay;
         let shared = Arc::new(Pipes {
-            input: Queue::new(),
-            output: Queue::new(),
+            input: Queue::new(inserts),
+            output: Queue::new(0),
             epoch: 0.into(),
             stopped: false.into(),
             failed: false.into(),
@@ -194,7 +202,7 @@ impl Live {
         let worker = shared.clone();
         std::thread::spawn(move || {
             let mut input = SILENCE;
-            let mut mix = [0.; BLOCK];
+            let mut mix = vec![[0.; BLOCK]; inserts];
             let mut notes = Vec::with_capacity(MAX_EVENTS);
             let mut next = (0, 0);
             while !worker.stopped.load(Acquire) {
@@ -226,7 +234,7 @@ impl Live {
         (
             Self {
                 shared: shared.clone(),
-                mix: [0.; BLOCK],
+                mix: vec![[0.; BLOCK]; inserts],
                 epoch: 0,
                 input: SILENCE,
                 output: SILENCE,
@@ -245,7 +253,7 @@ impl Live {
         self.valid = false;
     }
     pub fn process(&mut self, sample: [f32; 2], wet: u8) -> [f32; 2] {
-        self.process_notes(sample, wet, &[], 1.)
+        self.process_notes(sample, wet, &[], |_| 1.)
             .map(|v| v.clamp(-1., 1.))
     }
     pub(crate) fn process_notes(
@@ -253,7 +261,7 @@ impl Live {
         sample: [f32; 2],
         wet: u8,
         notes: &[NoteEvent],
-        mix: f32,
+        mix: impl Fn(usize) -> f32,
     ) -> [f32; 2] {
         let frame = self.frame;
         let offset = frame % BLOCK;
@@ -277,7 +285,9 @@ impl Live {
             }
         }
         self.input[offset] = sample;
-        self.mix[offset] = mix;
+        for (i, dst) in self.mix.iter_mut().enumerate() {
+            dst[offset] = mix(i);
+        }
         if offset + 1 == BLOCK {
             self.shared.input.push_notes(
                 self.epoch,
@@ -303,7 +313,7 @@ mod tests {
     use super::*;
     #[test]
     fn bounded_queues_reject_overflow_skip_stale_and_preserve_future_audio() {
-        let q = Queue::new();
+        let q = Queue::new(0);
         for n in 0..CAPACITY {
             assert!(q.push(2, n as u64, &[[n as f32, -0.5]; BLOCK]));
         }

@@ -172,8 +172,13 @@ unsafe extern "C" fn process(p: *const clap_plugin, b: *const clap_process) -> i
     for i in 0..(*b).frames_count as usize {
         for ch in 0..2 {
             let x = *(*(*(*b).audio_inputs).data32.add(ch)).add(i);
-            *(*(*(*b).audio_outputs).data32.add(ch)).add(i) =
-                s.history[0][ch] * (s.gain as f32 / 100.);
+            // Preset byte 255 is a test-only hard clip, making insert order audible.
+            let delayed = s.history[0][ch];
+            *(*(*(*b).audio_outputs).data32.add(ch)).add(i) = if s.gain == 255 {
+                delayed.clamp(-0.25, 0.25)
+            } else {
+                delayed * (s.gain as f32 / 100.)
+            };
             s.history[0][ch] = s.history[1][ch];
             s.history[1][ch] = x;
         }

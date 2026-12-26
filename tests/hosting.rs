@@ -334,10 +334,10 @@ fn channel_project(module: &str) -> (Project, Vec<Paths>) {
     let mut fx = run("probe.clap", None).info.effect.clone();
     fx.state = vec![25].into();
     fx.wet = 50;
-    p.tracks[0].plugin_fx = Some(fx);
+    p.tracks[0].external.push(ExternalInsert::new(fx));
     paths[0] = Paths {
         instrument: Some(instrument),
-        effect: Some(fixture("probe.clap")),
+        effects: vec![Some(fixture("probe.clap"))],
     };
     p.arrangement[0][0] = Some(0);
     p.patterns[0].notes.push(Note {
@@ -377,7 +377,7 @@ fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
         // Equivalent stereo test pulse: velocity 127 and channel 8, 50% wet at gain 0.25.
         let mut reference = loaded.clone();
         reference.tracks[0].instrument = None;
-        reference.tracks[0].plugin_fx = None;
+        reference.tracks[0].external.clear();
         reference.patterns[0].notes.remove(0);
         let mut wav = Track::new(Sound::Sample);
         wav.sample = Some(
@@ -425,7 +425,7 @@ fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
         assert!(engine::export_with_effect(&loaded, Mode::Song, &file, master()).is_err());
         compare(&file);
         let mut broken = paths;
-        broken[0].effect = Some(fixture("exit.clap"));
+        broken[0].effects[0] = Some(fixture("exit.clap"));
         let channels = Channels::open(app(), &loaded, &broken, RATE).unwrap();
         assert!(
             engine::export_with_channels(&loaded, Mode::Song, &file, master(), Some(channels))
@@ -501,7 +501,7 @@ fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
     paths[1].instrument = Some(fixture("notes.vst3"));
     let mut e = Engine::new(RATE, &p);
     for crash in [true, false] {
-        paths[0].effect = Some(fixture(if crash { "exit.clap" } else { "probe.clap" }));
+        paths[0].effects[0] = Some(fixture(if crash { "exit.clap" } else { "probe.clap" }));
         let (channels, issues) = Channels::available(app(), &p, &paths, RATE);
         assert!(issues.is_empty());
         assert!(
@@ -543,11 +543,21 @@ fn channel_crash_preserves_the_other_worker_and_reloads_the_pair() {
 fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
     use music_project::engine::{self, Engine, LiveChannels, Mode, RATE};
     use std::time::{Duration, Instant};
-    let (mut p, paths) = channel_project("notes.clap");
-    p.tracks[0].plugin_fx.as_mut().unwrap().wet = 0;
-    p.tracks[0].plugin_mix.edit(1, Some(0));
-    p.tracks[0].plugin_mix.edit(2, Some(100));
-    p.tracks[0].plugin_mix.edit(3, Some(100));
+    let (mut p, mut paths) = channel_project("notes.clap");
+    p.tracks[0].external[0].effect.wet = 0;
+    p.tracks[0].external[0].mix.edit(1, Some(0));
+    p.tracks[0].external[0].mix.edit(2, Some(100));
+    p.tracks[0].external[0].mix.edit(3, Some(100));
+    // Two independently moving curves, separated by an unbound bypassed slot.
+    let mut skipped = p.tracks[0].external[0].clone();
+    skipped.effect.bypass = true;
+    p.tracks[0].external.push(skipped);
+    let mut third = p.tracks[0].external[0].clone();
+    third.effect.state = vec![50].into();
+    third.mix.edit(2, Some(12));
+    third.mix.edit(3, Some(70));
+    p.tracks[0].external.push(third);
+    paths[0].effects.extend([None, Some(fixture("probe.clap"))]);
     let path = fixture("wet.music");
     let file = fixture("wet.wav");
     p.save(&path).unwrap();
@@ -561,6 +571,7 @@ fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
     assert!(samples[3200 * 2] > 3 * samples[6250 * 2]);
     let (bank, m) = LiveChannels::prepare(load(), 512);
     let latency = bank.latency;
+    assert_eq!(latency, 2048 + 4);
     let monitor = m[0].as_ref().unwrap();
     let mut e = Engine::new(RATE, &loaded);
     e.replace_channels(Some(bank));
@@ -595,6 +606,108 @@ fn external_wet_follows_the_song_clock_before_and_after_latency_compensation() {
     assert!(pcm[3200 * 2] > samples[3200 * 2]);
     drop(pat);
     for f in [path, file] {
+        std::fs::remove_file(f).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "Build test modules with scripts/test-host.ps1"]
+fn external_chain_order_reopen_and_nested_bus_stems_match_reference_samples() {
+    use music_project::engine::{self, Mode, RATE};
+    let (mut p, mut paths) = channel_project("notes.vst3");
+    let vst = run("gain.vst3", None);
+    let mut gain = vst.info.effect.clone();
+    gain.parameters = vec![EffectValue {
+        id: vst.controls().unwrap()[0].id,
+        normalized: 0.5,
+    }]
+    .into();
+    let mut half = p.tracks[0].external[0].clone();
+    half.effect.wet = 100;
+    half.effect.state = vec![50].into();
+    let mut clip = half.clone();
+    clip.effect.state = vec![255].into();
+    let mut skipped = half.clone();
+    skipped.effect.bypass = true;
+    p.tracks[0].external = vec![half, skipped, clip, ExternalInsert::new(gain)];
+    paths[0].effects = vec![
+        Some(fixture("probe.clap")),
+        None,
+        Some(fixture("probe.clap")),
+        Some(fixture("gain.vst3")),
+    ];
+    p.tracks[0].output = Some(2);
+    p.tracks[2].output = Some(1);
+    p.tracks[2].chain.push(EffectSlot::new(Processor::Drive));
+    p.tracks[1].name = "Nested".into();
+    p.tracks[1].pan_lane.edit(4, Some(46));
+    p.patterns[0].notes.push(Note::new(1, 2, 47, 1));
+    let project = fixture("ordered.music");
+    let file = fixture("ordered.wav");
+    let expected = fixture("ordered-reference.wav");
+    let mut previous = None;
+    for reverse in [false, true] {
+        if reverse {
+            p.tracks[0].external.swap(0, 2);
+        }
+        p.save(&project).unwrap();
+        let loaded = Project::load(&project).unwrap();
+        assert_eq!(loaded, p);
+        let load = || Some(Channels::open(app(), &loaded, &paths, RATE).unwrap());
+        engine::export_with_channels(&loaded, Mode::Song, &file, None, load()).unwrap();
+        let data = std::fs::read(&file).unwrap();
+        if let Some(first) = previous.take() {
+            assert!(data != first, "nonlinear insert order was ignored");
+        }
+        let mut reference = loaded.clone();
+        reference.tracks[0].external.clear();
+        reference.tracks[0].instrument = None;
+        reference.patterns[0].notes.remove(0);
+        let mut pulse = Track::new(Sound::Sample);
+        // Input (1, 0.5). Half before the clipper gives 0.25 on both sides.
+        // Clipping first gives 0.125 after the half gain. VST3 halves both.
+        pulse.sample = Some(
+            Sample {
+                rate: RATE,
+                pcm: vec![if reverse { 2048 } else { 4096 }; 6000],
+                right: vec![],
+            }
+            .into(),
+        );
+        reference.place_audio(pulse, 0, 1, 1, 2).unwrap();
+        engine::export(&reference, Mode::Song, &expected).unwrap();
+        assert!(
+            data == std::fs::read(&expected).unwrap(),
+            "unexpected compensated mix, reverse={reverse}"
+        );
+        let folder = engine::export_stems_with_channels(
+            &loaded,
+            Mode::Song,
+            file.parent().unwrap(),
+            None,
+            load(),
+            |_| true,
+        )
+        .unwrap();
+        assert!(data == std::fs::read(folder.join("00 Mix.wav")).unwrap());
+        let mut reader = hound::WavReader::open(folder.join("02 Nested.wav")).unwrap();
+        assert_eq!(
+            reader.samples::<f32>().position(|v| v.unwrap() != 0.),
+            Some(6000)
+        );
+        drop(reader);
+        for name in ["00 Mix.wav", "02 Nested.wav", "FX Echo.wav"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        std::fs::remove_dir(folder).unwrap();
+        previous = Some(data);
+    }
+    paths[0].effects[2] = None;
+    let Err(error) = Channels::open(app(), &p, &paths, RATE) else {
+        panic!("missing slot accepted");
+    };
+    assert!(error.contains("insert 3"), "{error}");
+    for f in [project, file, expected] {
         std::fs::remove_file(f).unwrap();
     }
 }

@@ -9,7 +9,8 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 9;
+pub const VERSION: u8 = 10;
+pub const MAX_EXTERNAL: usize = 10;
 pub const MAX_EFFECTS: usize = 10;
 pub const MAX_AUDIO_CLIPS: usize = 512;
 pub const AUDIO_CLOCK: u32 = 48_000;
@@ -344,14 +345,37 @@ impl EffectSlot {
     }
 }
 
+/// A plug-in and its automation are one item, even across a reorder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExternalInsert {
+    pub effect: MasterEffect,
+    #[serde(default, skip_serializing_if = "Lane::empty")]
+    pub mix: Lane,
+}
+impl ExternalInsert {
+    pub fn new(effect: MasterEffect) -> Self {
+        Self {
+            effect,
+            mix: Lane::default(),
+        }
+    }
+    pub fn active(&self) -> Option<&MasterEffect> {
+        let fx = &self.effect;
+        (!fx.bypass && (fx.wet != 0 || !self.mix.0.is_empty())).then_some(fx)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instrument: Option<MasterEffect>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plugin_fx: Option<MasterEffect>,
-    #[serde(default, skip_serializing_if = "Lane::empty")]
-    pub plugin_mix: Lane,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external: Vec<ExternalInsert>,
+    // Read the two v9 fields without building a second copy of embedded audio.
+    #[serde(default, skip_serializing, rename = "plugin_fx")]
+    legacy_fx: Option<MasterEffect>,
+    #[serde(default, skip_serializing, rename = "plugin_mix")]
+    legacy_mix: Lane,
     #[serde(default)]
     pub note_channel: u8,
     /// None feeds the master. Otherwise the post-fader output feeds a channel.
@@ -547,10 +571,16 @@ impl Track {
     pub fn active_instrument(&self) -> Option<&MasterEffect> {
         self.instrument.as_ref().filter(|s| !s.bypass)
     }
-    pub fn active_plugin_fx(&self) -> Option<&MasterEffect> {
-        self.plugin_fx
-            .as_ref()
-            .filter(|s| !s.bypass && (s.wet != 0 || !self.plugin_mix.0.is_empty()))
+    pub fn active_inserts(&self) -> impl Iterator<Item = (usize, &MasterEffect)> {
+        self.external
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| Some((i, s.active()?)))
+    }
+    fn plugins(&self) -> impl Iterator<Item = &MasterEffect> {
+        self.instrument
+            .iter()
+            .chain(self.external.iter().map(|s| &s.effect))
     }
     pub fn zone_index(&self, key: u8, velocity: u8) -> Option<usize> {
         self.zones.iter().position(|z| z.matches(key, velocity))
@@ -630,8 +660,9 @@ impl Track {
             chain: vec![],
             output: None,
             instrument: None,
-            plugin_fx: None,
-            plugin_mix: Lane::default(),
+            external: Vec::new(),
+            legacy_fx: None,
+            legacy_mix: Lane::default(),
             note_channel: 0,
             level_lane: Lane::default(),
             pan_lane: Lane::default(),
@@ -833,7 +864,7 @@ impl Project {
     pub fn uses_channels(&self) -> bool {
         self.tracks
             .iter()
-            .any(|t| t.active_instrument().is_some() || t.active_plugin_fx().is_some())
+            .any(|t| t.active_instrument().is_some() || t.active_inserts().next().is_some())
     }
     pub fn active_effect(&self) -> Option<&MasterEffect> {
         self.master_fx.as_ref().filter(|e| !e.bypass && e.wet > 0)
@@ -1349,10 +1380,16 @@ impl Project {
             if t.note_channel >= 16 {
                 return Err("Invalid instrument MIDI channel.".into());
             }
-            for plugin in t.instrument.iter().chain(&t.plugin_fx) {
+            if t.external.len() > MAX_EXTERNAL
+                || t.legacy_fx.is_some()
+                || !t.legacy_mix.0.is_empty()
+            {
+                return Err("Invalid external insert layout.".into());
+            }
+            for plugin in t.plugins() {
                 plugin.validate()?;
             }
-            if !t.plugin_mix.valid(0) || (t.plugin_fx.is_none() && !t.plugin_mix.0.is_empty()) {
+            if t.external.iter().any(|s| !s.mix.valid(0)) {
                 return Err("Invalid external channel wet mix automation.".into());
             }
             if t.output
@@ -1466,10 +1503,24 @@ impl Project {
             }
             p.version = 2;
         }
+        if p.version < 10 && p.tracks.iter().any(|t| !t.external.is_empty()) {
+            return Err("External insert chains require version 10.".into());
+        }
+        if p.version == 9 {
+            for track in &mut p.tracks {
+                if let Some(effect) = track.legacy_fx.take() {
+                    track.external.push(ExternalInsert {
+                        effect,
+                        mix: std::mem::take(&mut track.legacy_mix),
+                    });
+                }
+            }
+            p.version = VERSION;
+        }
         if matches!(p.version, 2..=8) {
             if p.tracks
                 .iter()
-                .any(|t| t.instrument.is_some() || t.plugin_fx.is_some() || t.note_channel != 0)
+                .any(|t| t.instrument.is_some() || t.legacy_fx.is_some() || t.note_channel != 0)
                 || p.midi_routes.iter().any(Option::is_some)
             {
                 return Err("Channel plug-ins require version 9.".into());
@@ -1504,11 +1555,7 @@ impl Project {
         let states: usize = self
             .master_fx
             .iter()
-            .chain(
-                self.tracks
-                    .iter()
-                    .flat_map(|t| t.instrument.iter().chain(&t.plugin_fx)),
-            )
+            .chain(self.tracks.iter().flat_map(Track::plugins))
             .map(|fx| fx.state.len())
             .sum();
         if values.saturating_add(states) > 10_000_000 {

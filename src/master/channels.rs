@@ -1,6 +1,6 @@
 //! Channel plugs share F11's trusted-path review, editor and control workflow.
 use super::*;
-use music_project::host::{Channels, Paths};
+use music_project::host::{ChannelConfig, Channels, Paths};
 use std::sync::Weak;
 
 #[derive(Default, Copy, Clone, PartialEq)]
@@ -8,34 +8,48 @@ pub(super) enum Slot {
     #[default]
     Master,
     Instrument(usize),
-    Effect(usize),
+    Effect(usize, usize),
 }
 impl Slot {
     pub(super) fn valid(self, p: &Project) -> bool {
         match self {
             Self::Master => true,
-            Self::Instrument(i) | Self::Effect(i) => i < p.tracks.len(),
+            Self::Instrument(i) => i < p.tracks.len(),
+            Self::Effect(i, j) => {
+                j < MAX_EXTERNAL && p.tracks.get(i).is_some_and(|t| j <= t.external.len())
+            }
         }
     }
-    pub(super) fn on_track(self, i: usize) -> Self {
+    pub(super) fn on_track(self, i: usize, p: &Project) -> Self {
         match self {
             Self::Master => self,
             Self::Instrument(_) => Self::Instrument(i),
-            Self::Effect(_) => Self::Effect(i),
+            Self::Effect(track, j) => {
+                Self::Effect(i, if i == track && self.valid(p) { j } else { 0 })
+            }
         }
     }
     pub(super) fn get(self, p: &Project) -> Option<&MasterEffect> {
         match self {
             Self::Master => p.master_fx.as_ref(),
             Self::Instrument(i) => p.tracks.get(i)?.instrument.as_ref(),
-            Self::Effect(i) => p.tracks.get(i)?.plugin_fx.as_ref(),
+            Self::Effect(i, j) => Some(&p.tracks.get(i)?.external.get(j)?.effect),
         }
     }
     pub(super) fn set(self, p: &mut Project, fx: Option<MasterEffect>) {
         match self {
             Self::Master => p.master_fx = fx,
             Self::Instrument(i) => p.tracks[i].instrument = fx,
-            Self::Effect(i) => p.tracks[i].plugin_fx = fx,
+            Self::Effect(i, j) => {
+                let inserts = &mut p.tracks[i].external;
+                match fx {
+                    Some(fx) if j == inserts.len() => inserts.push(ExternalInsert::new(fx)),
+                    Some(fx) => inserts[j].effect = fx,
+                    None => {
+                        inserts.remove(j);
+                    }
+                }
+            }
         }
     }
 }
@@ -61,7 +75,7 @@ type LiveSetup = (
     Vec<Option<Monitor>>,
     Vec<(usize, String)>,
 );
-type Signature = Vec<(Option<MasterEffect>, Option<MasterEffect>)>;
+type Signature = Vec<ChannelConfig>;
 #[derive(Default)]
 pub(crate) struct ChannelHosts {
     approved: Vec<Approval>,
@@ -103,34 +117,26 @@ impl ChannelHosts {
         (0..p.tracks.len())
             .map(|i| Paths {
                 instrument: path(Slot::Instrument(i)),
-                effect: path(Slot::Effect(i)),
+                effects: (0..p.tracks[i].external.len())
+                    .map(|j| path(Slot::Effect(i, j)))
+                    .collect(),
             })
             .collect()
     }
     fn current(&self, p: &Project, device: Option<usize>) -> bool {
-        fn same(a: Option<&MasterEffect>, b: Option<&MasterEffect>) -> bool {
-            match (a, b) {
-                (None, None) => true,
-                (Some(a), Some(b)) => {
-                    a.id == b.id
-                        && a.wet == b.wet
-                        && Arc::ptr_eq(&a.state, &b.state)
-                        && Arc::ptr_eq(&a.parameters, &b.parameters)
-                }
-                _ => false,
-            }
-        }
         self.device == device
             && self.snapshot.as_ref().is_some_and(|sig| {
                 sig.len() == p.tracks.len()
-                    && sig.iter().zip(&p.tracks).all(|((a, b), t)| {
-                        same(a.as_ref(), t.active_instrument())
-                            && same(b.as_ref(), t.active_plugin_fx())
-                    })
+                    && sig.iter().zip(&p.tracks).all(|(s, t)| s.matches(t, true))
             })
     }
     fn failed(&mut self, p: &Project, i: usize) {
-        for slot in [Slot::Instrument(i), Slot::Effect(i)] {
+        let slots = std::iter::once(Slot::Instrument(i)).chain(
+            p.tracks[i]
+                .active_inserts()
+                .map(|(j, _)| Slot::Effect(i, j)),
+        );
+        for slot in slots {
             if let Some(fx) = slot.get(p) {
                 if let Some(a) = self.approved.iter_mut().find(|a| a.matches(slot, fx)) {
                     a.failed = true;
@@ -170,17 +176,7 @@ impl Studio {
         let p = &self.project;
         if !h.current(p, device) {
             h.device = device;
-            h.snapshot = Some(
-                p.tracks
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.active_instrument().cloned(),
-                            t.active_plugin_fx().cloned(),
-                        )
-                    })
-                    .collect(),
-            );
+            h.snapshot = Some(p.tracks.iter().map(ChannelConfig::snapshot).collect());
             h.pending = None;
             let detach = !h.monitors.is_empty();
             h.monitors.clear();
@@ -190,10 +186,7 @@ impl Studio {
                 d.channels(None);
             }
             let paths = h.paths(p);
-            if p.tracks.iter().zip(&paths).any(|(t, x)| {
-                t.active_instrument().is_some() && x.instrument.is_some()
-                    || t.active_plugin_fx().is_some() && x.effect.is_some()
-            }) {
+            if p.tracks.iter().zip(&paths).any(|(t, x)| x.connected(t)) {
                 let (tx, rx) = mpsc::channel();
                 h.pending = Some(rx);
                 let rate = d.rate;
@@ -264,7 +257,7 @@ impl Studio {
         }
     }
     pub(super) fn wet_panel(&mut self, ui: &mut egui::Ui) {
-        let Slot::Effect(i) = self.master.slot else {
+        let Slot::Effect(i, j) = self.master.slot else {
             self.master.curve = None;
             return;
         };
@@ -291,12 +284,67 @@ impl Studio {
             .inner;
         if apply || cancel {
             let (_, lane) = self.master.curve.take().unwrap();
-            if apply && self.project.tracks[i].plugin_mix != lane {
+            if apply && self.project.tracks[i].external[j].mix != lane {
                 self.before();
-                self.project.tracks[i].plugin_mix = lane;
+                self.project.tracks[i].external[j].mix = lane;
             }
         }
     }
+    fn select_insert(&mut self, ui: &mut egui::Ui, track: usize, current: usize) -> Slot {
+        let items = &self.project.tracks[track].external;
+        let count = items.len();
+        let mut selected = current;
+        ui.horizontal(|ui| {
+            ui.label("Order");
+            for (n, item) in items.iter().enumerate() {
+                let label = if item.active().is_some() {
+                    format!("{}", n + 1)
+                } else {
+                    format!("{}×", n + 1)
+                };
+                ui.selectable_value(&mut selected, n, label)
+                    .on_hover_text(&item.effect.name);
+            }
+            if count < MAX_EXTERNAL {
+                ui.selectable_value(&mut selected, count, "+ Add")
+                    .on_hover_text("Choose an empty insert at the end of the chain");
+            }
+        });
+        if selected < count {
+            let destination = ui
+                .horizontal(|ui| {
+                    ui.label(format!("Insert {} of {}", selected + 1, count));
+                    let earlier = ui
+                        .add_enabled(selected > 0, egui::Button::new("Earlier"))
+                        .clicked();
+                    let later = ui
+                        .add_enabled(selected + 1 < count, egui::Button::new("Later"))
+                        .clicked();
+                    if earlier {
+                        selected - 1
+                    } else if later {
+                        selected + 1
+                    } else {
+                        selected
+                    }
+                })
+                .inner;
+            if destination != selected {
+                self.before();
+                self.project.tracks[track]
+                    .external
+                    .swap(selected, destination);
+                self.seek(self.step);
+                selected = destination;
+            }
+        }
+        let slot = Slot::Effect(track, selected);
+        if current != selected {
+            self.select_slot(slot);
+        }
+        slot
+    }
+
     pub(super) fn channel_panel(&mut self, ui: &mut egui::Ui, mut slot: Slot, busy: bool) {
         if !slot.valid(&self.project) {
             return;
@@ -322,7 +370,7 @@ impl Studio {
                     });
                 if index != self.track {
                     self.select(index);
-                    slot = slot.on_track(index);
+                    slot = slot.on_track(index,&self.project);
                     self.select_slot(slot);
                 }
                 if instrument {
@@ -341,6 +389,9 @@ impl Studio {
                     }
                 }
             });
+            if let Slot::Effect(i,j)=slot{
+                slot=self.select_insert(ui,i,j);
+            }
             let Some(fx) = slot.get(&self.project).cloned() else {
                 ui.label(if instrument {
                     "Choose a mono or stereo instrument. Bypass restores the built-in sound."
@@ -352,7 +403,7 @@ impl Studio {
             let h = &self.channel_hosts;
             let approval = h.approval(slot, &fx);
             let status = if fx.bypass
-                || !instrument && self.project.tracks[self.track].active_plugin_fx().is_none()
+                || matches!(slot,Slot::Effect(i,j) if self.project.tracks[i].external[j].active().is_none())
             {
                 "Bypassed".into()
             } else if approval.is_none() {
@@ -374,7 +425,7 @@ impl Studio {
             ui.label(format!("{}    /    {status}", ui::abbreviate(&fx.name, 28)));
             let path = approval.map(|a| a.path.clone());
             ui.horizontal_wrapped(|ui| {
-                if !instrument {
+                if let Slot::Effect(i,j)=slot {
                     let mut wet = self.master.mix.unwrap_or(fx.wet);
                     let response =
                         ui.add(egui::Slider::new(&mut wet, 0..=100).suffix("%").text("Wet"));
@@ -385,14 +436,10 @@ impl Studio {
                         self.master.mix = None;
                         if wet != fx.wet {
                             self.before();
-                            self.project.tracks[self.track]
-                                .plugin_fx
-                                .as_mut()
-                                .unwrap()
-                                .wet = wet;
+                            self.project.tracks[i].external[j].effect.wet=wet;
                         }
                     }
-                    let lane = &self.project.tracks[self.track].plugin_mix;
+                    let lane = &self.project.tracks[i].external[j].mix;
                     if ui
                         .selectable_label(!lane.0.is_empty(), "Automate wet")
                         .clicked()
@@ -425,8 +472,8 @@ impl Studio {
                 if ui.button("Remove").clicked() {
                     self.before();
                     slot.set(&mut self.project, None);
-                    if !instrument {
-                        self.project.tracks[self.track].plugin_mix = Lane::default();
+                    if let Slot::Effect(i,j)=slot{
+                        self.select_slot(Slot::Effect(i,j.min(self.project.tracks[i].external.len().saturating_sub(1))));
                     }
                     self.seek(self.step);
                 }
@@ -455,7 +502,7 @@ fn channel_control_history_recalls_only_approved_states() {
     }
     let mut a = Studio::new(Project::empty(), false);
     let inst = Slot::Instrument(0);
-    let fx = Slot::Effect(0);
+    let fx = Slot::Effect(0, 0);
     run(&mut a, inst, "notes.vst3", Operation::Defaults);
     assert!(
         a.project.tracks[0].instrument.is_some(),

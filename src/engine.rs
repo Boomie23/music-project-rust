@@ -442,7 +442,7 @@ struct Mix {
     slope: [f32; 2],
 }
 pub struct Engine {
-    blends: [channels::Blend; MAX_TRACKS],
+    blends: [[channels::Blend; MAX_EXTERNAL]; MAX_TRACKS],
     events: Events,
     channel_hosts: Option<LiveChannels>,
     order: [usize; MAX_TRACKS],
@@ -479,7 +479,7 @@ impl Engine {
     pub fn new(rate: u32, p: &Project) -> Self {
         let mut e = Self {
             events: Events::new(),
-            blends: [channels::Blend::default(); MAX_TRACKS],
+            blends: [[channels::Blend::default(); MAX_EXTERNAL]; MAX_TRACKS],
             channel_hosts: None,
             order: [0; MAX_TRACKS],
             timeline: clips::Timeline::default(),
@@ -596,8 +596,8 @@ impl Engine {
     }
     fn update_blends(&mut self, p: &Project) {
         for (blend, t) in self.blends.iter_mut().zip(&p.tracks) {
-            if t.plugin_fx.is_some() {
-                blend.set(t, self.step, self.next.saturating_sub(self.step_start));
+            for (curve, insert) in blend.iter_mut().zip(&t.external) {
+                curve.set(insert, self.step, self.next.saturating_sub(self.step_start));
             }
         }
     }

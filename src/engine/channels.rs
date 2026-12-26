@@ -1,10 +1,13 @@
 //! Instrument note scheduling and parallel channel latency compensation.
 use super::*;
-use crate::host::{channel::Delay, Channels, Live, Monitor, NoteEvent, Pair, MAX_EVENTS};
+use crate::host::{
+    channel::{Delay, MixBlock},
+    ChannelChain, Channels, Live, Monitor, NoteEvent, MAX_EVENTS,
+};
 
 pub(super) type Inputs = [[f32; 2]; MAX_TRACKS];
 /// The dry and wet signals meet inside each worker, before the mixer.
-/// Send their blend on the source clock and compensate the pair's delay.
+/// Send their blend on the source clock and compensate each stage's delay.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Blend {
     base: f32,
@@ -12,12 +15,11 @@ pub(super) struct Blend {
     slope: f32,
 }
 impl Blend {
-    pub(super) fn set(&mut self, track: &Track, step: usize, duration: u64) {
-        let wet = track.plugin_fx.as_ref().map_or(0, |fx| i16::from(fx.wet));
+    pub(super) fn set(&mut self, insert: &ExternalInsert, step: usize, duration: u64) {
+        let wet = i16::from(insert.effect.wet);
         self.base = f32::from(wet) * 0.01;
-        self.start = track.plugin_mix.at(step, wet) * 0.01;
-        self.slope =
-            (track.plugin_mix.at(step + 1, wet) * 0.01 - self.start) / duration.max(1) as f32;
+        self.start = insert.mix.at(step, wet) * 0.01;
+        self.slope = (insert.mix.at(step + 1, wet) * 0.01 - self.start) / duration.max(1) as f32;
     }
     fn amount(self, elapsed: Option<u64>) -> f32 {
         elapsed.map_or(self.base, |n| {
@@ -87,11 +89,11 @@ pub struct LiveChannels {
 impl LiveChannels {
     pub fn prepare(channels: Channels, buffer: usize) -> (Self, Vec<Option<Monitor>>) {
         let (live, monitors): (Vec<_>, Vec<_>) = channels
-            .pairs
+            .chains
             .into_iter()
             .map(|p| {
-                if let Some(pair) = p {
-                    let (live, m) = Live::channel(pair, buffer);
+                if let Some(chain) = p {
+                    let (live, m) = Live::channel(chain, buffer);
                     (Some(live), Some(m))
                 } else {
                     (None, None)
@@ -154,7 +156,7 @@ impl LiveChannels {
         &mut self,
         values: &mut Inputs,
         events: &Events,
-        wet: &[Blend; MAX_TRACKS],
+        wet: &[[Blend; MAX_EXTERNAL]; MAX_TRACKS],
         elapsed: Option<u64>,
     ) {
         if events.overflow && events.offset + 1 == BLOCK {
@@ -165,7 +167,9 @@ impl LiveChannels {
         for (i, r) in self.routes.iter_mut().enumerate() {
             let mut v = values[i];
             if let Some(host) = &mut r.processor {
-                v = host.process_notes(v, 100, &events.lists[i], wet[i].amount(elapsed));
+                v = host.process_notes(v, 100, &events.lists[i], |slot| {
+                    wet[i][slot].amount(elapsed)
+                });
             }
             values[i] = r.align.tick(v);
         }
@@ -176,9 +180,9 @@ impl LiveChannels {
 /// Only one block plus delay lines are stored, even for long arrangements.
 pub(super) struct Offline {
     ahead: Engine,
-    routes: Vec<Route<Pair>>,
+    routes: Vec<Route<ChannelChain>>,
     block: Vec<Inputs>,
-    mixes: Vec<[f32; BLOCK]>,
+    mixes: Vec<Vec<MixBlock>>,
     position: usize,
     remaining: u64,
     skip: usize,
@@ -196,17 +200,17 @@ impl Offline {
             .filter(|s| s.matches(p, RATE))
             .ok_or("Reconnect channel plug-ins or explicitly bypass them before export.")?;
         let skip = channels
-            .pairs
+            .chains
             .iter()
             .flatten()
-            .map(Pair::latency)
+            .map(ChannelChain::latency)
             .max()
             .unwrap_or(0);
         let routes = channels
-            .pairs
+            .chains
             .into_iter()
             .map(|processor| {
-                let align = Delay::new(skip - processor.as_ref().map_or(0, Pair::latency));
+                let align = Delay::new(skip - processor.as_ref().map_or(0, ChannelChain::latency));
                 Route { processor, align }
             })
             .collect();
@@ -214,7 +218,11 @@ impl Offline {
             routes,
             ahead: Engine::new(RATE, p),
             block: vec![[[0.; 2]; MAX_TRACKS]; BLOCK],
-            mixes: vec![[0.; BLOCK]; p.tracks.len()],
+            mixes: p
+                .tracks
+                .iter()
+                .map(|t| vec![[0.; BLOCK]; t.external.len()])
+                .collect(),
             position: BLOCK,
             remaining: frames,
             skip,
@@ -235,7 +243,9 @@ impl Offline {
                     let row = bank.ahead.raw(p, mode, true);
                     let elapsed = bank.ahead.wet_elapsed(mode, true);
                     for (dst, blend) in bank.mixes.iter_mut().zip(&bank.ahead.blends) {
-                        dst[i] = blend.amount(elapsed);
+                        for (mix, curve) in dst.iter_mut().zip(blend) {
+                            mix[i] = curve.amount(elapsed);
+                        }
                     }
                     row
                 } else {
@@ -247,8 +257,8 @@ impl Offline {
             }
             for (i, route) in bank.routes.iter_mut().enumerate() {
                 let dry = std::array::from_fn(|j| bank.block[j][i]);
-                let output = if let Some(pair) = &mut route.processor {
-                    pair.process_mix(&dry, false, &bank.ahead.events.lists[i], &bank.mixes[i])?
+                let output = if let Some(chain) = &mut route.processor {
+                    chain.process_mix(&dry, false, &bank.ahead.events.lists[i], &bank.mixes[i])?
                 } else {
                     dry
                 };

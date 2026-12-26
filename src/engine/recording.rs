@@ -44,7 +44,7 @@ impl CapturePlan {
     /// Begin scheduling the pattern early enough to hear its first sample
     /// at the end of the audible count-in. Manual I/O correction is separate.
     pub fn with_channel_latency(mut self, frames: usize) -> Self {
-        let latency = frames.min(2 * 192000 + 5120);
+        let latency = frames.min(crate::host::channel::MAX_CHAIN_LATENCY + 5120);
         self.lead = self.lead - self.buffered + latency;
         self.buffered = latency;
         self

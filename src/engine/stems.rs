@@ -27,13 +27,23 @@ struct Bundle {
 }
 impl Bundle {
     fn new(parent: &Path) -> Result<Self, String> {
-        let staging = parent.join(format!(".music-stems-{}.tmp", std::process::id()));
-        fs::create_dir(&staging).map_err(err)?;
-        Ok(Self {
-            staging,
-            created: vec![],
-            published: false,
-        })
+        // Exports can overlap in one process, and an interrupted render
+        // can leave a previous staging directory behind. Claim a fresh one.
+        for index in 0..1000 {
+            let staging = parent.join(format!(".music-stems-{}-{index}.tmp", std::process::id()));
+            match fs::create_dir(&staging) {
+                Ok(()) => {
+                    return Ok(Self {
+                        staging,
+                        created: vec![],
+                        published: false,
+                    })
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(err(e)),
+            }
+        }
+        Err("Could not reserve a temporary stem folder.".into())
     }
     fn writer(
         &mut self,
@@ -68,7 +78,13 @@ impl Bundle {
             if path.try_exists().map_err(err)? {
                 continue;
             }
-            fs::rename(&self.staging, &path).map_err(err)?;
+            // Another export may have published this label since try_exists.
+            if let Err(e) = fs::rename(&self.staging, &path) {
+                if path.try_exists().map_err(err)? {
+                    continue;
+                }
+                return Err(err(e));
+            }
             self.published = true;
             return Ok(path);
         }
@@ -208,4 +224,23 @@ pub fn export_stems_with_channels(
         return Err("Stem export cancelled.".into());
     }
     bundle.publish(parent, &format!("{} - {tag} - Stems", clean(&p.title)))
+}
+
+#[test]
+fn overlapping_bundles_keep_separate_staging_and_collision_free_names() {
+    let root = std::env::temp_dir().join(format!("music-stems-overlap-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut first = Bundle::new(&root).unwrap();
+    let mut second = Bundle::new(&root).unwrap();
+    assert_ne!(first.staging, second.staging);
+    first.writer("one.wav", false).unwrap().finalize().unwrap();
+    second.writer("two.wav", false).unwrap().finalize().unwrap();
+    let a = first.publish(&root, "Mix").unwrap();
+    let b = second.publish(&root, "Mix").unwrap();
+    assert_ne!(a, b);
+    fs::remove_file(a.join("one.wav")).unwrap();
+    fs::remove_file(b.join("two.wav")).unwrap();
+    for dir in [a, b, root] {
+        fs::remove_dir(dir).unwrap();
+    }
 }

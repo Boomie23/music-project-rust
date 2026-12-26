@@ -1,31 +1,45 @@
-//! Session-only paths. Projects store plugin identity and state, never code paths.
+//! Trusted paths exist only for this session. Missing inserts keep their
+//! positions so later automation always reaches the correct processor.
 use super::*;
-use crate::model::{Project, Track};
+use crate::model::{Project, Track, MAX_EXTERNAL};
+
+/// Preserve the original live delay-line budget for the entire channel.
+pub(crate) const MAX_CHAIN_LATENCY: usize = 384_000;
+pub(crate) type MixBlock = [f32; BLOCK];
 
 #[derive(Clone, Default)]
 pub struct Paths {
     pub instrument: Option<PathBuf>,
-    pub effect: Option<PathBuf>,
+    pub effects: Vec<Option<PathBuf>>,
 }
-
-pub struct Pair {
+impl Paths {
+    pub fn connected(&self, t: &Track) -> bool {
+        t.active_instrument().is_some() && self.instrument.is_some()
+            || t.active_inserts()
+                .any(|(i, _)| self.effects.get(i).is_some_and(Option::is_some))
+    }
+}
+struct Insert {
+    slot: usize,
+    session: Session,
+    dry: Delay,
+    mix: Delay<f32>,
+}
+pub struct ChannelChain {
     instrument: Option<Session>,
-    effect: Option<Session>,
     instrument_delay: Delay,
-    effect_delay: Delay,
-    mix_delay: Delay,
-    wet: u8,
+    inserts: Vec<Insert>,
+    latency: usize,
 }
-
-pub(crate) struct Delay {
-    samples: Vec<[f32; 2]>,
+pub(crate) struct Delay<T = [f32; 2]> {
+    samples: Vec<T>,
     cursor: usize,
     filled: usize,
 }
-impl Delay {
+impl<T: Copy + Default> Delay<T> {
     pub fn new(count: usize) -> Self {
         Self {
-            samples: vec![[0.; 2]; count],
+            samples: vec![T::default(); count],
             cursor: 0,
             filled: 0,
         }
@@ -34,7 +48,7 @@ impl Delay {
         self.cursor = 0;
         self.filled = 0;
     }
-    pub fn tick(&mut self, v: [f32; 2]) -> [f32; 2] {
+    pub fn tick(&mut self, v: T) -> T {
         if self.samples.is_empty() {
             return v;
         }
@@ -45,75 +59,91 @@ impl Delay {
         }
         if self.filled < self.samples.len() {
             self.filled += 1;
-            [0.; 2]
+            T::default()
         } else {
             old
         }
     }
 }
-impl Pair {
-    pub fn open(exe: &Path, t: &Track, paths: &Paths, rate: u32) -> Result<Option<Self>, String> {
-        let instrument = t
-            .active_instrument()
-            .map(|config| {
-                let path = paths
-                    .instrument
-                    .as_ref()
-                    .ok_or("Reconnect or bypass the channel instrument.")?;
-                Session::instrument(exe, path, rate, Some(config.clone()))
-            })
-            .transpose()?;
-        let fx = t.active_plugin_fx();
-        let effect = fx
-            .map(|config| {
-                let path = paths
-                    .effect
-                    .as_ref()
-                    .ok_or("Reconnect or bypass the channel effect.")?;
-                Session::spawn(exe, path, rate, Some(config.clone()))
-            })
-            .transpose()?;
-        if instrument.is_none() && effect.is_none() {
+
+impl ChannelChain {
+    fn open(
+        exe: &Path,
+        t: &Track,
+        paths: &Paths,
+        rate: u32,
+        partial: bool,
+    ) -> Result<Option<Self>, String> {
+        if t.external.len() > MAX_EXTERNAL {
+            return Err("Too many external inserts.".into());
+        }
+        let instrument = match (t.active_instrument(), paths.instrument.as_ref()) {
+            (Some(config), Some(path)) => {
+                Some(Session::instrument(exe, path, rate, Some(config.clone()))?)
+            }
+            (Some(_), None) if !partial => {
+                return Err("Reconnect or bypass the channel instrument.".into())
+            }
+            _ => None,
+        };
+        let mut latency = instrument.as_ref().map_or(0, |s| s.info.latency as usize);
+        let instrument_delay = Delay::new(latency);
+        let mut inserts = Vec::new();
+        for (slot, config) in t.active_inserts() {
+            let Some(path) = paths.effects.get(slot).and_then(Option::as_ref) else {
+                if partial {
+                    continue;
+                }
+                return Err(format!(
+                    "Reconnect or bypass insert {} ({}).",
+                    slot + 1,
+                    config.name
+                ));
+            };
+            let session = Session::spawn(exe, path, rate, Some(config.clone()))
+                .map_err(|e| format!("Insert {} ({}): {e}", slot + 1, config.name))?;
+            let delay = session.info.latency as usize;
+            latency += delay;
+            if latency > MAX_CHAIN_LATENCY {
+                return Err(format!(
+                    "Total channel delay exceeds {MAX_CHAIN_LATENCY} frames at insert {}.",
+                    slot + 1
+                ));
+            }
+            // The input to each insert already includes the upstream latency.
+            // Delay its dry tap locally and its source-clock curve cumulatively.
+            inserts.push(Insert {
+                slot,
+                session,
+                dry: Delay::new(delay),
+                mix: Delay::new(latency),
+            });
+        }
+        if instrument.is_none() && inserts.is_empty() {
             return Ok(None);
         }
-        let delay =
-            |s: &Option<Session>| Delay::new(s.as_ref().map_or(0, |h| h.info.latency as usize));
         Ok(Some(Self {
-            mix_delay: Delay::new(if effect.is_some() {
-                instrument.as_ref().map_or(0, |s| s.info.latency as usize)
-                    + effect.as_ref().map_or(0, |s| s.info.latency as usize)
-            } else {
-                0
-            }),
-            instrument_delay: delay(&instrument),
-            effect_delay: delay(&effect),
             instrument,
-            effect,
-            wet: fx.map_or(100, |e| e.wet),
+            instrument_delay,
+            inserts,
+            latency,
         }))
     }
     pub fn latency(&self) -> usize {
-        self.instrument_delay.samples.len() + self.effect_delay.samples.len()
+        self.latency
     }
-    pub fn process(
-        &mut self,
-        input: &Audio,
-        reset: bool,
-        events: &[NoteEvent],
-    ) -> Result<Audio, String> {
-        self.process_mix(input, reset, events, &[f32::from(self.wet) * 0.01; BLOCK])
+    pub(crate) fn mix_count(&self) -> usize {
+        self.inserts.last().map_or(0, |s| s.slot + 1)
     }
     pub(crate) fn process_mix(
         &mut self,
         input: &Audio,
         reset: bool,
         events: &[NoteEvent],
-        mix: &[f32; BLOCK],
+        mix: &[MixBlock],
     ) -> Result<Audio, String> {
         if reset {
-            self.mix_delay.reset();
             self.instrument_delay.reset();
-            self.effect_delay.reset();
         }
         let mut sum = *input;
         if let Some(s) = &mut self.instrument {
@@ -123,11 +153,18 @@ impl Pair {
                 *dst = [dry[0] + synth[0], dry[1] + synth[1]];
             }
         }
-        if let Some(s) = &mut self.effect {
-            let signal = s.process(&sum, reset)?;
-            for ((dst, wet), amount) in sum.iter_mut().zip(signal).zip(mix) {
-                let dry = self.effect_delay.tick(*dst);
-                let amount = self.mix_delay.tick([*amount, 0.])[0];
+        for insert in &mut self.inserts {
+            if reset {
+                insert.mix.reset();
+                insert.dry.reset();
+            }
+            let signal = insert
+                .session
+                .process(&sum, reset)
+                .map_err(|e| format!("Insert {}: {e}", insert.slot + 1))?;
+            for ((dst, wet), amount) in sum.iter_mut().zip(signal).zip(&mix[insert.slot]) {
+                let dry = insert.dry.tick(*dst);
+                let amount = insert.mix.tick(*amount);
                 *dst = std::array::from_fn(|i| dry[i] * (1. - amount) + wet[i] * amount);
             }
         }
@@ -135,14 +172,52 @@ impl Pair {
     }
 }
 
+/// Compare position as well as state, since even bypassed slots have a curve.
+#[derive(Clone)]
+pub struct ChannelConfig {
+    instrument: Option<MasterEffect>,
+    effects: Vec<(usize, MasterEffect)>,
+}
+impl ChannelConfig {
+    pub fn snapshot(track: &Track) -> Self {
+        Self {
+            instrument: track.active_instrument().cloned(),
+            effects: track
+                .active_inserts()
+                .map(|(i, fx)| (i, fx.clone()))
+                .collect(),
+        }
+    }
+    pub fn matches(&self, track: &Track, identity: bool) -> bool {
+        let same = |a: &MasterEffect, b: &MasterEffect| {
+            if identity {
+                a.id == b.id
+                    && Arc::ptr_eq(&a.state, &b.state)
+                    && Arc::ptr_eq(&a.parameters, &b.parameters)
+            } else {
+                a == b
+            }
+        };
+        let inst = match (&self.instrument, track.active_instrument()) {
+            (None, None) => true,
+            (Some(a), Some(b)) => same(a, b),
+            _ => false,
+        };
+        let mut effects = track.active_inserts();
+        inst && self.effects.iter().all(|(i, fx)| {
+            effects
+                .next()
+                .is_some_and(|(j, other)| *i == j && same(fx, other))
+        }) && effects.next().is_none()
+    }
+}
 pub struct Channels {
-    pub(crate) pairs: Vec<Option<Pair>>,
-    signature: Vec<(Option<MasterEffect>, Option<MasterEffect>)>,
+    pub(crate) chains: Vec<Option<ChannelChain>>,
+    signature: Vec<ChannelConfig>,
     rate: u32,
 }
 impl Channels {
-    /// Only live monitoring may run a partial setup. A broken channel must
-    /// not prevent healthy channels from performing. Never use for export.
+    /// Monitoring may omit disconnected processors. Never accept this bank for export.
     pub fn available(
         exe: &Path,
         p: &Project,
@@ -150,24 +225,22 @@ impl Channels {
         rate: u32,
     ) -> (Self, Vec<(usize, String)>) {
         let mut errors = Vec::new();
-        let mut pairs = Vec::new();
-        for (i, t) in p.tracks.iter().enumerate() {
-            let paths = paths.get(i).cloned().unwrap_or_default();
-            let mut active = t.clone();
-            if paths.instrument.is_none() {
-                active.instrument = None;
-            }
-            if paths.effect.is_none() {
-                active.plugin_fx = None;
-            }
-            pairs.push(Pair::open(exe, &active, &paths, rate).unwrap_or_else(|e| {
-                errors.push((i, e));
-                None
-            }));
-        }
+        let fallback = Paths::default();
+        let chains = p
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                ChannelChain::open(exe, t, paths.get(i).unwrap_or(&fallback), rate, true)
+                    .unwrap_or_else(|e| {
+                        errors.push((i, e));
+                        None
+                    })
+            })
+            .collect();
         (
             Self {
-                pairs,
+                chains,
                 signature: Vec::new(),
                 rate,
             },
@@ -177,31 +250,25 @@ impl Channels {
     pub fn matches(&self, p: &Project, rate: u32) -> bool {
         self.rate == rate
             && self.signature.len() == p.tracks.len()
-            && self.signature.iter().zip(&p.tracks).all(|((a, b), t)| {
-                a.as_ref() == t.active_instrument() && b.as_ref() == t.active_plugin_fx()
-            })
+            && self
+                .signature
+                .iter()
+                .zip(&p.tracks)
+                .all(|(s, t)| s.matches(t, false))
     }
     pub fn open(exe: &Path, p: &Project, paths: &[Paths], rate: u32) -> Result<Self, String> {
         p.validate()?;
-        let mut pairs = Vec::new();
+        let mut chains = Vec::new();
+        let fallback = Paths::default();
         for (i, t) in p.tracks.iter().enumerate() {
-            pairs.push(
-                Pair::open(exe, t, paths.get(i).unwrap_or(&Paths::default()), rate)
+            chains.push(
+                ChannelChain::open(exe, t, paths.get(i).unwrap_or(&fallback), rate, false)
                     .map_err(|e| format!("Channel {}: {e}", i + 1))?,
             );
         }
-        let signature = p
-            .tracks
-            .iter()
-            .map(|t| {
-                (
-                    t.active_instrument().cloned(),
-                    t.active_plugin_fx().cloned(),
-                )
-            })
-            .collect();
+        let signature = p.tracks.iter().map(ChannelConfig::snapshot).collect();
         Ok(Self {
-            pairs,
+            chains,
             signature,
             rate,
         })

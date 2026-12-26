@@ -439,7 +439,13 @@ impl Studio {
                 |ui| {
                     ui.selectable_value(&mut slot, Slot::Master, "Master");
                     ui.selectable_value(&mut slot, Slot::Instrument(self.track), "Instrument");
-                    ui.selectable_value(&mut slot, Slot::Effect(self.track), "Channel effect");
+                    if ui
+                        .selectable_label(matches!(slot, Slot::Effect(..)), "Channel effect")
+                        .clicked()
+                        && !matches!(slot, Slot::Effect(..))
+                    {
+                        slot = Slot::Effect(self.track, 0);
+                    }
                 },
             );
             if slot != self.master.slot {
@@ -466,7 +472,7 @@ impl Studio {
             return;
         }
         if !busy {
-            let slot = self.master.slot.on_track(self.track);
+            let slot = self.master.slot.on_track(self.track, &self.project);
             if slot != self.master.slot {
                 self.select_slot(slot);
             }
@@ -617,7 +623,7 @@ fn windows_host_switches_outputs_and_preserves_a_working_device() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/host-fixtures/probe.clap");
     for (slot, file) in [
         (Slot::Instrument(0), "notes.vst3"),
-        (Slot::Effect(0), "probe.clap"),
+        (Slot::Effect(0, 0), "probe.clap"),
     ] {
         a.start_slot(slot, path.with_file_name(file), Operation::Defaults);
         let start = Instant::now();

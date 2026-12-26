@@ -1447,7 +1447,7 @@ impl Studio {
             } else {
                 let t = &self.project.tracks[i];
                 let active = t.insert != Insert::default()
-                    || t.plugin_fx.is_some()
+                    || !t.external.is_empty()
                     || t.instrument.is_some()
                     || t.output.is_some()
                     || !t.chain.is_empty()
