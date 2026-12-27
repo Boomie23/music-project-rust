@@ -8,6 +8,8 @@ use fx::Page;
 #[cfg(windows)]
 mod graph;
 #[cfg(windows)]
+mod music_tools;
+#[cfg(windows)]
 mod patterns;
 mod piano;
 #[cfg(windows)]

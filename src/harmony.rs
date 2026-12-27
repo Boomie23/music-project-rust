@@ -1,0 +1,183 @@
+//! Piano Roll helpers. Scale choices are editor state. Applying a tool
+//! commits ordinary editable notes, with no extra processing during playback.
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) const SCALES: &[(&str, &[u8])] = &[
+    ("Off", &[]),
+    ("Major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("Natural minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("Harmonic minor", &[0, 2, 3, 5, 7, 8, 11]),
+    ("Dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("Phrygian", &[0, 1, 3, 5, 7, 8, 10]),
+    ("Lydian", &[0, 2, 4, 6, 7, 9, 11]),
+    ("Mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("Major pentatonic", &[0, 2, 4, 7, 9]),
+    ("Minor pentatonic", &[0, 3, 5, 7, 10]),
+    ("Blues", &[0, 3, 5, 6, 7, 10]),
+];
+
+#[derive(Clone, Copy)]
+pub(crate) struct Scale {
+    pub root: u8,
+    pub mode: usize,
+    pub lock: bool,
+    pub ghosts: bool,
+}
+
+impl Default for Scale {
+    fn default() -> Self {
+        Self {
+            root: 0,
+            mode: 0,
+            lock: false,
+            ghosts: true,
+        }
+    }
+}
+
+impl Scale {
+    pub fn contains(self, key: u8) -> bool {
+        self.mode == 0 || SCALES[self.mode].1.contains(&((key + 12 - self.root) % 12))
+    }
+
+    pub fn nearest(self, key: u8) -> u8 {
+        for d in 0..=12 {
+            for k in [key.saturating_sub(d), key.saturating_add(d)] {
+                if (12..=107).contains(&k) && self.contains(k) {
+                    return k;
+                }
+            }
+        }
+        key
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Direction {
+    Up,
+    Down,
+    UpDown,
+    DownUp,
+}
+
+pub(crate) struct Arp {
+    pub direction: Direction,
+    pub step: u8,
+    pub octaves: u8,
+    pub gate: u8,
+}
+
+pub(crate) struct Plan {
+    pub notes: Vec<Note>,
+    pub first: usize,
+}
+
+impl Arp {
+    pub fn new(step: u8) -> Self {
+        Self {
+            direction: Direction::Up,
+            step,
+            octaves: 1,
+            gate: step,
+        }
+    }
+
+    /// Keep all unselected notes and single-note starts. Each selected chord
+    /// runs to its last release or to the next chord, whichever comes first.
+    pub fn plan(&self, app: &Studio) -> Result<Plan, &'static str> {
+        let part = &app.project.patterns[app.pattern];
+        let mut chords: BTreeMap<u8, Vec<Note>> = BTreeMap::new();
+        let mut notes = Vec::new();
+        for (i, &n) in part.notes.iter().enumerate() {
+            if n.track == app.track
+                && (app.roll.selected.is_empty() || app.roll.selected.contains(&i))
+            {
+                chords.entry(n.step).or_default().push(n);
+            } else {
+                notes.push(n);
+            }
+        }
+        chords.retain(|_, group| {
+            if group.len() == 1 {
+                notes.push(group[0]);
+                false
+            } else {
+                true
+            }
+        });
+        if chords.is_empty() {
+            return Err("Select two or more notes starting together, or draw a chord.");
+        }
+        let mut occupied = notes
+            .iter()
+            .filter(|n| n.track == app.track)
+            .map(|n| (n.step, n.key))
+            .collect::<BTreeSet<_>>();
+        let first = notes.len();
+        let mut groups = chords.into_iter().peekable();
+        while let Some((start, mut group)) = groups.next() {
+            if group.iter().any(|n| n.tie.is_some()) {
+                return Err("Choose a chord without notes tied across pattern boundaries.");
+            }
+            group.sort_by_key(|n| n.key);
+            let stop = group
+                .iter()
+                .map(|n| n.step + n.len)
+                .max()
+                .unwrap()
+                .min(groups.peek().map_or(part.steps(), |(step, _)| *step));
+            let mut keys = Vec::new();
+            for octave in 0..self.octaves {
+                for &n in &group {
+                    let key = n.key + octave * 12;
+                    if key > 107 {
+                        return Err("Lower the chord or use fewer octaves.");
+                    }
+                    keys.push(Note { key, ..n });
+                }
+            }
+            keys.sort_by_key(|n| n.key);
+            keys.dedup_by_key(|n| n.key);
+            if matches!(self.direction, Direction::Down | Direction::DownUp) {
+                keys.reverse();
+            }
+            if matches!(self.direction, Direction::UpDown | Direction::DownUp) && keys.len() > 2 {
+                for i in (1..keys.len() - 1).rev() {
+                    keys.push(keys[i]);
+                }
+            }
+            if stop - start <= self.step {
+                return Err("Lengthen the chord or choose a faster rate for at least two hits.");
+            }
+            for (i, step) in (start..stop).step_by(self.step as usize).enumerate() {
+                if notes.len() >= MAX_NOTES {
+                    return Err("The result would exceed 4096 notes.");
+                }
+                let mut n = keys[i % keys.len()];
+                n.step = step;
+                n.len = self.gate.min(stop - step);
+                if !occupied.insert((n.step, n.key)) {
+                    return Err(
+                        "A generated note would overlap an existing start on the same key.",
+                    );
+                }
+                notes.push(n);
+            }
+        }
+        Ok(Plan { notes, first })
+    }
+}
+
+impl Studio {
+    pub(crate) fn apply_arp(&mut self, plan: Plan) {
+        self.before();
+        self.roll.originals.clear();
+        self.roll.selected = (plan.first..plan.notes.len()).collect();
+        self.project.patterns[self.pattern].notes = plan.notes;
+        self.status = format!(
+            "Arpeggiated {} notes. Ctrl Z to undo.",
+            self.roll.selected.len()
+        );
+    }
+}

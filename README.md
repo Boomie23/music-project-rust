@@ -190,6 +190,10 @@ In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixe
 
 ## Piano Roll editing
 
+**Windows scale guides.** Click Scale above the piano keys or press Ctrl+K. Choose a root and one of ten scales. The root rows are marked green. Snap affects only newly drawn notes, with ties rounded down. Use Fit selection to scale or Fit channel to scale to change existing notes in one undo step. If two notes would start on the same key, the edit is rejected. Alt+G shows or hides other channels. Alt-click a ghost note to switch channels. These display choices reset when a different project opens.
+
+**Windows arpeggiator.** Draw a sustained chord or select chord notes with the same start, then press Alt+A. Preview the direction, rate, octave span and gate before applying. With no selection, all chords on the current channel are processed. Each chord cycles until its final release or the next chord. Give each chord room for at least two hits. Single-note starts and other channels remain unchanged. The result is a set of ordinary editable notes, including the original notes’ velocities. Ctrl+Z reverses the whole operation.
+
 Click **Tools** or press **Ctrl+T**. The tools affect selected notes, or the whole current channel if nothing is selected. Ctrl+Q moves starts to the nearest available snap grid line without shortening notes. Ctrl+L joins each group to the following start, leaving the final group unchanged. Ctrl+U chops notes into repeats at the snap interval.
 
 **Reverse time** mirrors the selected phrase. **Flip pitch** exchanges high and low pitches. **Strum up** and **Strum down** stagger chord notes one sixteenth at a time and keep their original end times. Eight chord buttons add intervals above each root and preserve velocity. Choose a long root, build a chord and try Strum. Each tool creates one undo step. Conflicting note starts, insufficient length and out-of-range edits cancel the whole operation.
@@ -232,7 +236,9 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
-The December 27 Windows development build adds the sample browser and project history. The 136 regular tests passed in debug and release. Another 23 plug-in checks and four timing and silent output checks passed. The PC delivered 480 frames at 48 kHz for every request. Output switching reported no estimated underruns. Playback samples matched the reference WAV at each tested block size. One 64-frame block ran late during simultaneous export. Start with Auto. The [roadmap](ROADMAP.md) lists the remaining physical device checks.
+The Windows editing update after Preview 4 passed 148 tests in debug, release and Nextest, plus 23 plug-in checks and four timing and silent output checks. Playback samples matched the WAV at all seven buffer sizes. On this PC, Auto delivered 480 frames at 48 kHz. Leave the buffer on Auto and stop playback during export if audio breaks up. Timing varied between runs and switching outputs produced one estimated underrun. See the [roadmap](ROADMAP.md) for measurements and pending hardware checks.
+
+Windows Preview 4 added the sample browser and project history. The 136 regular tests passed in debug and release. Another 23 plug-in checks and four timing and silent output checks passed. The PC delivered 480 frames at 48 kHz for every request. Output switching reported no estimated underruns. Playback samples matched the reference WAV at each tested block size. One 64-frame block ran late during simultaneous export.
 
 The third 0.3.0 preview passed 124 regular tests in debug, release and Nextest on Windows. Formatting, strict Clippy and all 23 opt-in host checks passed. Both runs of the four timing and silent device checks completed. Seven render sizes matched the reference WAV sample for sample. Offline runs missed 30 and 22 deadlines respectively. Auto is a sensible starting point on this PC. Every buffer request delivered 480 frames at 48 kHz. A switch between outputs reported one estimated underrun on the first run and none on the repeat. No hosted processor reported a late block. Live loopback latency, microphone monitoring, physical MIDI devices and installation on a clean Windows PC still need verification. See [the roadmap](ROADMAP.md).
 

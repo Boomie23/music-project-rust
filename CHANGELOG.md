@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, choose scale guides with Ctrl+K in the Piano Roll, switch channels through ghost notes, and preview or apply an arpeggio with Alt+A.
+
 - On Windows, use Ctrl+K in the Channel Rack to draw step properties, fill rhythms and rotate the current bar.
 
 - On Windows, name and color patterns with F2, search with F3 and create with F4. Use Ctrl+U for a Playlist variation or Ctrl+G to split one pattern by channel.

@@ -66,6 +66,12 @@
 
 **Ctrl+T / Ctrl+Q / Ctrl+L / Ctrl+U** Piano Roll tools / quantize starts / legato / chop into repeats.
 
+**Ctrl+K · Windows Piano Roll** Choose a root and scale. Highlight scale tones or snap new notes. Fit selection or Fit channel changes existing notes in one undo step.
+
+**Alt+G / Alt+click · Windows Piano Roll** Show or hide ghost notes / switch to a ghost note’s channel.
+
+**Alt+A · Windows Piano Roll** Preview an arpeggio from sustained chords. Set direction, rate, octave span and gate. Enter applies the notes. Esc cancels.
+
 **Ctrl+A / Ctrl+drag / Shift+click** In the Piano Roll, select all notes on this channel / select a box / toggle individual notes.
 
 **Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+B** Copy / Cut / Paste at the ruler marker / Duplicate after the selection.
@@ -137,6 +143,8 @@
 **Chords and strums** Select a long root note and choose Tools, then a chord such as Minor or Maj 7. The added notes stay selected with the root. Strum up delays higher notes and Strum down delays lower notes by one sixteenth each. Both keep the original note ends. If a chord is too short or would collide, the edit is cancelled.
 
 **Piano Roll · F7** The horizontal axis is time. Higher rows play higher pitches. Drag across a row to draw a note. Drag a note to move it or its right edge to resize it. Right-click to erase. Scroll to other pitches.
+
+**Arpeggiate · Windows** Use two or more notes starting at the same step. Leave room for at least two hits. With no selection, Alt+A uses all chords on the channel. The green preview shows the new sequence. Applying it leaves individual notes you can move, resize and undo.
 
 **Snap** Choose 1/16, 1/8 or 1/4 for fine or coarse editing. A smaller division gives more positions per bar. Add bars if a pasted group would run past the end.
 

@@ -3,6 +3,8 @@ use super::*;
 use std::collections::BTreeSet;
 
 pub(super) struct Roll {
+    #[cfg(windows)]
+    pub(crate) guide: harmony::Scale,
     pub slides: bool,
     pub selected: BTreeSet<usize>,
     pub snap: u8,
@@ -13,6 +15,8 @@ pub(super) struct Roll {
 impl Default for Roll {
     fn default() -> Self {
         Self {
+            #[cfg(windows)]
+            guide: Default::default(),
             slides: false,
             selected: BTreeSet::new(),
             snap: 1,
@@ -201,6 +205,10 @@ impl Studio {
         }
         let key = |k| ctx.input(|i| i.key_pressed(k));
         let command = |k| press_modifiers(ctx, k).is_some_and(|m| m.command);
+        #[cfg(windows)]
+        if self.harmony_keys(ctx) {
+            return true;
+        }
         let event =
             |match_event: fn(&Event) -> bool| ctx.input(|i| i.events.iter().any(match_event));
         let tool = ctx.input(|i| {
@@ -297,6 +305,8 @@ impl Studio {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Tool {
+    #[cfg(windows)]
+    FitScale,
     Chord(&'static [u8]),
     Quantize,
     Legato,
@@ -356,6 +366,8 @@ impl Studio {
         for (i, original) in selected {
             let mut n = original;
             match tool {
+                #[cfg(windows)]
+                Tool::FitScale => n.key = self.roll.guide.nearest(n.key),
                 Tool::Chord(intervals) => {
                     if notes.len() + intervals.len() > MAX_NOTES {
                         self.status = "The new chords exceed the pattern note limit.".into();

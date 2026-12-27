@@ -76,6 +76,14 @@ impl Studio {
             self.delete_notes()
         }
         let field = rect(x, top, width, h);
+        #[cfg(windows)]
+        if s.small(
+            rect(LEFT, top - 29., 63., 26.),
+            "Scale",
+            self.roll.guide.mode != 0,
+        ) {
+            self.scale_panel();
+        }
         if s.over(field) && s.wheel != 0. {
             self.top = (self.top as i32 + if s.wheel > 0. { 3 } else { -3 }).clamp(29, 107) as u8;
         }
@@ -100,11 +108,23 @@ impl Studio {
             if s.over(key) && s.pressed {
                 self.preview(note)
             }
-            s.fill(
-                rect(x, y, width, rh - 1.),
-                if black { hex(0x1c222b) } else { hex(0x252c37) },
-                0.,
-            );
+            let bg = if black { hex(0x1c222b) } else { hex(0x252c37) };
+            #[cfg(windows)]
+            let bg = if self.roll.guide.mode == 0 {
+                bg
+            } else if note % 12 == self.roll.guide.root {
+                s.fill(
+                    rect(key.right() - 4., key.top(), 4., key.height()),
+                    GREEN,
+                    1.,
+                );
+                tint(bg, GREEN, 0.22)
+            } else if self.roll.guide.contains(note) {
+                tint(bg, color, 0.08)
+            } else {
+                tint(bg, DARK, 0.72)
+            };
+            s.fill(rect(x, y, width, rh - 1.), bg, 0.);
             if note.is_multiple_of(12) {
                 s.line(x, y + rh - 1., x + width, y + rh - 1., hex(0x4a5667), 1.)
             }
@@ -190,8 +210,14 @@ impl Studio {
             )
         };
         let mut hover = None;
+        #[cfg(windows)]
+        let mut ghost = None;
         let (col, key) = point(s.mouse);
         for layer in [false, true] {
+            #[cfg(windows)]
+            if !layer && !self.roll.guide.ghosts {
+                continue;
+            }
             for (i, &n) in self.project.patterns[self.pattern].notes.iter().enumerate() {
                 if (n.track == self.track) != layer {
                     continue;
@@ -228,6 +254,10 @@ impl Studio {
                     cw * n.len as f32 - 2.,
                     rh - 2.,
                 );
+                #[cfg(windows)]
+                if !layer && s.over(r) {
+                    ghost = Some((n.track, n.key));
+                }
                 if layer && s.over(r) {
                     let resize = s.mouse.x >= r.right() - 10_f32.min(r.width() * 0.32);
                     hover = Some((i, n, resize));
@@ -263,6 +293,22 @@ impl Studio {
             }
         }
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
+        #[cfg(windows)]
+        if s.over(field) && s.p.ctx().input(|i| i.modifiers.alt) && !cmd && self.drag.is_none() {
+            if let Some((track, note)) = ghost {
+                s.p.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                if s.pressed {
+                    self.select(track);
+                    self.preview(note);
+                    self.status = format!(
+                        "Editing channel {:02}   /   {}",
+                        track + 1,
+                        self.project.tracks[track].name
+                    );
+                }
+            }
+            return;
+        }
         let snap = self.roll.snap;
         let snapped = self.roll.grid(col);
         if s.over(field) {
@@ -278,6 +324,22 @@ impl Studio {
                     origin: s.mouse,
                 });
             } else if s.pressed {
+                #[cfg(windows)]
+                let key = if hover.is_none() && self.roll.guide.lock && self.roll.guide.mode != 0 {
+                    let pitch = self.roll.guide.nearest(key);
+                    if self.project.patterns[self.pattern]
+                        .notes
+                        .iter()
+                        .any(|n| n.track == self.track && n.step == snapped && n.key == pitch)
+                    {
+                        self.status = "A note already starts there on the snapped key.".into();
+                        self.preview(pitch);
+                        return;
+                    }
+                    pitch
+                } else {
+                    key
+                };
                 if let Some((i, _, resize)) = hover {
                     if s.p.ctx().input(|i| i.modifiers.shift) {
                         if !self.roll.selected.remove(&i) {
@@ -396,6 +458,15 @@ impl Studio {
             format!("{}    /    Snap 1/{}", scope, 16 / self.roll.snap),
         );
         ui.separator();
+        #[cfg(windows)]
+        ui.horizontal(|ui| {
+            if ui.button("Scale and ghosts   Ctrl+K").clicked() {
+                self.scale_panel();
+            }
+            if ui.button("Arpeggiate   Alt+A").clicked() {
+                self.arp_panel();
+            }
+        });
         for (tool, name, help) in [
             (
                 Quantize,

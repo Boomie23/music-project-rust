@@ -2,6 +2,8 @@
 
 mod device;
 mod edit;
+#[cfg(windows)]
+mod harmony;
 mod live;
 mod master;
 mod recovery;
@@ -496,6 +498,7 @@ impl Studio {
         self.clip_waves = Default::default();
         #[cfg(windows)]
         {
+            self.roll.guide = Default::default();
             self.graph = Default::default();
             self.clips = Default::default();
         }

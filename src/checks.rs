@@ -1991,6 +1991,201 @@ fn piano_tools_reject_collisions_short_strums_and_pattern_overflow() {
     a.project.validate().unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn piano_scales_and_ghosts_keep_edits_scoped_to_the_current_channel() {
+    use edit::Tool;
+    use harmony::{Scale, SCALES};
+    for mode in 1..SCALES.len() {
+        for root in 0..12 {
+            let scale = Scale {
+                root,
+                mode,
+                ..Scale::default()
+            };
+            for key in 12..=107 {
+                let nearest = scale.nearest(key);
+                assert!((12..=107).contains(&nearest) && scale.contains(nearest));
+                if scale.contains(key) {
+                    assert_eq!(key, nearest);
+                }
+            }
+        }
+    }
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 61, 1),
+        Note::new(0, 3, 68, 1),
+        Note::new(1, 0, 61, 2),
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    a.goto(View::Piano);
+    a.roll.guide.mode = 1;
+    a.roll.selected.insert(0);
+    a.note_tool(Tool::FitScale);
+    assert_eq!(a.project.patterns[0].notes[0].key, 60);
+    assert_eq!(a.project.patterns[0].notes[1..], p.patterns[0].notes[1..]);
+    a.travel(false);
+    assert_eq!(a.project, p);
+    a.project.patterns[0].notes.push(Note::new(0, 0, 60, 1));
+    let collision = a.project.clone();
+    a.note_tool(Tool::FitScale);
+    assert_eq!(a.project, collision);
+    assert!(a.undo.is_empty());
+    a.reset(Project::empty(), None);
+    assert_eq!(a.roll.guide.mode, 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn piano_guides_and_arpeggio_preview_apply_and_cancel_at_both_sizes() {
+    use egui::Key::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.patterns[0].notes = vec![
+            Note::new(0, 0, 60, 8),
+            Note::new(0, 0, 64, 8),
+            Note::new(0, 0, 67, 8),
+            Note::new(1, 12, 62, 2),
+        ];
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.top = 69;
+        let key = |a: &mut Studio, key, modifiers| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    size,
+                );
+            }
+        };
+        let note = |a: &mut Studio, step: f32, pitch: u8, modifiers| {
+            let pos = pos2(
+                291. + (step + 0.4) * (size[0] - 311.) / 16.,
+                208. + (f32::from(a.top - pitch) + 0.5) * (size[1] - 318.) / 18.,
+            );
+            for pressed in [true, false] {
+                let _ = c.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                        modifiers,
+                        events: vec![
+                            Event::PointerMoved(pos),
+                            Event::PointerButton {
+                                pos,
+                                button: PointerButton::Primary,
+                                pressed,
+                                modifiers,
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                    |ctx| a.tick(ctx),
+                );
+            }
+        };
+        let fits = |a: &mut Studio, name: &str| {
+            for _ in 0..3 {
+                frame(a, &c, vec![], size);
+            }
+            let r = c.memory(|m| m.area_rect(egui::Id::new(name))).unwrap();
+            assert!(
+                Rect::from_min_size(Pos2::ZERO, size.into()).contains_rect(r),
+                "{name} {r:?}"
+            );
+        };
+        tap_label(&mut a, &c, size, "Scale");
+        fits(&mut a, "Scale and ghost notes");
+        tap_label(&mut a, &c, size, "Major");
+        tap_label(
+            &mut a,
+            &c,
+            size,
+            "Snap newly drawn notes to the nearest scale tone",
+        );
+        tap_label(&mut a, &c, size, "Apply guides   Enter");
+        assert_eq!(a.project, p);
+        assert!(a.roll.guide.lock && !a.dirty);
+        note(&mut a, 10., 61, Modifiers::NONE);
+        assert_eq!(a.project.patterns[0].notes.last().unwrap().key, 60);
+        note(&mut a, 10., 61, Modifiers::NONE);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        a.top = 69;
+        key(&mut a, G, Modifiers::ALT);
+        note(&mut a, 12., 62, Modifiers::ALT);
+        assert_eq!(a.track, 0);
+        key(&mut a, G, Modifiers::ALT);
+        note(&mut a, 12., 62, Modifiers::ALT);
+        assert_eq!(a.track, 1);
+        a.select(0);
+        assert_eq!(a.project, p);
+        key(&mut a, A, Modifiers::ALT);
+        fits(&mut a, "Arpeggiator");
+        tap_label(&mut a, &c, size, "Down");
+        key(&mut a, Escape, Modifiers::NONE);
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty());
+        tap_label(&mut a, &c, size, "Tools");
+        fits(&mut a, "Piano Roll tools");
+        tap_label(&mut a, &c, size, "Arpeggiate   Alt+A");
+        tap_label(&mut a, &c, size, "Up-down");
+        tap_label(&mut a, &c, size, "1/8");
+        tap_label(&mut a, &c, size, "Apply arpeggio   Enter");
+        assert_eq!(a.undo.len(), 1);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(notes[0], p.patterns[0].notes[3]);
+        assert_eq!(
+            notes[1..]
+                .iter()
+                .map(|n| (n.step, n.key, n.len))
+                .collect::<Vec<_>>(),
+            [(0, 60, 2), (2, 64, 2), (4, 67, 2), (6, 64, 2)]
+        );
+        assert_eq!(a.roll.selected.len(), 4);
+        a.project.validate().unwrap();
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn arpeggio_rejects_pitch_overflow_ties_collisions_and_excess_notes() {
+    use harmony::Arp;
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 96, 6),
+        Note::new(0, 0, 100, 6),
+        Note::new(0, 1, 100, 1),
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    let mut arp = Arp::new(1);
+    a.roll.selected.extend([0, 1]);
+    assert!(matches!(arp.plan(&a),Err(message) if message.contains("overlap")));
+    a.project.patterns[0].notes.pop();
+    arp.octaves = 2;
+    assert!(arp.plan(&a).is_err());
+    arp.octaves = 1;
+    a.project.patterns[0].notes[0].tie = Some(1);
+    assert!(arp.plan(&a).is_err());
+    a.project.patterns[0].notes[0].tie = None;
+    a.project.patterns[0]
+        .notes
+        .resize(MAX_NOTES, Note::new(1, 0, 35, 1));
+    assert!(arp.plan(&a).is_err());
+    assert!(a.undo.is_empty() && !a.dirty);
+}
+
 #[test]
 fn build_selected_chord_then_strum_and_reject_out_of_range_roots() {
     let mut p = Project::empty();
