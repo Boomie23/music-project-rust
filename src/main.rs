@@ -39,6 +39,15 @@ enum View {
 }
 #[derive(Clone, Copy)]
 enum Drag {
+    #[cfg(windows)]
+    ClipBox {
+        from: (usize, usize),
+    },
+    #[cfg(windows)]
+    ClipGroup {
+        from: (usize, usize),
+        copy: bool,
+    },
     Automation {
         track: usize,
         pan: bool,
@@ -118,6 +127,8 @@ struct Studio {
     audio_drop: Option<(usize, usize)>,
     clip_edit: Option<(usize, AudioClip)>,
     clip_waves: ui::ClipWaves,
+    #[cfg(windows)]
+    clips: ui::ClipEditor,
     master: master::Master,
     channel_hosts: master::ChannelHosts,
     flp: Option<music_project::flp::Import>,
@@ -197,6 +208,8 @@ impl Studio {
             audio_drop: None,
             clip_edit: None,
             clip_waves: Default::default(),
+            #[cfg(windows)]
+            clips: Default::default(),
             master: master::Master::default(),
             channel_hosts: Default::default(),
             flp: None,
@@ -299,6 +312,16 @@ impl Studio {
         self.touch()
     }
     fn touch(&mut self) {
+        #[cfg(windows)]
+        {
+            self.clips.clear_selection();
+            if matches!(
+                self.drag,
+                Some(Drag::ClipBox { .. } | Drag::ClipGroup { .. })
+            ) {
+                self.drag = None;
+            }
+        }
         self.master.cancel_channel_edit();
         self.dirty = true;
         if let Some(store) = &mut self.recovery {
@@ -320,6 +343,16 @@ impl Studio {
             (&mut self.undo, &mut self.redo)
         };
         if let Some(p) = from.pop() {
+            #[cfg(windows)]
+            if p.tracks.len() != self.project.tracks.len()
+                || p.patterns.iter().map(|pat| pat.bars).ne(self
+                    .project
+                    .patterns
+                    .iter()
+                    .map(|pat| pat.bars))
+            {
+                self.clips = Default::default();
+            }
             to.push(std::mem::replace(&mut self.project, p));
             self.touch();
             self.stop();
@@ -370,6 +403,10 @@ impl Studio {
             return;
         }
         self.remember(old);
+        #[cfg(windows)]
+        {
+            self.clips = Default::default();
+        }
         self.rack_bar = self.rack_bar.min(bars - 1);
         self.roll.cursor = self.roll.cursor.min(bars * STEPS - 1);
         self.seek(0);
@@ -390,6 +427,10 @@ impl Studio {
         self.choose(self.project.patterns.len() - 1)
     }
     fn goto(&mut self, view: View) {
+        #[cfg(windows)]
+        if view != View::Playlist {
+            self.clips.clear_selection();
+        }
         self.note_tools = false;
         self.view = view;
         self.drag = None;
@@ -442,6 +483,10 @@ impl Studio {
         self.clip_edit = None;
         self.audio_drop = None;
         self.clip_waves = Default::default();
+        #[cfg(windows)]
+        {
+            self.clips = Default::default();
+        }
         self.drop_target = None;
         self.path = path;
         self.stop();
@@ -829,6 +874,10 @@ impl Studio {
             return;
         }
         if !self.help && self.view == View::Piano && self.roll_keys(ctx) {
+            return;
+        }
+        #[cfg(windows)]
+        if !self.help && self.view == View::Playlist && self.clip_keys(ctx) {
             return;
         }
         if key(F1) || key(Escape) {

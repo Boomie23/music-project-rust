@@ -202,6 +202,10 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 ## Patterns and arrangement
 
+**Windows Playlist selections.** Press F5 and Ctrl-drag from empty space to select a section across lanes. Ctrl+Shift-drag starts the box anywhere. Ctrl-click clips to add or remove them, or press Ctrl+A for the whole arrangement. Drag the selection to move it. Ctrl-drag an included clip to copy the selection. The preview turns red if any clip is blocked. The edit only applies when everything fits.
+
+**Repeat a section.** Ctrl+B duplicates the selection immediately after its span. Patterns stay linked and WAV copies share their original audio, trims and routing. Use the arrow keys to move between lanes or shift time by a bar, or by one sixteenth for WAVs alone. Ctrl+C and Ctrl+X copy and cut within this project. Click a ruler bar to set the green paste marker and press Ctrl+V. A mixed selection keeps its offsets within the first bar. Delete removes the selected clips. Esc clears the selection. Each edit is one undo step. Automation and tempo markers stay in place.
+
 Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll shows the entire pattern. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.
 
 In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear. The loop applies to playback only. SONG export always includes the full arrangement.

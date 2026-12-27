@@ -20,8 +20,12 @@ mod takes;
 pub(super) use audio::AudioPanel;
 mod audio_clips;
 mod automation;
+#[cfg(windows)]
+mod group;
 mod playlist;
 pub(super) use audio_clips::ClipWaves;
+#[cfg(windows)]
+pub(super) use group::ClipEditor;
 mod plugins;
 pub(crate) const MASTER_COLOR: Col = ORANGE;
 pub(crate) fn abbreviate(name: &str, n: usize) -> String {
@@ -1487,6 +1491,10 @@ impl Studio {
             self.before();
             self.stop();
             self.project.remove_track(index);
+            #[cfg(windows)]
+            {
+                self.clips = Default::default();
+            }
             self.select(index.min(self.project.tracks.len() - 1));
             self.status = "Removed channel. Any linked audio was rerouted. Ctrl Z to undo.".into();
             return;

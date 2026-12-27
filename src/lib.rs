@@ -1,3 +1,5 @@
+#[cfg(windows)]
+pub mod arrange;
 pub mod engine;
 pub mod flp;
 pub mod host;

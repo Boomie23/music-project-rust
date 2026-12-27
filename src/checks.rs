@@ -1180,6 +1180,136 @@ fn zone_map_drop_and_edit_at_both_sizes() {
     std::fs::remove_file(path).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn playlist_block_selection_and_moves_at_both_sizes() {
+    use egui::Key::*;
+    let ctrl = Modifiers::COMMAND;
+    let plain = Modifiers::NONE;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.patterns[0].bars = 2;
+        p.arrangement[0][0] = Some(0);
+        let mut track = Track::new(Sound::Sample);
+        track.sample = Some(Arc::new(Sample {
+            rate: 48000,
+            pcm: vec![12000; 12000],
+            right: vec![],
+        }));
+        p.place_audio(track, 3, 1, 5, 2).unwrap();
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let send = |a: &mut Studio, events, modifiers| {
+            c.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                    events,
+                    modifiers,
+                    ..Default::default()
+                },
+                |ctx| a.tick(ctx),
+            )
+        };
+        let key = |a: &mut Studio, key, modifiers| {
+            for pressed in [true, false] {
+                let _ = send(
+                    a,
+                    vec![Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    modifiers,
+                );
+            }
+        };
+        let point = |lane: usize, step: usize| {
+            pos2(
+                321. + (step as f32 + 0.4) * (size[0] - 341.) / 128.,
+                212. + (lane as f32 + 0.5) * (size[1] - 262.) / 8.,
+            )
+        };
+        let gesture = |a: &mut Studio, from, to, modifiers| {
+            for (pos, pressed) in [(from, true), (to, false)] {
+                let _ = send(
+                    a,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers,
+                        },
+                    ],
+                    modifiers,
+                );
+            }
+        };
+        let _ = send(&mut a, vec![], plain);
+        // Select backwards from an empty lane, with only the tail of the WAV in the box.
+        gesture(&mut a, point(2, 20), point(0, 6), ctrl);
+        assert_eq!(a.clips.selected.spans().len(), 2);
+        assert!(!a.dirty && a.undo.is_empty());
+        gesture(&mut a, point(1, 5), point(1, 5), ctrl);
+        assert_eq!(a.clips.selected.spans().len(), 1);
+        gesture(&mut a, point(1, 5), point(1, 5), ctrl);
+        key(&mut a, B, ctrl);
+        assert_eq!(a.project.clip_at(0, 3), Some((2, 0)));
+        assert_eq!(a.project.audio_at(1, 37), Some(1));
+        assert_eq!(a.project.audio_sources.len(), 1);
+        let twice = a.project.clone();
+        gesture(&mut a, point(0, 33), point(0, 17), plain);
+        assert_eq!(a.project, twice);
+        assert_eq!(a.undo.len(), 1);
+        gesture(&mut a, point(1, 38), point(2, 54), plain);
+        assert_eq!(a.project.clip_at(1, 3), Some((3, 0)));
+        assert_eq!(a.project.audio_at(2, 53), Some(1));
+        assert_eq!(a.undo.len(), 2);
+        key(&mut a, ArrowDown, plain);
+        assert_eq!(a.project.audio_at(3, 53), Some(1));
+        key(&mut a, Z, ctrl);
+        assert_eq!(a.clips.selected.spans().len(), 0);
+        key(&mut a, Z, ctrl);
+        assert_eq!(a.project, twice);
+        key(&mut a, Z, ctrl);
+        assert_eq!(a.project, p);
+        key(&mut a, A, ctrl);
+        let out = send(&mut a, vec![Event::Cut], ctrl);
+        let token = out
+            .platform_output
+            .commands
+            .into_iter()
+            .find_map(|cmd| match cmd {
+                egui::OutputCommand::CopyText(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(a.project.bars(), 0);
+        assert!(a.project.audio_sources.is_empty());
+        let ruler = pos2(point(0, 64).x, 194.);
+        gesture(&mut a, ruler, ruler, plain);
+        let _ = send(&mut a, vec![Event::Paste(token.clone())], ctrl);
+        assert_eq!(a.project.clip_at(0, 4), Some((4, 0)));
+        assert_eq!(a.project.audio_at(1, 69), Some(0));
+        assert_eq!(a.project.audio_sources, p.audio_sources);
+        key(&mut a, Escape, plain);
+        key(&mut a, Delete, plain);
+        assert_eq!(a.undo.len(), 2);
+        key(&mut a, A, ctrl);
+        key(&mut a, Delete, plain);
+        assert_eq!(a.project.bars(), 0);
+        assert_eq!(a.undo.len(), 3);
+        a.reset(Project::empty(), None);
+        a.goto(View::Playlist);
+        let _ = send(&mut a, vec![Event::Paste(token)], ctrl);
+        assert!(!a.dirty && a.project.bars() == 0);
+    }
+}
+
 #[test]
 fn playlist_wav_drop_split_copy_edit_and_recover_at_both_sizes() {
     let path = std::env::temp_dir().join(format!("music-playlist-{}.wav", std::process::id()));

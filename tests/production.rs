@@ -1637,6 +1637,100 @@ fn zone_limits_invalid_ranges_old_versions_and_priority() {
     std::fs::remove_file(sound).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn playlist_block_duplicate_cut_and_paste_keep_shared_audio_and_exact_mix() {
+    use music_project::arrange::Block;
+    let mut p = Project::empty();
+    p.tempo = 230;
+    p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    p.arrangement[0][0] = Some(0);
+    p.place_audio(zone_sample("Stereo", 12000, -10000, 24000), 3, 1, 3, 8)
+        .unwrap();
+    p.audio_clips[0].gain = 72;
+    p.audio_clips[0].fade_in = 5;
+    p.audio_clips[0].fade_out = 10;
+    cut_audio(&mut p, 0, 6).unwrap();
+    let group = Block::region(&p, (0, 0), (1, 10));
+    assert_eq!(group.length(), 16);
+    let (twice, second) = group.placed(&p, 0, 16, true).unwrap();
+    assert_eq!(twice.audio_sources.len(), 1);
+    assert_eq!(twice.audio_clips.len(), 4);
+    assert_eq!(twice.audio_clips[3].offset, p.audio_clips[1].offset);
+    assert_eq!(second.removed(&twice).unwrap(), p);
+    let all = Block::region(&twice, (0, 0), (1, 31));
+    let cut = all.removed(&twice).unwrap();
+    assert!(cut.audio_sources.is_empty());
+    let (pasted, _) = all.placed(&cut, 0, 0, true).unwrap();
+    assert_eq!(pasted, twice);
+    let path = temp("windows-group.music");
+    pasted.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(loaded, pasted);
+    let pcm = reference_mix(&loaded, "windows-group.wav");
+    let mut engine = Engine::new(RATE, &loaded);
+    let mut peaks = [0_i32; 2];
+    let boundary = song_boundary(16, RATE, &loaded) as usize;
+    let (stereo, remainder) = pcm.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    for (i, pair) in stereo.iter().enumerate() {
+        let frame = engine.frame(&loaded, Mode::Song, true);
+        for (f, &v) in frame.into_iter().zip(pair) {
+            assert_eq!((f * 32760.).round() as i16, v);
+            let peak = &mut peaks[usize::from(i >= boundary)];
+            *peak = (*peak).max(i32::from(v).abs());
+        }
+    }
+    assert!(peaks.iter().all(|&x| x > 100));
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_group_bounds_conflicts_and_non_aligned_audio_are_atomic() {
+    use music_project::arrange::Block;
+    let mut p = Project::empty();
+    p.patterns[0].bars = 2;
+    p.arrangement[0][1] = Some(0);
+    p.place_audio(zone_sample("A", 1200, -1300, 4000), 2, 1, 11, 2)
+        .unwrap();
+    p.place_audio(zone_sample("B", 1200, -1300, 4000), 1, 1, 43, 1)
+        .unwrap();
+    let group = Block::region(&p, (1, 12), (0, 32));
+    assert_eq!(group.spans().len(), 2);
+    assert_eq!(group.length(), 48);
+    let before = p.clone();
+    for (lane, step, copy) in [
+        (0, 32, true),
+        (0, 32, false),
+        (-1, 0, false),
+        (7, 0, false),
+        (0, 1, false),
+        (0, -16, false),
+        (0, SONG_STEPS as isize, true),
+        (0, 16, true),
+    ] {
+        assert!(!group.fits(&p, lane, step, copy));
+        assert!(group.placed(&p, lane, step, copy).is_err());
+    }
+    assert_eq!(p, before);
+    let (moved, _) = group.placed(&p, 0, 16, false).unwrap();
+    assert_eq!(moved.clip_at(0, 3), Some((2, 0)));
+    assert_eq!(moved.audio_at(1, 27), Some(0));
+    let one = Block::region(&p, (1, 11), (1, 11));
+    let (nudged, _) = one.placed(&p, 0, 1, false).unwrap();
+    assert_eq!(nudged.audio_clips[0].start, 12);
+    assert!(one.removed(&nudged).is_err());
+    let cut = one.removed(&p).unwrap();
+    assert_eq!(cut.audio_sources[0].name, "B");
+    let (restored, _) = one.placed(&cut, 0, 0, true).unwrap();
+    assert_eq!(
+        restored.audio_sources[restored.audio_clips[1].source].name,
+        "A"
+    );
+    restored.validate().unwrap();
+}
+
 #[test]
 fn playlist_stereo_splits_preserve_pcm_tempo_steps_reopen_and_stems() {
     let mut p = Project::empty();

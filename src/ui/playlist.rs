@@ -57,67 +57,75 @@ impl Studio {
         let area = rect(x, top, width, h * LANES as f32);
         let curves = rect(x, area.bottom() + 10., width, 118.);
         let ruler = rect(x, top - 30., width, 28.);
+        #[cfg(windows)]
+        let group_tools = self.group_tools(s, y);
+        #[cfg(not(windows))]
+        let group_tools = false;
         let id = self.pattern;
         let bars = self.project.patterns[id].bars;
-        s.text(
-            LEFT,
-            y + 14.,
-            &format!(
-                "Pat {:02}   ·   {} bar{}",
-                id + 1,
-                bars,
-                if bars == 1 { "" } else { "s" }
-            ),
-            15.,
-            color(id),
-        );
-        if self.placing_sample() {
+        if !group_tools {
             s.text(
-                LEFT + 135.,
+                LEFT,
                 y + 14.,
                 &format!(
-                    "Place WAV   •   Mixer {:02}   •   Esc to finish",
-                    self.track + 1
+                    "Pat {:02}   ·   {} bar{}",
+                    id + 1,
+                    bars,
+                    if bars == 1 { "" } else { "s" }
                 ),
-                14.,
-                GREEN,
+                15.,
+                color(id),
             );
-        } else if let Some((a, b)) = self.transport.song_loop {
-            if s.button(
-                rect(LEFT + 135., y, 165., 29.),
-                &format!("Loop  {} – {}    ×", a + 1, b),
-                GREEN,
-                DARK,
-            ) {
-                self.transport.song_loop = None;
-                self.seek(self.step);
+            if self.placing_sample() {
+                s.text(
+                    LEFT + 135.,
+                    y + 14.,
+                    &format!(
+                        "Place WAV   •   Mixer {:02}   •   Esc to finish",
+                        self.track + 1
+                    ),
+                    14.,
+                    GREEN,
+                );
+            } else if let Some((a, b)) = self.transport.song_loop {
+                if s.button(
+                    rect(LEFT + 135., y, 165., 29.),
+                    &format!("Loop  {} – {}    ×", a + 1, b),
+                    GREEN,
+                    DARK,
+                ) {
+                    self.transport.song_loop = None;
+                    self.seek(self.step);
+                }
+            } else if !self.project.tempos.is_empty() || !self.project.meters.is_empty() {
+                let meter = self.project.meter_at(self.step);
+                s.text(
+                    LEFT + 135.,
+                    y + 14.,
+                    &format!(
+                        "{} BPM   •   {}/{}   /   16 steps",
+                        self.project.tempo_at(self.step),
+                        meter.beats,
+                        meter.unit
+                    ),
+                    14.,
+                    GREEN,
+                );
+            } else {
+                s.text(
+                    LEFT + 135.,
+                    y + 14.,
+                    if cfg!(windows) {
+                        "Ctrl-drag empty space to select"
+                    } else if self.project.audio_clips.is_empty() {
+                        "Drop WAV   /   Drag ruler to loop"
+                    } else {
+                        "Shift-click split  ·  Ctrl-drag copy"
+                    },
+                    14.,
+                    DIM,
+                );
             }
-        } else if !self.project.tempos.is_empty() || !self.project.meters.is_empty() {
-            let meter = self.project.meter_at(self.step);
-            s.text(
-                LEFT + 135.,
-                y + 14.,
-                &format!(
-                    "{} BPM   •   {}/{}   /   16 steps",
-                    self.project.tempo_at(self.step),
-                    meter.beats,
-                    meter.unit
-                ),
-                14.,
-                GREEN,
-            );
-        } else {
-            s.text(
-                LEFT + 135.,
-                y + 14.,
-                if self.project.audio_clips.is_empty() {
-                    "Drop WAV   /   Drag ruler to loop"
-                } else {
-                    "Shift-click split  ·  Ctrl-drag copy"
-                },
-                14.,
-                DIM,
-            );
         }
         let wheel = (s.over(area)
             || s.over(ruler)
@@ -184,6 +192,8 @@ impl Studio {
                 self.transport.song_loop = None;
                 self.seek(self.step);
             } else if s.pressed {
+                #[cfg(windows)]
+                self.set_clip_marker(bar);
                 self.transport.mode = Mode::Song;
                 self.transport.song_loop = None;
                 self.drag = Some(Drag::Ruler(bar));
@@ -203,7 +213,10 @@ impl Studio {
                 }
             }
         }
-        if over && (s.pressed || s.right) {
+        let pressed = over && (s.pressed || s.right);
+        #[cfg(windows)]
+        let pressed = pressed && !self.group_press(s, lane, step);
+        if pressed {
             if let Some(index) = under {
                 self.clip_press(index, step, s);
             } else {
@@ -409,6 +422,8 @@ impl Studio {
             s.fill(r, c.gamma_multiply(0.27), 4.);
             s.edge(r, c);
         }
+        #[cfg(windows)]
+        self.group_overlay(s, area, first, (lane, step));
         if self.automation_open {
             self.playlist_automation(s, curves);
         }

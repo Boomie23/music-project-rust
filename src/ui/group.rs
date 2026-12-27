@@ -1,0 +1,315 @@
+//! Selection, clipboard and drag overlay for the Windows Playlist.
+use super::*;
+use music_project::arrange::{Block, Span};
+
+const CLIPBOARD: &str = "Music Project Playlist selection";
+const BAR: usize = STEPS as usize;
+
+#[derive(Default)]
+pub(crate) struct ClipEditor {
+    pub(crate) selected: Block,
+    held: Block,
+    clipboard: Block,
+    marker: usize,
+}
+
+impl ClipEditor {
+    pub(crate) fn clear_selection(&mut self) {
+        self.selected = Block::default();
+        self.held = Block::default();
+    }
+}
+
+impl Studio {
+    fn select_block(&mut self, group: Block) {
+        self.clips.selected = group;
+        self.status = match self.clips.selected.spans().len() {
+            0 => "Ctrl-drag empty space to select clips.".into(),
+            n => format!(
+                "{n} selected    /    Ctrl B duplicate    /    Ctrl-drag copy    /    Esc clear"
+            ),
+        };
+    }
+
+    fn remove_block(&mut self, cut: bool) {
+        match self.clips.selected.removed(&self.project) {
+            Ok(next) => {
+                let previous = std::mem::replace(&mut self.project, next);
+                self.remember(previous);
+                self.status = if cut {
+                    "Cut clips. Click the ruler and paste with Ctrl V."
+                } else {
+                    "Removed selected clips. Ctrl Z to undo."
+                }
+                .into();
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    fn place_block(&mut self, group: Block, lanes: isize, steps: isize, copy: bool) {
+        match group.placed(&self.project, lanes, steps, copy) {
+            Ok((next, selected)) => {
+                let previous = std::mem::replace(&mut self.project, next);
+                self.remember(previous);
+                let first = selected.start() / BAR;
+                if !(self.first_bar..self.first_bar + self.visible_bars).contains(&first) {
+                    self.first_bar = first.min(BARS - self.visible_bars);
+                }
+                self.select_block(selected);
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    fn duplicate_block(&mut self) {
+        let group = self.clips.selected.clone();
+        let delta = group.length() as isize;
+        self.place_block(group, 0, delta, true);
+    }
+
+    pub(crate) fn clip_keys(&mut self, ctx: &egui::Context) -> bool {
+        use egui::{Event, Key::*};
+        if ctx.input(|i| i.key_pressed(Escape))
+            && (self.drag.is_none()
+                || matches!(
+                    self.drag,
+                    Some(Drag::ClipBox { .. } | Drag::ClipGroup { .. })
+                ))
+        {
+            self.drag = None;
+            self.clips.clear_selection();
+            self.status = "Selection cleared".into();
+            return true;
+        }
+        if self.drag.is_some() {
+            return false;
+        }
+        let action = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                Event::Copy => Some(C),
+                Event::Cut => Some(X),
+                Event::Paste(text) if text == CLIPBOARD => Some(V),
+                Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: m,
+                    ..
+                } if m.command && !m.alt && !m.shift && matches!(key, A | B | C | X | V) => {
+                    Some(*key)
+                }
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers: m,
+                    ..
+                } if !m.command
+                    && !m.alt
+                    && !m.shift
+                    && matches!(
+                        key,
+                        Delete | Backspace | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                    ) =>
+                {
+                    Some(*key)
+                }
+                _ => None,
+            })
+        });
+        let Some(key) = action else { return false };
+        match key {
+            A => self.select_block(Block::region(
+                &self.project,
+                (0, 0),
+                (LANES - 1, SONG_STEPS - 1),
+            )),
+            V => {
+                let group = self.clips.clipboard.clone();
+                if group.spans().len() == 0 {
+                    self.status = "Copy or cut clips from this project first.".into();
+                } else {
+                    let start = if group.has_patterns() {
+                        group.start() / BAR * BAR
+                    } else {
+                        group.start()
+                    };
+                    self.place_block(group, 0, self.clips.marker as isize - start as isize, true);
+                }
+            }
+            _ if self.clips.selected.spans().len() == 0 => {
+                self.status = "Ctrl-drag from empty space to select clips.".into();
+            }
+            B => self.duplicate_block(),
+            C | X => {
+                self.clips.clipboard = self.clips.selected.clone();
+                ctx.copy_text(CLIPBOARD.into());
+                self.status = "Copied clips. Click a ruler bar, then Ctrl V to paste.".into();
+                if key == X {
+                    self.remove_block(true)
+                }
+            }
+            Delete | Backspace => self.remove_block(false),
+            ArrowUp | ArrowDown | ArrowLeft | ArrowRight => {
+                let group = self.clips.selected.clone();
+                let unit = if group.has_patterns() {
+                    BAR as isize
+                } else {
+                    1
+                };
+                let steps = ((key == ArrowRight) as isize - (key == ArrowLeft) as isize) * unit;
+                let lanes = (key == ArrowDown) as isize - (key == ArrowUp) as isize;
+                self.place_block(group, lanes, steps, false);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn group_tools(&mut self, s: &Surface, y: f32) -> bool {
+        let count = self.clips.selected.spans().len();
+        if count == 0 || self.placing_sample() {
+            return false;
+        }
+        s.text(LEFT, y + 14., &format!("{count} selected"), 14., ORANGE);
+        if s.small(rect(LEFT + 102., y, 108., 29.), "Duplicate", false) {
+            self.duplicate_block();
+        }
+        if s.small(rect(LEFT + 216., y, 66., 29.), "Delete", false) {
+            self.remove_block(false);
+        }
+        if s.small(rect(LEFT + 288., y, 76., 29.), "Clear   Esc", false) {
+            self.select_block(Block::default());
+        }
+        true
+    }
+
+    pub(super) fn group_press(&mut self, s: &Surface, lane: usize, step: usize) -> bool {
+        let from = (lane, step);
+        let m = s.p.ctx().input(|i| i.modifiers);
+        if s.right {
+            self.clips.clear_selection();
+            return false;
+        }
+        let hit = Block::region(&self.project, from, from);
+        if m.command && (m.shift || hit.spans().len() == 0) {
+            self.drag = Some(Drag::ClipBox { from });
+            return true;
+        }
+        let selected = self.clips.selected.contains(lane, step);
+        if m.command || (selected && !m.shift && self.clips.selected.spans().len() > 1) {
+            self.clips.held = if selected {
+                self.clips.selected.clone()
+            } else {
+                hit
+            };
+            self.drag = Some(Drag::ClipGroup {
+                from,
+                copy: m.command,
+            });
+            return true;
+        }
+        self.clips.selected = hit;
+        false
+    }
+
+    pub(super) fn group_overlay(
+        &mut self,
+        s: &Surface,
+        area: Rect,
+        first: usize,
+        at: (usize, usize),
+    ) {
+        let h = area.height() / LANES as f32;
+        let dx = area.width() / (self.visible_bars * BAR) as f32;
+        let x = |step: usize| area.left() + (step as f32 - (first * BAR) as f32) * dx;
+        let y = |lane: usize| area.top() + lane as f32 * h;
+        let bounds = |span: Span| {
+            Rect::from_min_max(
+                pos2(x(span.start), y(span.lane)),
+                pos2(x(span.end), y(span.lane + 1) - 2.),
+            )
+            .intersect(area)
+        };
+        let draw = |span: Span, color: Col, strength: f32| {
+            let r = bounds(span);
+            if r.is_positive() {
+                s.fill(r, color.gamma_multiply(strength), 3.);
+                s.edge(r, color);
+            }
+        };
+        if !s.blocked {
+            match self.drag {
+                Some(Drag::ClipBox { from }) => {
+                    let r = Rect::from_min_max(
+                        pos2(x(from.1.min(at.1)), y(from.0.min(at.0))),
+                        pos2(x(from.1.max(at.1) + 1), y(from.0.max(at.0) + 1)),
+                    );
+                    s.fill(r, ORANGE.gamma_multiply(0.13), 1.);
+                    s.edge(r, ORANGE);
+                    if !s.down {
+                        self.select_block(Block::region(&self.project, from, at));
+                    }
+                }
+                Some(Drag::ClipGroup { from, copy }) => {
+                    let lanes = at.0 as isize - from.0 as isize;
+                    let group = &self.clips.held;
+                    let steps = if group.has_patterns() {
+                        (at.1 as isize / BAR as isize - from.1 as isize / BAR as isize)
+                            * BAR as isize
+                    } else {
+                        at.1 as isize - from.1 as isize
+                    };
+                    let moved = lanes != 0 || steps != 0;
+                    if s.down {
+                        s.p.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                        if moved && s.over(area) {
+                            let fits = group.fits(&self.project, lanes, steps, copy);
+                            let color = if fits { GREEN } else { hex(0xff586c) };
+                            for span in group.spans().filter_map(|s| s.shifted(lanes, steps)) {
+                                draw(span, color, 0.32);
+                            }
+                            if !fits {
+                                s.p.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+                            }
+                        }
+                    } else {
+                        let group = std::mem::take(&mut self.clips.held);
+                        if s.over(area) && moved {
+                            self.place_block(group, lanes, steps, copy);
+                        } else if s.over(area) && copy {
+                            let mut selected = std::mem::take(&mut self.clips.selected);
+                            selected.toggle(Block::region(&self.project, from, from));
+                            self.select_block(selected);
+                        } else if s.over(area) {
+                            self.select_block(Block::region(&self.project, from, from));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for span in self.clips.selected.spans() {
+            draw(span, ORANGE, 0.12);
+        }
+        let marker = self.clips.marker;
+        if !self.placing_sample()
+            && self.clips.clipboard.spans().len() > 0
+            && marker >= first * BAR
+            && marker < (first + self.visible_bars) * BAR
+        {
+            s.line(
+                x(marker),
+                area.top() - 28.,
+                x(marker),
+                area.bottom(),
+                GREEN,
+                1.5,
+            );
+        }
+    }
+
+    pub(super) fn set_clip_marker(&mut self, bar: usize) {
+        self.clips.marker = bar * BAR;
+    }
+}

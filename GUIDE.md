@@ -72,6 +72,10 @@
 
 **Playlist WAV** Ctrl-drag to copy, Shift-click to split, double-click for settings, right-click to remove.
 
+**Playlist selection · Windows** Ctrl-drag from empty space to select a box. Ctrl+Shift-drag starts anywhere. Ctrl-click toggles one clip. Ctrl+A selects all. Esc clears the selection.
+
+**Playlist edits · Windows** Drag to move, Ctrl-drag a selected clip to copy, Ctrl+B to duplicate. Ctrl+C or Ctrl+X copies or cuts within this project. Click a ruler bar, then Ctrl+V to paste. Delete removes the selection.
+
 **Ctrl+wheel** Zoom the Playlist. Drag the ruler to loop a range. Shift-click selects a bar. Right-click the ruler to clear the loop.
 
 ## Rack and sounds
@@ -131,6 +135,8 @@
 **Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. Slides are audible in WAV and omitted from MIDI export.
 
 **Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
+
+**Arrange a section · Windows** Select patterns and WAVs together to repeat a verse or chorus. Arrows move by lane or bar. A WAV-only selection moves in sixteenths. All clips must fit. Duplicated patterns stay linked and audio clips share the embedded WAV. Automation, tempo and meter markers stay in place.
 
 **Length and overlap** Clips cannot overlap on one lane. Use another lane for simultaneous patterns. Leave space after each linked copy before lengthening a pattern.
 

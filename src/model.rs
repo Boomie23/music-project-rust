@@ -1240,6 +1240,37 @@ impl Project {
         }
         Ok(())
     }
+    // A cut may have removed the last reference to the source. Restore it
+    // only once even if the clipboard contains several cuts of the same WAV.
+    #[cfg(windows)]
+    pub(crate) fn paste_audio(
+        &mut self,
+        mut clip: AudioClip,
+        source: &AudioSource,
+    ) -> Result<(), String> {
+        if self.audio_clips.len() >= MAX_AUDIO_CLIPS {
+            return Err("The Playlist already has 512 audio clips.".into());
+        }
+        clip.source = self
+            .audio_sources
+            .iter()
+            .position(|other| {
+                Arc::ptr_eq(&other.sample, &source.sample) && other.name == source.name
+            })
+            .unwrap_or(self.audio_sources.len());
+        let restore = clip.source == self.audio_sources.len();
+        if restore {
+            self.audio_sources.push(source.clone());
+        }
+        if !self.valid_audio(clip, None) {
+            if restore {
+                self.audio_sources.pop();
+            }
+            return Err("Check the mixer channel and make room for the audio clip.".into());
+        }
+        self.audio_clips.push(clip);
+        Ok(())
+    }
     pub fn split_audio(&mut self, index: usize, step: usize, elapsed: u32) -> Result<(), String> {
         let mut left = *self.audio_clips.get(index).ok_or("Unknown clip.")?;
         if self.audio_clips.len() >= MAX_AUDIO_CLIPS
