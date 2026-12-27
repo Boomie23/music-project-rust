@@ -189,6 +189,127 @@ impl Block {
         Ok(())
     }
 
+    /// Make a variation of each distinct pattern, keeping selected repeats
+    /// linked to each other. Unselected repeats keep the original pattern.
+    pub fn unique(&self, p: &Project) -> Result<(Project, Self), String> {
+        self.check(p, false)?;
+        if !self.has_patterns() {
+            return Err("Select a pattern clip to make a variation.".into());
+        }
+        let mut next = p.clone();
+        let mut selected = self.clone();
+        let mut replacements = [None; MAX_PATTERNS];
+        for item in &mut selected.0 {
+            let Content::Pattern(id) = &mut item.content else {
+                continue;
+            };
+            let replacement = match replacements[*id] {
+                Some(i) => i,
+                None => {
+                    if next.patterns.len() == MAX_PATTERNS {
+                        return Err("Not enough free pattern slots. The limit is 32.".into());
+                    }
+                    let mut pattern = p.patterns[*id].clone();
+                    let i = next.patterns.len();
+                    if !pattern.name.is_empty() {
+                        let base: String =
+                            pattern.name.chars().take(PATTERN_NAME_LIMIT - 5).collect();
+                        pattern.name = format!("{base} · {:02}", i + 1);
+                    }
+                    pattern.color = None;
+                    next.patterns.push(pattern);
+                    replacements[*id] = Some(i);
+                    i
+                }
+            };
+            *id = replacement;
+            next.arrangement[item.span.lane][item.span.start / BAR] = Some(replacement);
+        }
+        next.validate()?;
+        next.check_sample_budget()?;
+        Ok((next, selected))
+    }
+
+    /// Separate one placement without destructively changing its pattern.
+    /// A tie continues on its original lane, so two tied parts cannot split.
+    pub fn split_channels(&self, p: &Project) -> Result<(Project, Self), String> {
+        self.check(p, false)?;
+        let Some((lane, bar, id)) = self.pattern_starts().next().filter(|_| self.0.len() == 1)
+        else {
+            return Err("Select one pattern clip to split by channel.".into());
+        };
+        let pattern = &p.patterns[id];
+        let mut tracks = Vec::new();
+        let mut tied = None;
+        for note in &pattern.notes {
+            if !tracks.contains(&note.track) {
+                tracks.push(note.track);
+            }
+            if note.tie.is_some() {
+                if tied.is_some_and(|other| other != note.track) {
+                    return Err("Multiple channels have tied MIDI notes on this lane.".into());
+                }
+                tied = Some(note.track);
+            }
+        }
+        if tracks.len() < 2 {
+            return Err("Use a pattern with notes on at least two channels.".into());
+        }
+        if p.patterns.len() + tracks.len() > MAX_PATTERNS {
+            return Err(format!(
+                "Split needs {} free pattern slots. The limit is 32.",
+                tracks.len()
+            ));
+        }
+        if let Some(track) = tied {
+            tracks.retain(|&t| t != track);
+            tracks.insert(0, track);
+        }
+        let mut lanes = std::iter::once(lane).chain(
+            (lane + 1..LANES)
+                .chain(0..lane)
+                .filter(|&row| p.can_place(row, bar, id, None)),
+        );
+        let mut next = p.clone();
+        let mut placements = Vec::new();
+        for track in tracks {
+            let row = lanes
+                .next()
+                .ok_or("Leave an empty lane for each additional channel.")?;
+            let index = next.patterns.len();
+            let name: String = p.tracks[track]
+                .name
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(PATTERN_NAME_LIMIT)
+                .collect();
+            let part = Pattern {
+                name,
+                color: Some((track % PATTERN_COLORS) as u8),
+                bars: pattern.bars,
+                notes: pattern
+                    .notes
+                    .iter()
+                    .copied()
+                    .filter(|n| n.track == track)
+                    .collect(),
+            };
+            next.patterns.push(part);
+            next.arrangement[row][bar] = Some(index);
+            placements.push(Item {
+                span: Span {
+                    lane: row,
+                    start: bar * BAR,
+                    end: bar * BAR + usize::from(pattern.steps()),
+                },
+                content: Content::Pattern(index),
+            });
+        }
+        next.validate()?;
+        next.check_sample_budget()?;
+        Ok((next, Self(placements)))
+    }
+
     pub fn removed(&self, p: &Project) -> Result<Project, String> {
         self.check(p, false)?;
         let mut next = p.clone();

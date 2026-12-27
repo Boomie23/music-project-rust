@@ -5,6 +5,8 @@ mod fx;
 pub(super) use fx::automation;
 pub(super) use fx::FxEditor;
 use fx::Page;
+#[cfg(windows)]
+mod patterns;
 mod piano;
 mod picker;
 pub(super) use picker::Picker;
@@ -50,7 +52,7 @@ const DIM: Col = hex(0xa6b1c2);
 const ORANGE: Col = hex(0xffaa67);
 const GREEN: Col = hex(0x86db9e);
 const DARK: Col = hex(0x10141b);
-const COLORS: [Col; 8] = [
+const COLORS: [Col; PATTERN_COLORS] = [
     hex(0xff9568),
     hex(0xffc662),
     hex(0xf58c9e),
@@ -65,7 +67,15 @@ const LEFT: f32 = SIDEBAR + 20.;
 const HEADER: f32 = 73.;
 const NAV: f32 = 130.;
 fn color(i: usize) -> Col {
-    COLORS[i % 8]
+    COLORS[i % COLORS.len()]
+}
+fn pattern_color(p: &Project, id: usize) -> Col {
+    if cfg!(windows) {
+        if let Some(c) = p.patterns[id].color {
+            return color(c as usize);
+        }
+    }
+    color(id)
 }
 fn tint(bg: Col, c: Col, f: f32) -> Col {
     let v = |a: u8, b: u8| (a as f32 * (1. - f) + b as f32 * f) as u8;
@@ -1052,12 +1062,31 @@ impl Studio {
                 (self.pattern + self.project.patterns.len() - 1) % self.project.patterns.len(),
             )
         }
-        s.center(
-            rect(x + 30., 85., 110., 32.),
-            &format!("Pattern {:02}", self.pattern + 1),
-            15.,
-            FG,
-        );
+        let label = rect(x + 30., 85., 110., 32.);
+        #[cfg(windows)]
+        {
+            let accent = pattern_color(&self.project, self.pattern);
+            let name = self.project.patterns[self.pattern].label(self.pattern);
+            let hot = s.hover(label);
+            let chip = label.shrink2(vec2(4., 0.));
+            s.fill(chip, tint(PANEL, accent, if hot { 0.24 } else { 0.09 }), 4.);
+            s.fill(rect(chip.left(), chip.top() + 3., 3., 26.), accent, 2.);
+            s.p.with_clip_rect(chip).text(
+                chip.center(),
+                Align2::CENTER_CENTER,
+                short(&name, 13),
+                FontId::proportional(14.),
+                accent,
+            );
+            if hot && s.clicked {
+                self.open_patterns();
+            }
+            if hot && s.right {
+                self.name_pattern(false);
+            }
+        }
+        #[cfg(not(windows))]
+        s.center(label, &format!("Pattern {:02}", self.pattern + 1), 15., FG);
         if s.small(rect(x + 140., 85., 30., 32.), ">", false) {
             self.choose((self.pattern + 1) % self.project.patterns.len())
         }

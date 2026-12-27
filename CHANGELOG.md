@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, name and color patterns with F2, search with F3 and create with F4. Use Ctrl+U for a Playlist variation or Ctrl+G to split one pattern by channel.
+
 - On Windows, select and rearrange whole Playlist sections with Ctrl-drag, Ctrl+B, cut, copy, paste, arrow keys and Delete.
 
 - On Windows, press Ctrl+Enter in the sample browser to place a WAV directly on the Playlist. Shift-click to reuse the same embedded recording, even with a full Channel Rack.

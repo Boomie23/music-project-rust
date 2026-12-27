@@ -11,12 +11,33 @@ pub(crate) struct ClipEditor {
     held: Block,
     clipboard: Block,
     marker: usize,
+    last_click: Option<(usize, usize)>,
 }
 
 impl ClipEditor {
     pub(crate) fn clear_selection(&mut self) {
         self.selected = Block::default();
         self.held = Block::default();
+        self.last_click = None;
+    }
+
+    // egui counts successive clicks across the entire window. Require both
+    // clicks to land on the same placement, even after using a dialog.
+    pub(super) fn double_click(&mut self, s: &Surface, hit: Option<(usize, usize)>) -> bool {
+        if s.right || s.blocked {
+            self.last_click = None;
+        }
+        if !s.clicked {
+            return false;
+        }
+        let previous = std::mem::replace(&mut self.last_click, hit);
+        hit.is_some()
+            && hit == previous
+            && (s.double
+                || s.p.ctx().input(|i| {
+                    i.pointer
+                        .button_triple_clicked(egui::PointerButton::Primary)
+                }))
     }
 }
 
@@ -68,6 +89,33 @@ impl Studio {
         self.place_block(group, 0, delta, true);
     }
 
+    fn pattern_variation(&mut self, split: bool) {
+        let result = if split {
+            self.clips.selected.split_channels(&self.project)
+        } else {
+            self.clips.selected.unique(&self.project)
+        };
+        match result {
+            Ok((next, selected)) => {
+                let first = self.project.patterns.len();
+                let count = next.patterns.len() - first;
+                let old = std::mem::replace(&mut self.project, next);
+                self.remember(old);
+                self.choose(first);
+                if split {
+                    self.select(self.project.patterns[first].notes[0].track);
+                }
+                self.clips.selected = selected;
+                self.status = if split {
+                    format!("Split into {count} patterns. Other placements still use the original.")
+                } else {
+                    format!("Created {count} independent pattern(s). Double-click a clip to edit.")
+                };
+            }
+            Err(message) => self.status = message,
+        }
+    }
+
     pub(crate) fn clip_keys(&mut self, ctx: &egui::Context) -> bool {
         use egui::{Event, Key::*};
         if ctx.input(|i| i.key_pressed(Escape))
@@ -96,7 +144,11 @@ impl Studio {
                     repeat: false,
                     modifiers: m,
                     ..
-                } if m.command && !m.alt && !m.shift && matches!(key, A | B | C | X | V) => {
+                } if m.command
+                    && !m.alt
+                    && !m.shift
+                    && matches!(key, A | B | C | X | V | U | G) =>
+                {
                     Some(*key)
                 }
                 Event::Key {
@@ -141,6 +193,8 @@ impl Studio {
                 self.status = "Ctrl-drag from empty space to select clips.".into();
             }
             B => self.duplicate_block(),
+            U => self.pattern_variation(false),
+            G => self.pattern_variation(true),
             C | X => {
                 self.clips.clipboard = self.clips.selected.clone();
                 ctx.copy_text(CLIPBOARD.into());
@@ -171,14 +225,45 @@ impl Studio {
         if count == 0 || self.placing_sample() {
             return false;
         }
-        s.text(LEFT, y + 14., &format!("{count} selected"), 14., ORANGE);
-        if s.small(rect(LEFT + 102., y, 108., 29.), "Duplicate", false) {
+        let wide = s.w >= 1180.;
+        let x = LEFT + if wide { 96. } else { 48. };
+        s.text(
+            LEFT,
+            y + 14.,
+            &if wide {
+                format!("{count} selected")
+            } else {
+                format!("× {count}")
+            },
+            14.,
+            ORANGE,
+        );
+        if s.small(rect(x, y, 78., 29.), "Duplicate", false) {
             self.duplicate_block();
         }
-        if s.small(rect(LEFT + 216., y, 66., 29.), "Delete", false) {
+        let offset = if wide { 80. } else { 0. };
+        if self.clips.selected.has_patterns() {
+            if s.small(
+                rect(x + 83., y, 63. + offset * 0.5, 29.),
+                if wide { "Make unique" } else { "Unique" },
+                false,
+            ) {
+                self.pattern_variation(false);
+            }
+            if count == 1
+                && s.small(
+                    rect(x + 151. + offset * 0.5, y, 58. + offset * 0.5, 29.),
+                    if wide { "Split by ch." } else { "Split" },
+                    false,
+                )
+            {
+                self.pattern_variation(true);
+            }
+        }
+        if s.small(rect(x + 214. + offset, y, 63., 29.), "Delete", false) {
             self.remove_block(false);
         }
-        if s.small(rect(LEFT + 288., y, 76., 29.), "Clear   Esc", false) {
+        if s.small(rect(x + 282. + offset, y, 31., 29.), "×", false) {
             self.select_block(Block::default());
         }
         true

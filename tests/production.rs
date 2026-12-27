@@ -1639,6 +1639,107 @@ fn zone_limits_invalid_ranges_old_versions_and_priority() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_variations_split_channels_reopen_and_preserve_song_audio() {
+    use music_project::arrange::Block;
+    let mut p = Project::empty();
+    p.tempo = 222;
+    p.patterns[0].name = "Opening".into();
+    p.patterns[0].color = Some(4);
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 36, 1),
+        Note::new(5, 3, 44, 4),
+        Note::new(1, 8, 38, 1),
+        Note::new(5, 11, 45, 2),
+    ];
+    p.arrangement[0][0] = Some(0);
+    p.arrangement[0][1] = Some(0);
+    p.arrangement[0][2] = Some(0);
+    p.place_audio(zone_sample("Accent", 4000, 2000, 5000), 4, 1, 6, 2)
+        .unwrap();
+    let original = reference_mix(&p, "before-channel-split.wav");
+    let first = Block::region(&p, (0, 0), (0, 15));
+    let (split, parts) = first.split_channels(&p).unwrap();
+    assert_eq!(parts.spans().len(), 3);
+    assert_eq!(split.patterns.len(), 4);
+    assert_eq!(split.patterns[0], p.patterns[0]);
+    assert_eq!(split.arrangement[0][1], Some(0));
+    assert_eq!(split.arrangement[1][0], None);
+    assert_eq!(split.arrangement[2][0], Some(2));
+    assert_eq!(split.patterns[2].name, p.tracks[5].name);
+    assert_eq!(split.patterns[2].color, Some(5));
+    assert!(split.patterns[2].notes.iter().all(|n| n.track == 5));
+    assert_eq!(split.patterns[2].notes.len(), 2);
+    let linked = Block::region(&split, (0, 16), (0, 32));
+    let (mut unique, variations) = linked.unique(&split).unwrap();
+    assert_eq!(unique.patterns.len(), 5);
+    assert_eq!(variations.pattern_starts().count(), 2);
+    assert_eq!(unique.arrangement[0][1..3], [Some(4), Some(4)]);
+    assert_ne!(unique.patterns[4].name, unique.patterns[0].name);
+    let file = temp("named-parts.music");
+    unique.save(&file).unwrap();
+    let reopened = Project::load(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(unique, reopened);
+    assert_eq!(original, reference_mix(&reopened, "split-reopened.wav"));
+    unique.patterns[4].notes.clear();
+    assert_eq!(unique.patterns[0], p.patterns[0]);
+    assert_ne!(original, reference_mix(&unique, "after-unique-edit.wav"));
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_split_respects_ties_limits_and_unavailable_lanes() {
+    use music_project::arrange::Block;
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![Note::new(1, 0, 48, 1), Note::new(2, 0, 50, 16)];
+    p.patterns[0].notes[1].tie = Some(12);
+    p.arrangement[6][0] = Some(0);
+    let clip = Block::region(&p, (6, 0), (6, 2));
+    let (split, _) = clip.split_channels(&p).unwrap();
+    assert_eq!(split.arrangement[6][0], Some(1));
+    assert_eq!(split.patterns[1].notes[0].tie, Some(12));
+    p.patterns[0].notes[0].tie = Some(8);
+    assert!(clip.split_channels(&p).is_err());
+    p.patterns[0].notes[0].tie = None;
+    for row in &mut p.arrangement {
+        row[0] = Some(0);
+    }
+    assert!(clip.split_channels(&p).is_err());
+    p.arrangement[0][0] = None;
+    p.patterns.resize(MAX_PATTERNS, Pattern::default());
+    let before = p.clone();
+    assert!(clip.split_channels(&p).is_err());
+    assert!(clip.unique(&p).is_err());
+    assert_eq!(p, before);
+}
+
+#[cfg(windows)]
+#[test]
+fn pattern_labels_are_optional_in_old_saves_and_reject_invalid_values() {
+    let p = Project::empty();
+    let file = temp("pattern-metadata.music");
+    let mut json = serde_json::to_value(&p).unwrap();
+    let part = &json["patterns"][0];
+    assert!(part.get("name").is_none() && part.get("color").is_none());
+    json["version"] = 1.into();
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    json["version"] = VERSION.into();
+    for (field, val) in [
+        ("name", serde_json::json!("two\nlines")),
+        ("name", serde_json::json!("a".repeat(49))),
+        ("color", serde_json::json!(8)),
+    ] {
+        let mut bad = json.clone();
+        bad["patterns"][0][field] = val;
+        std::fs::write(&file, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&file).is_err());
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_block_duplicate_cut_and_paste_keep_shared_audio_and_exact_mix() {
     use music_project::arrange::Block;
     let mut p = Project::empty();

@@ -202,6 +202,12 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 ## Patterns and arrangement
 
+**Find and label patterns on Windows.** F3 or a click on the pattern name opens a list with clip counts and channel names. Search by number, name or channel. Double-click or press Enter to select a pattern. F2 or a right-click on the current name edits its label and color. F4 starts a new pattern. Esc cancels. Names and colors are optional fields in version 10. Older builds can play the notes but may discard these labels and colors when saving.
+
+**Change one repeat.** Select the placement in the Playlist and use **Make unique** (Ctrl+U). The new pattern is selected for editing. When several repeats of the same pattern are selected, they share one new variation. Other placements still use the original.
+
+**Separate drums or instruments.** Select one multi-channel pattern clip and click **Split** (Ctrl+G). Each used channel gets its own pattern on an available lane at the same bar. The original stays in the pattern list. Double-click a part to edit that channel in the Piano Roll. Splitting requires enough free lanes and pattern slots. A MIDI tie must stay on its original lane, so a clip with tied notes on multiple channels cannot split.
+
 **Windows Playlist selections.** Press F5 and Ctrl-drag from empty space to select a section across lanes. Ctrl+Shift-drag starts the box anywhere. Ctrl-click clips to add or remove them, or press Ctrl+A for the whole arrangement. Drag the selection to move it. Ctrl-drag an included clip to copy the selection. The preview turns red if any clip is blocked. The edit only applies when everything fits.
 
 **Repeat a section.** Ctrl+B duplicates the selection immediately after its span. Patterns stay linked and WAV copies share their original audio, trims and routing. Use the arrow keys to move between lanes or shift time by a bar, or by one sixteenth for WAVs alone. Ctrl+C and Ctrl+X copy and cut within this project. Click a ruler bar to set the green paste marker and press Ctrl+V. A mixed selection keeps its offsets within the first bar. Delete removes the selected clips. Esc clears the selection. Each edit is one undo step. Automation and tempo markers stay in place.

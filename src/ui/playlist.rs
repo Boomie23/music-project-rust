@@ -74,7 +74,7 @@ impl Studio {
                     if bars == 1 { "" } else { "s" }
                 ),
                 15.,
-                color(id),
+                pattern_color(&self.project, id),
             );
             if self.placing_sample() {
                 s.text(
@@ -187,6 +187,23 @@ impl Studio {
             self.audio_drop = Some((lane, step));
         }
         let under = self.project.audio_at(lane, step);
+        #[cfg(windows)]
+        let double_clip = {
+            let hit = if over && !cmd {
+                under
+                    .map(|i| (lane, self.project.audio_clips[i].start))
+                    .or_else(|| {
+                        self.project
+                            .clip_at(lane, bar)
+                            .map(|(start, _)| (lane, start * STEPS as usize))
+                    })
+            } else {
+                None
+            };
+            self.clips.double_click(s, hit)
+        };
+        #[cfg(not(windows))]
+        let double_clip = s.double;
         if s.hover(ruler) {
             if s.right {
                 self.transport.song_loop = None;
@@ -269,7 +286,18 @@ impl Studio {
                         "Move cancelled. Leave enough empty bars for the whole clip.".into();
                 } else {
                     self.choose(id);
-                    if s.double {
+                    if double_clip {
+                        #[cfg(windows)]
+                        if let Some(first) = self.project.patterns[id].notes.first() {
+                            let channel = first.track;
+                            if self.project.patterns[id]
+                                .notes
+                                .iter()
+                                .all(|note| note.track == channel)
+                            {
+                                self.select(channel);
+                            }
+                        }
                         self.goto(View::Piano);
                     }
                 }
@@ -328,7 +356,7 @@ impl Studio {
                 if stop <= first {
                     continue;
                 }
-                let c = color(pid);
+                let c = pattern_color(&self.project, pid);
                 let r = rect(
                     px(start.max(first)),
                     y,
@@ -337,12 +365,20 @@ impl Studio {
                 );
                 s.fill(r, tint(PANEL, c, 0.16), 4.);
                 s.fill(rect(r.left(), y, r.width(), 19.), c, 3.);
-                let name = if r.width() > 54. {
+                let name = if cfg!(windows) && !pattern.name.is_empty() && r.width() > 54. {
+                    short(&pattern.name, ((r.width() - 6.) / 7.5) as usize)
+                } else if r.width() > 54. {
                     format!("{} {:02}", if start < first { "<" } else { "Pat" }, pid + 1)
                 } else {
                     format!("{}", pid + 1)
                 };
-                s.center(rect(r.left(), y, r.width(), 19.), &name, 12., DARK);
+                s.p.with_clip_rect(r).text(
+                    pos2(r.center().x, y + 9.5),
+                    Align2::CENTER_CENTER,
+                    &name,
+                    FontId::proportional(12.),
+                    DARK,
+                );
                 let dx = cw / STEPS as f32;
                 for n in &pattern.notes {
                     let l = px(start) + dx * n.step as f32;
@@ -385,7 +421,7 @@ impl Studio {
                 } else if over {
                     if current != clip {
                         self.place_clip(index, clip, copy);
-                    } else if s.double {
+                    } else if double_clip {
                         self.clip_edit = Some((index, current));
                     } else {
                         self.select(clip.track);
@@ -418,7 +454,11 @@ impl Studio {
             let start = px(b.max(first));
             let w = px((b + self.project.patterns[pid].bars as usize).min(end)) - start;
             let r = rect(start, top + lane as f32 * h, w - 1., h - 2.);
-            let c = if !fits { hex(0xff586c) } else { color(pid) };
+            let c = if !fits {
+                hex(0xff586c)
+            } else {
+                pattern_color(&self.project, pid)
+            };
             s.fill(r, c.gamma_multiply(0.27), 4.);
             s.edge(r, c);
         }

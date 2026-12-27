@@ -51,6 +51,8 @@ pub enum ControlMessage {
     Bend(u16),
 }
 pub const MAX_PATTERNS: usize = 32;
+pub const PATTERN_NAME_LIMIT: usize = 48;
+pub const PATTERN_COLORS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sound {
@@ -720,6 +722,11 @@ impl Note {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
+    // Optional presentation metadata. A missing label uses the pattern number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
     #[serde(default = "one_bar")]
     pub bars: u8,
     pub notes: Vec<Note>,
@@ -730,12 +737,22 @@ fn one_bar() -> u8 {
 impl Default for Pattern {
     fn default() -> Self {
         Self {
+            name: String::new(),
+            color: None,
             bars: 1,
             notes: Vec::new(),
         }
     }
 }
 impl Pattern {
+    pub fn label(&self, id: usize) -> String {
+        if self.name.is_empty() {
+            format!("Pattern {:02}", id + 1)
+        } else {
+            self.name.clone()
+        }
+    }
+
     pub fn steps(&self) -> u8 {
         self.bars * STEPS
     }
@@ -1598,6 +1615,12 @@ impl Project {
             }
         }
         for a in &self.patterns {
+            if a.name.chars().count() > PATTERN_NAME_LIMIT
+                || a.name.chars().any(char::is_control)
+                || a.color.is_some_and(|c| usize::from(c) >= PATTERN_COLORS)
+            {
+                return Err("Invalid pattern name or color.".into());
+            }
             if !(1..=MAX_BARS).contains(&a.bars)
                 || a.notes.len() > MAX_NOTES
                 || a.notes.iter().any(|n| {

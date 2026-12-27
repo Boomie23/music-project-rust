@@ -25,7 +25,7 @@ fn song() -> Project {
     }
     let long = || Pattern {
         bars: 4,
-        notes: vec![],
+        ..Pattern::default()
     };
     let (mut keys, mut lead, mut bass) = (long(), long(), long());
     for (bar, (root, chord, melody)) in [

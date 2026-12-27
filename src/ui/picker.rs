@@ -2,10 +2,22 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct Picker {
+    #[cfg(windows)]
+    patterns: Option<patterns::Panel>,
     query: String,
     selected: usize,
     #[cfg(windows)]
     files: bool,
+}
+
+#[cfg(windows)]
+impl Picker {
+    pub(super) fn pattern(panel: patterns::Panel) -> Self {
+        Self {
+            patterns: Some(panel),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +66,13 @@ impl Studio {
     pub(super) fn quick_add(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
         let mut picker = self.picker.take().unwrap();
+        #[cfg(windows)]
+        if let Some(panel) = &mut picker.patterns {
+            if panel.show(self, ctx) {
+                self.picker = Some(picker);
+            }
+            return;
+        }
         #[cfg(windows)]
         if picker.files {
             if self.sample_browser(ctx) {

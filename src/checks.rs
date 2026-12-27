@@ -1182,6 +1182,137 @@ fn zone_map_drop_and_edit_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
+    use egui::Key::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.patterns[0].notes = vec![Note::new(0, 0, 36, 1), Note::new(3, 8, 48, 1)];
+        p.arrangement[0][0] = Some(0);
+        p.arrangement[1][1] = Some(0);
+        let mut a = Studio::new(p.clone(), false);
+        let key = |a: &mut Studio, key| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Modifiers::NONE,
+                    }],
+                    size,
+                );
+            }
+        };
+        let fits = |a: &mut Studio, title: &str| {
+            for _ in 0..3 {
+                frame(a, &c, vec![], size);
+            }
+            let rect = c.memory(|m| m.area_rect(egui::Id::new(title))).unwrap();
+            assert!(
+                rect.left() >= 0.
+                    && rect.top() >= 0.
+                    && rect.right() <= size[0]
+                    && rect.bottom() <= size[1],
+                "{title} {rect:?}"
+            );
+        };
+        key(&mut a, F4);
+        fits(&mut a, "New pattern");
+        frame(&mut a, &c, vec![Event::Text("Do not keep".into())], size);
+        key(&mut a, Escape);
+        assert!(a.undo.is_empty() && !a.dirty);
+        key(&mut a, F2);
+        fits(&mut a, "Pattern name and color");
+        frame(&mut a, &c, vec![Event::Text("Main beat".into())], size);
+        tap_label(&mut a, &c, size, "Apply   Enter");
+        assert_eq!(a.project.patterns[0].name, "Main beat");
+        assert_eq!(a.undo.len(), 1);
+        key(&mut a, F4);
+        frame(&mut a, &c, vec![Event::Text("Strings".into())], size);
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 1);
+        assert_eq!(a.project.patterns[1].name, "Strings");
+        key(&mut a, F3);
+        fits(&mut a, "Patterns");
+        frame(&mut a, &c, vec![Event::Text("kick MAIN".into())], size);
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 0);
+        assert!(a.picker.is_none() && a.undo.len() == 2);
+        a.goto(View::Playlist);
+        let before = a.project.clone();
+        let hit = pos2(360., 240.);
+        let select = |a: &mut Studio| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![
+                        Event::PointerMoved(hit),
+                        Event::PointerButton {
+                            pos: hit,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+            assert!(
+                a.view == View::Playlist,
+                "Single click switched out of Playlist"
+            );
+            assert_eq!(a.clips.selected.spans().len(), 1, "{}", a.status);
+        };
+        select(&mut a);
+        tap_label(
+            &mut a,
+            &c,
+            size,
+            if size[0] < 1180. {
+                "Unique"
+            } else {
+                "Make unique"
+            },
+        );
+        assert_eq!(a.project.arrangement[0][0], Some(2));
+        assert_eq!(a.project.arrangement[1][1], Some(0));
+        assert_eq!(a.undo.len(), 3);
+        assert_eq!(a.pattern, 2);
+        a.travel(false);
+        assert_eq!(a.project, before);
+        select(&mut a);
+        tap_label(
+            &mut a,
+            &c,
+            size,
+            if size[0] < 1180. {
+                "Split"
+            } else {
+                "Split by ch."
+            },
+        );
+        assert_eq!(a.project.patterns.len(), 4);
+        assert_eq!(a.clips.selected.spans().len(), 2);
+        assert_eq!(a.project.patterns[3].name, a.project.tracks[3].name);
+        a.project.validate().unwrap();
+        a.travel(false);
+        assert_eq!(a.project, before);
+        a.travel(false);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.project.patterns.resize(MAX_PATTERNS, Pattern::default());
+        key(&mut a, F4);
+        assert!(a.picker.is_none() && a.undo.is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_block_selection_and_moves_at_both_sizes() {
     use egui::Key::*;
     let ctrl = Modifiers::COMMAND;

@@ -471,7 +471,7 @@ impl Score {
             p.arrangement[0][bar] = Some(p.patterns.len());
             p.patterns.push(Pattern {
                 bars: (bars - bar).min(MAX_BARS as usize) as u8,
-                notes: vec![],
+                ..Pattern::default()
             });
         }
         for (i, (mut start, end, track, key, velocity)) in self.notes.into_iter().enumerate() {

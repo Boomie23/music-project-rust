@@ -948,6 +948,17 @@ impl Studio {
         if cmd {
             return;
         }
+        #[cfg(windows)]
+        if self.drag.is_none() && !ctx.input(|i| i.modifiers.alt) {
+            if key(F2) || key(F4) {
+                self.name_pattern(key(F4));
+                return;
+            }
+            if key(F3) {
+                self.open_patterns();
+                return;
+            }
+        }
         if key(F8) && self.drag.is_none() {
             #[cfg(windows)]
             if press_modifiers(ctx, F8).is_some_and(|m| m.shift) {

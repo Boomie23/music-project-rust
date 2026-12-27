@@ -32,6 +32,8 @@
 
 **F5 / F6 / F7 / F9** Playlist / Channel Rack / Piano Roll / Mixer.
 
+**F2 / F3 / F4 · Windows** Rename and color the current pattern / search patterns by name, number or channel / create a new pattern. Enter confirms and Esc cancels.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -73,6 +75,8 @@
 **Playlist WAV** Ctrl-drag to copy, Shift-click to split, double-click for settings, right-click to remove.
 
 **Playlist selection · Windows** Ctrl-drag from empty space to select a box. Ctrl+Shift-drag starts anywhere. Ctrl-click toggles one clip. Ctrl+A selects all. Esc clears the selection.
+
+**Ctrl+U / Ctrl+G · Windows Playlist** Make a variation of the selected patterns / split one pattern clip into separate channel patterns on free lanes.
 
 **Playlist edits · Windows** Drag to move, Ctrl-drag a selected clip to copy, Ctrl+B to duplicate. Ctrl+C or Ctrl+X copies or cuts within this project. Click a ruler bar, then Ctrl+V to paste. Delete removes the selection.
 
@@ -135,6 +139,10 @@
 **Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. Slides are audible in WAV and omitted from MIDI export.
 
 **Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
+
+**Vary a repeat · Windows** Click a clip and choose Unique. Edit the new pattern while other repeats keep their original notes. Selected repeats of the same pattern stay linked to one another.
+
+**Separate a beat · Windows** Click one clip with several channels and choose Split. The individual channel patterns replace that placement. F3 still lists the original. Double-click a new part to open its channel in the Piano Roll. Ctrl+Z reverses the whole split.
 
 **Arrange a section · Windows** Select patterns and WAVs together to repeat a verse or chorus. Arrows move by lane or bar. A WAV-only selection moves in sixteenths. All clips must fit. Duplicated patterns stay linked and audio clips share the embedded WAV. Automation, tempo and meter markers stay in place.
 
