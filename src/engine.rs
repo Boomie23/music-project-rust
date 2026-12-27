@@ -1243,7 +1243,48 @@ pub fn export_with_channels(
     session: Option<Session>,
     channels: Option<crate::host::Channels>,
 ) -> Result<(), String> {
-    let frames = render_frames(p, mode)?;
+    write_mix_wav(p, mode, path, session, channels, None)
+}
+
+/// Render a zero-based, end-exclusive selection from the Playlist. Run the
+/// mix from the beginning so that sustains, automation and effect tails carry
+/// into the selection. Trim only after channel and master delay compensation.
+#[cfg(windows)]
+pub fn export_song_range(
+    p: &Project,
+    bars: (usize, usize),
+    path: &Path,
+    session: Option<Session>,
+    channels: Option<crate::host::Channels>,
+) -> Result<(), String> {
+    write_mix_wav(p, Mode::Song, path, session, channels, Some(bars))
+}
+
+fn write_mix_wav(
+    p: &Project,
+    mode: Mode,
+    path: &Path,
+    session: Option<Session>,
+    channels: Option<crate::host::Channels>,
+    bars: Option<(usize, usize)>,
+) -> Result<(), String> {
+    let total = render_frames(p, mode)?;
+    let (first, end) = if let Some((a, b)) = bars {
+        if a >= b || b > p.bars() {
+            return Err("Select one or more bars inside the Playlist.".into());
+        }
+        let at = |bar| song_boundary(bar * STEPS as usize, RATE, p);
+        (at(a), at(b))
+    } else {
+        (0, total)
+    };
+    // Keep the full input available to hosted processors with lookahead,
+    // including the rest of the block that straddles the selection's end.
+    let frames = if channels.is_some() || p.active_effect().is_some() {
+        total
+    } else {
+        end
+    };
     let mut sources = Offline::new(p, frames, channels)?;
     atomic_write(path, |out| {
         let spec = hound::WavSpec {
@@ -1254,12 +1295,18 @@ pub fn export_with_channels(
         };
         let mut writer = hound::WavWriter::new(out, spec).map_err(err)?;
         let mut engine = Engine::new(RATE, p);
+        let mut frame = 0;
         render_mix(
             p,
             frames,
             session,
             |_| Ok(engine.mix_frame(p, mode, true, None, Offline::next(&mut sources, p, mode)?)),
             |output| {
+                let keep = (first..end).contains(&frame);
+                frame += 1;
+                if !keep {
+                    return Ok(());
+                }
                 for value in output {
                     writer
                         .write_sample((value * 32760.).round() as i16)

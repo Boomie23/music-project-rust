@@ -104,6 +104,13 @@ enum Drag {
     Level(usize),
 }
 #[derive(Clone, Copy)]
+enum FileRender {
+    Wav(Mode),
+    Midi(Mode),
+    #[cfg(windows)]
+    Loop(usize, usize),
+}
+#[derive(Clone, Copy)]
 enum Action {
     New,
     Demo,
@@ -703,33 +710,12 @@ impl Studio {
                     ext,
                     &mut self.status,
                 ) {
-                    let p = self.project.clone();
-                    let binding = self.master.exporter(&p);
-                    let paths = self.channel_hosts.paths(&p);
-                    let (tx, rx) = mpsc::channel();
-                    self.exporting = Some(rx);
-                    self.status = if midi {
-                        format!("Writing {tag} MIDI…")
+                    let target = if midi {
+                        FileRender::Midi(mode)
                     } else {
-                        format!("Rendering {tag} at 48 kHz…")
+                        FileRender::Wav(mode)
                     };
-                    std::thread::spawn(move || {
-                        let result = if midi {
-                            music_project::midi::export(&p, mode, &path)
-                        } else {
-                            master::for_render(binding, &p).and_then(|host| {
-                                engine::export_with_channels(
-                                    &p,
-                                    mode,
-                                    &path,
-                                    host,
-                                    master::channel_render(&paths, &p)?,
-                                )
-                            })
-                        }
-                        .map(|_| format!("Exported {}", path.display()));
-                        let _ = tx.send(result);
-                    });
+                    self.render_file(path, target, &tag);
                 }
             }
             Action::Stems => {
@@ -760,6 +746,69 @@ impl Studio {
             self.status = "FLP imported. Replace muted sounds, unmute and save as .music.".into();
         }
     }
+    #[cfg(windows)]
+    fn export_loop(&mut self) {
+        let Some((a, b)) = self.transport.song_loop else {
+            self.status = "Drag the Playlist ruler or Shift-click a bar first.".into();
+            return;
+        };
+        if self.exporting.is_some() {
+            self.status = "Wait for the current export to finish.".into();
+            return;
+        }
+        let tag = if b == a + 1 {
+            format!("Bar {b}")
+        } else {
+            format!("Bars {}-{b}", a + 1)
+        };
+        if let Some(path) = choose_save(
+            &format!("{} - {tag}", self.project.title),
+            "wav",
+            &mut self.status,
+        ) {
+            self.render_file(path, FileRender::Loop(a, b), &tag);
+        }
+    }
+
+    fn render_file(&mut self, path: PathBuf, target: FileRender, tag: &str) {
+        let p = self.project.clone();
+        let binding = self.master.exporter(&p);
+        let paths = self.channel_hosts.paths(&p);
+        let (tx, rx) = mpsc::channel();
+        self.exporting = Some(rx);
+        self.status = if matches!(target, FileRender::Midi(_)) {
+            format!("Writing {tag} MIDI…")
+        } else {
+            format!("Rendering {tag} at 48 kHz…")
+        };
+        std::thread::spawn(move || {
+            let result = match target {
+                FileRender::Midi(mode) => music_project::midi::export(&p, mode, &path),
+                FileRender::Wav(mode) => master::for_render(binding, &p).and_then(|host| {
+                    engine::export_with_channels(
+                        &p,
+                        mode,
+                        &path,
+                        host,
+                        master::channel_render(&paths, &p)?,
+                    )
+                }),
+                #[cfg(windows)]
+                FileRender::Loop(a, b) => master::for_render(binding, &p).and_then(|host| {
+                    engine::export_song_range(
+                        &p,
+                        (a, b),
+                        &path,
+                        host,
+                        master::channel_render(&paths, &p)?,
+                    )
+                }),
+            }
+            .map(|_| format!("Exported {}", path.display()));
+            let _ = tx.send(result);
+        });
+    }
+
     fn render_stems(&mut self, parent: PathBuf, mode: Mode) {
         let project = self.project.clone();
         let binding = self.master.exporter(&project);
@@ -948,6 +997,8 @@ impl Studio {
                     }
                 }
                 O => self.act(Action::Load),
+                #[cfg(windows)]
+                R if !m.alt && !m.shift && self.drag.is_none() => self.export_loop(),
                 E => self.act(if m.alt {
                     Action::Stems
                 } else if m.shift {

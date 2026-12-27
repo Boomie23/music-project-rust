@@ -374,6 +374,40 @@ fn channel_project(module: &str) -> (Project, Vec<Paths>) {
     (p, paths)
 }
 
+#[cfg(windows)]
+#[test]
+#[ignore = "Use scripts/test-host.ps1"]
+fn playlist_loop_wav_trims_after_channel_and_master_compensation() {
+    use music_project::engine::{self, Mode, RATE};
+    let (mut p, paths) = channel_project("notes.vst3");
+    p.master_fx = Some(run("probe.clap", None).info.effect.clone());
+    p.tempos.push(Tempo { step: 13, bpm: 217 });
+    p.arrangement[0][1] = Some(0);
+    p.arrangement[0][2] = Some(0);
+    let master = || Some(run("probe.clap", p.master_fx.clone()));
+    let hosts = || Some(Channels::open(app(), &p, &paths, RATE).unwrap());
+    let file = fixture("loop-compensation.wav");
+    let pcm = || {
+        hound::WavReader::open(&file)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    engine::export_with_channels(&p, Mode::Song, &file, master(), hosts()).unwrap();
+    let full = pcm();
+    engine::export_song_range(&p, (1, 2), &file, master(), hosts()).unwrap();
+    let selected = pcm();
+    let at = |step| engine::song_boundary(step, RATE, &p) as usize * 2;
+    assert!(selected.iter().any(|&v| v != 0));
+    assert!(selected == full[at(16)..at(32)]);
+    assert!(engine::export_song_range(&p, (1, 2), &file, None, hosts()).is_err());
+    assert!(pcm() == selected);
+    assert!(engine::export_song_range(&p, (1, 2), &file, master(), None).is_err());
+    assert!(pcm() == selected);
+    std::fs::remove_file(file).unwrap();
+}
+
 #[test]
 #[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_instrument_to_group_automation_stems_and_safe_reopen() {

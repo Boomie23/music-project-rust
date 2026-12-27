@@ -60,6 +60,8 @@
 
 **Ctrl+I / Ctrl+E** Import a WAV sample / Export WAV.
 
+**Ctrl+R · Windows** Export the Playlist loop to a stereo WAV. Drag the ruler to choose bars or Shift-click for one bar.
+
 **Ctrl+Shift+I / Ctrl+Shift+E** Open a MIDI file / Export MIDI.
 
 **Ctrl+Alt+E** Export stems and a separate listening reference.
@@ -168,7 +170,9 @@
 
 **Playlist automation** Click Automation on the Playlist. Select a channel with the arrows or click an audio clip. Choose Volume or Pan. Drag across the lower lane to draw changes. Right-drag erases points. Undo reverses one stroke. These are the same SONG points as in the Mixer and stay in place when you move a clip.
 
-**Loop or export** A ruler selection repeats a section for rehearsal. SONG export renders the whole arrangement, including empty bars. PAT export renders the selected pattern.
+**Loop or export** A ruler selection repeats a section for rehearsal. Ctrl+E renders the whole arrangement in SONG, including empty bars. In PAT it renders the selected pattern.
+
+**Export a section · Windows** Drag across the Playlist ruler, then click Loop WAV beside the ruler or press Ctrl+R. This exports the song mix within those bars. It keeps notes and effects ringing from earlier bars and ends exactly at the selection. Include another bar for a longer tail. Plug-ins can make a short selection take as long to render as the whole song.
 
 ## Mixer and effects
 

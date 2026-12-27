@@ -729,6 +729,51 @@ fn tempo_map_tracks_song_clock_across_loops_and_wav() {
     std::fs::remove_file(file).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn playlist_loop_wav_keeps_leading_sustain_and_exact_tempo_boundaries() {
+    let mut p = Project::empty();
+    p.tempo = 171;
+    p.swing = 37;
+    p.tempos.push(Tempo { step: 11, bpm: 149 });
+    p.tempos.push(Tempo { step: 23, bpm: 193 });
+    p.tracks[6].sound = Sound::Saw;
+    p.tracks[6].pan_lane.edit(20, Some(40));
+    p.arrangement[0][0] = Some(0);
+    p.patterns[0].bars = 3;
+    p.patterns[0].notes.push(Note::new(6, 12, 60, 25));
+    let song = temp("ruler.music");
+    let full = temp("ruler-full.wav");
+    let cut = temp("ruler-cut.wav");
+    p.save(&song).unwrap();
+    let p = Project::load(&song).unwrap();
+    export(&p, Mode::Song, &full).unwrap();
+    let pcm = |path: &std::path::Path| {
+        hound::WavReader::open(path)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let reference = pcm(&full);
+    let at = |bar| song_boundary(bar * 16, RATE, &p) as usize * 2;
+    assert!(reference[at(1)..at(1) + 128].iter().any(|&v| v != 0));
+    for (a, b) in [(1, 2), (0, 1), (1, 3), (0, 3)] {
+        export_song_range(&p, (a, b), &cut, None, None).unwrap();
+        let samples = pcm(&cut);
+        assert_eq!(samples.len(), at(b) - at(a));
+        assert!(samples == reference[at(a)..at(b)], "bars {a}..{b}");
+    }
+    let existing = std::fs::read(&cut).unwrap();
+    for range in [(1, 1), (2, 1), (0, 4), (0, usize::MAX)] {
+        assert!(export_song_range(&p, range, &cut, None, None).is_err());
+        assert!(std::fs::read(&cut).unwrap() == existing);
+    }
+    for path in [song, full, cut] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 #[test]
 fn linked_sustain_matches_an_unsplit_note_across_clip_boundary() {
     let mut p = Project::empty();

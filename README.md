@@ -61,6 +61,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. Use Detect hits or drag individual slice boundaries. |
+| Ctrl+R on Windows | Export the Playlist ruler selection to a stereo WAV. Shift-click the ruler for a single bar. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
@@ -222,7 +223,9 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll shows the entire pattern. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.
 
-In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear. The loop applies to playback only. SONG export always includes the full arrangement.
+In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear.
+
+**Export a section on Windows.** Click Loop WAV beside the ruler or press Ctrl+R. The saved WAV starts and ends at the selected bar boundaries. Earlier notes and effect tails carry into the first bar. The file ends exactly at the selection, with no added fade or extra tail. The renderer processes the lead-in and may process the entire song when plug-ins are active. Ctrl+E still exports the whole song in SONG or the current pattern in PAT.
 
 ## Current scope
 
@@ -236,7 +239,7 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
-The Windows editing update after Preview 4 passed 148 tests in debug, release and Nextest, plus 23 plug-in checks and four timing and silent output checks. Playback samples matched the WAV at all seven buffer sizes. On this PC, Auto delivered 480 frames at 48 kHz. Leave the buffer on Auto and stop playback during export if audio breaks up. Timing varied between runs and switching outputs produced one estimated underrun. See the [roadmap](ROADMAP.md) for measurements and pending hardware checks.
+The Windows editing and loop export update after Preview 4 passed 150 tests in debug, release and Nextest, plus 24 plug-in checks and four timing and silent output checks. Loop exports matched the same bars of a full render with both native and hosted instruments. Playback samples matched the WAV at all seven buffer sizes. On this PC, Auto delivered 480 frames at 48 kHz. Leave the buffer on Auto and stop playback during export if audio breaks up. Timing varied between runs. Switching outputs produced one estimated underrun in an earlier run and none in the latest check. See the [roadmap](ROADMAP.md) for measurements and pending hardware checks.
 
 Windows Preview 4 added the sample browser and project history. The 136 regular tests passed in debug and release. Another 23 plug-in checks and four timing and silent output checks passed. The PC delivered 480 frames at 48 kHz for every request. Output switching reported no estimated underruns. Playback samples matched the reference WAV at each tested block size. One 64-frame block ran late during simultaneous export.
 

@@ -198,6 +198,68 @@ fn press(a: &mut Studio, c: &Context, key: egui::Key, modifiers: Modifiers) {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn playlist_loop_wav_shortcut_button_and_worker_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.tempo = 240;
+        p.arrangement[0][0] = Some(0);
+        p.arrangement[0][1] = Some(0);
+        p.patterns[0].notes.push(Note::new(0, 0, 60, 2));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        frame(&mut a, &c, vec![], size);
+        let shortcut = |a: &mut Studio| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![Event::Key {
+                        key: egui::Key::R,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Modifiers::COMMAND,
+                    }],
+                    size,
+                );
+            }
+        };
+        shortcut(&mut a);
+        assert!(a.status.contains("ruler"));
+        assert!(a.exporting.is_none());
+        a.transport.song_loop = Some((1, 2));
+        // Keep a job pending so both controls can be exercised without a native dialog.
+        let (_pending, rx) = mpsc::channel();
+        a.exporting = Some(rx);
+        shortcut(&mut a);
+        assert!(a.status.contains("current export"));
+        a.status.clear();
+        tap_label(&mut a, &c, size, "Loop WAV");
+        assert!(a.status.contains("current export"));
+        a.exporting = None;
+        let path = std::env::temp_dir().join(format!("loop-ui-{}.wav", std::process::id()));
+        a.render_file(path.clone(), FileRender::Loop(1, 2), "Bar 2");
+        a.transport.song_loop = None;
+        a.transport.mode = Mode::Pattern(0);
+        a.exporting
+            .take()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(15))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            hound::WavReader::open(&path).unwrap().duration(),
+            engine::RATE
+        );
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty());
+    }
+}
+
 #[test]
 fn lasso_duplicate_transpose_and_paste_follow_snap_and_undo() {
     let c = Context::default();

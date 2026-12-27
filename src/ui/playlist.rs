@@ -226,7 +226,11 @@ impl Studio {
                 if range != self.transport.song_loop {
                     self.transport.song_loop = range;
                     self.seek(a * 16);
-                    self.status = "Looping for playback. Export WAV renders the full song.".into();
+                    self.status = if cfg!(windows) {
+                        "Ctrl+R exports the loop. Ctrl+E exports the full song.".into()
+                    } else {
+                        "Looping for playback. Export WAV renders the full song.".into()
+                    };
                 }
             }
         }
@@ -303,7 +307,14 @@ impl Studio {
                 }
             }
         }
-        s.text(LEFT, top - 17., "TRACKS", 12., DIM);
+        if cfg!(windows) && self.transport.song_loop.is_some() {
+            #[cfg(windows)]
+            if s.small(rect(LEFT, top - 30., 92., 26.), "Loop WAV", false) && self.drag.is_none() {
+                self.export_loop();
+            }
+        } else {
+            s.text(LEFT, top - 17., "TRACKS", 12., DIM);
+        }
         for b in first..end {
             let r = rect(px(b), top - 30., cw, 26.);
             let looping = self
