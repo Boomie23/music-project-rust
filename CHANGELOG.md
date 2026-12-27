@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, use Ctrl+K in the Channel Rack to draw step properties, fill rhythms and rotate the current bar.
+
 - On Windows, name and color patterns with F2, search with F3 and create with F4. Use Ctrl+U for a Playlist variation or Ctrl+G to split one pattern by channel.
 
 - On Windows, select and rearrange whole Playlist sections with Ctrl-drag, Ctrl+B, cut, copy, paste, arrow keys and Delete.

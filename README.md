@@ -202,6 +202,10 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 ## Patterns and arrangement
 
+**Channel Rack graph on Windows.** Press F6 and click Graph or press Ctrl+K. Edit the current channel and bar with the Velocity, Pitch, Length or Slide graph. Drag across existing notes, Shift-drag to add missing steps, or right-drag to reset a property. A continuous stroke is one undo step. Pitch moves a chord by its lowest note and preserves its intervals. The other lanes set the same value for all notes starting on a step. Length edits use 1–16 steps and stop at the pattern end. Slide uses ±24 semitones.
+
+**Build a groove.** Fill 1, 2, 4 or 8 adds missing hits at that interval without changing existing notes. The rotation arrows or Ctrl+Left and Ctrl+Right shift the selected channel by one step within the displayed bar. A tied note or a note crossing a bar boundary blocks rotation. Press Esc to return to the channel controls.
+
 **Find and label patterns on Windows.** F3 or a click on the pattern name opens a list with clip counts and channel names. Search by number, name or channel. Double-click or press Enter to select a pattern. F2 or a right-click on the current name edits its label and color. F4 starts a new pattern. Esc cancels. Names and colors are optional fields in version 10. Older builds can play the notes but may discard these labels and colors when saving.
 
 **Change one repeat.** Select the placement in the Playlist and use **Make unique** (Ctrl+U). The new pattern is selected for editing. When several repeats of the same pattern are selected, they share one new variation. Other placements still use the original.

@@ -6,8 +6,12 @@ pub(super) use fx::automation;
 pub(super) use fx::FxEditor;
 use fx::Page;
 #[cfg(windows)]
+mod graph;
+#[cfg(windows)]
 mod patterns;
 mod piano;
+#[cfg(windows)]
+pub(super) use graph::RackGraph;
 mod picker;
 pub(super) use picker::Picker;
 #[cfg(windows)]
@@ -1376,20 +1380,48 @@ impl Studio {
                 self.scroll += 1
             }
         }
-        if s.button(rect(s.w - 422., y, 110., 31.), "Clear channel", BG, DIM) {
+        #[cfg(windows)]
+        if s.small(rect(s.w - 235., y, 72., 31.), "Graph", self.graph.open) {
+            self.graph.open = !self.graph.open;
+        }
+        let shift = if cfg!(windows) { 38. } else { 0. };
+        if s.button(
+            rect(s.w - 422. - shift, y, 110., 31.),
+            "Clear channel",
+            BG,
+            DIM,
+        ) && self.project.patterns[self.pattern]
+            .notes
+            .iter()
+            .any(|n| n.track == self.track)
+        {
             self.before();
             self.project.patterns[self.pattern]
                 .notes
                 .retain(|n| n.track != self.track);
         }
-        if s.button(rect(s.w - 307., y, 109., 31.), "Fill every 4", RAISED, FG) {
-            self.before();
-            let key = self.project.tracks[self.track].root();
-            for step in (offset..offset + STEPS).step_by(4) {
-                self.project.patterns[self.pattern].pad(self.track, step, key, true)
+        if s.button(
+            rect(s.w - 307. - shift, y, 109., 31.),
+            "Fill every 4",
+            RAISED,
+            FG,
+        ) {
+            #[cfg(windows)]
+            self.rack_fill(4);
+            #[cfg(not(windows))]
+            {
+                self.before();
+                let key = self.project.tracks[self.track].root();
+                for step in (offset..offset + STEPS).step_by(4) {
+                    self.project.patterns[self.pattern].pad(self.track, step, key, true)
+                }
             }
         }
-        let r = rect(s.w - 181., y, 161., 31.);
+        let r = if cfg!(windows) {
+            rect(s.w - 157., y, 137., 31.)
+        } else {
+            rect(s.w - 181., y, 161., 31.)
+        };
         if s.button(r, &format!("Swing   {}%", self.project.swing), PANEL, DIM) && s.double {
             self.set_value(6, 0)
         }
@@ -1434,6 +1466,11 @@ impl Studio {
         })
     }
     fn inspector(&mut self, s: &Surface, y: f32) {
+        #[cfg(windows)]
+        if self.view == View::Rack && self.graph.open {
+            self.rack_graph(s, y);
+            return;
+        }
         let index = self.track;
         let c = color(index);
         let w = s.w - LEFT - 20.;

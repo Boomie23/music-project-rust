@@ -32,6 +32,8 @@
 
 **F5 / F6 / F7 / F9** Playlist / Channel Rack / Piano Roll / Mixer.
 
+**Ctrl+K · Windows Rack** Toggle the step graph. Ctrl+Left and Ctrl+Right rotate this channel by one step within the displayed bar.
+
 **F2 / F3 / F4 · Windows** Rename and color the current pattern / search patterns by name, number or channel / create a new pattern. Enter confirms and Esc cancels.
 
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
@@ -97,6 +99,10 @@
 **Pattern controls** The arrows beside the pattern name select a pattern. The adjacent + creates an empty one. Clone makes an independent copy. Use the bar count to change length from one to eight bars.
 
 **Bar / Fill every 4** Each Rack page holds 16 steps. Change the page with the Bar arrows. Fill every 4 places regularly spaced steps on this page. Clear channel removes this channel’s notes in the current pattern.
+
+**Step graph · Windows** Press Ctrl+K in the Rack. Pick Velocity, Pitch, Length or Slide. Drag to edit notes. Shift-drag creates steps in gaps. Right-drag resets that property. Pitch shifts a chord together. Other lanes apply one value to all notes in a column. Esc closes the graph.
+
+**Fills and rotation · Windows** Fill 1, 2, 4 and 8 add missing steps without overwriting existing notes. The arrows move the rhythm one step and wrap at the end of the bar. Tied notes and notes crossing bar boundaries block rotation.
 
 **Swing / Click** Swing delays alternating sixteenth steps to change the feel. Click turns on a metronome for playback and recording.
 

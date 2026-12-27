@@ -1182,6 +1182,170 @@ fn zone_map_drop_and_edit_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn rack_graph_draws_reverses_resets_and_reopens_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.patterns[0].bars = 2;
+        p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+        p.tracks[0] = Track::new(Sound::Keys);
+        p.arrangement[0][0] = Some(0);
+        let mut a = Studio::new(p.clone(), false);
+        a.rack_bar = 1;
+        tap_label(&mut a, &c, size, "Graph");
+        let left = PointerButton::Primary;
+        let right = PointerButton::Secondary;
+        let plain = Modifiers::NONE;
+        let add = Modifiers::SHIFT;
+        let point = |step: usize, value: f32| {
+            pos2(
+                444. + (step as f32 + 0.5) * (size[0] - 464.) / 16.,
+                size[1] - 194. + 27. + 106. * (1. - value),
+            )
+        };
+        let stroke = |a: &mut Studio, from, to, button, modifiers| {
+            for (pos, pressed) in [(from, true), (to, false)] {
+                let _ = c.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                        modifiers,
+                        events: vec![
+                            Event::PointerMoved(pos),
+                            Event::PointerButton {
+                                pos,
+                                button,
+                                pressed,
+                                modifiers,
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                    |ctx| a.tick(ctx),
+                );
+            }
+        };
+        stroke(&mut a, point(7, 0.999), point(4, 0.001), left, plain);
+        assert!(a.undo.is_empty() && !a.dirty);
+        stroke(&mut a, point(7, 0.999), point(4, 0.001), left, add);
+        assert_eq!(a.undo.len(), 1);
+        let mut added = a.project.patterns[0].notes[1..].to_vec();
+        added.sort_by_key(|n| n.step);
+        assert_eq!(
+            added
+                .iter()
+                .map(|n| (n.step, n.velocity))
+                .collect::<Vec<_>>(),
+            [(20, 1), (21, 43), (22, 85), (23, 127)]
+        );
+        let painted = a.project.clone();
+        stroke(&mut a, point(4, 0.5), point(7, 0.3), right, plain);
+        assert!(a.project.patterns[0]
+            .notes
+            .iter()
+            .all(|n| n.velocity == 100));
+        assert_eq!(a.undo.len(), 2);
+        a.travel(false);
+        assert_eq!(a.project, painted);
+        a.rack_bar = 1;
+        tap_label(&mut a, &c, size, "Pitch");
+        stroke(&mut a, point(4, 0.75), point(7, 0.75), left, plain);
+        let root = a.project.tracks[0].root();
+        assert!(a.project.patterns[0].notes[1..]
+            .iter()
+            .all(|n| n.key == root + 6));
+        tap_label(&mut a, &c, size, "Length");
+        stroke(&mut a, point(15, 0.999), point(14, 0.999), left, add);
+        assert_eq!(
+            a.project.patterns[0]
+                .notes
+                .iter()
+                .find(|n| n.step == 30)
+                .unwrap()
+                .len,
+            2
+        );
+        assert_eq!(
+            a.project.patterns[0]
+                .notes
+                .iter()
+                .find(|n| n.step == 31)
+                .unwrap()
+                .len,
+            1
+        );
+        tap_label(&mut a, &c, size, "Slide");
+        stroke(&mut a, point(7, 0.25), point(4, 0.75), left, plain);
+        assert_eq!(a.project.patterns[0].notes[1].slide, -12);
+        assert_eq!(a.project.patterns[0].notes[4].slide, 12);
+        assert_eq!(a.project.patterns[0].notes[0], p.patterns[0].notes[0]);
+        assert_eq!(a.undo.len(), 4);
+        let file = std::env::temp_dir().join(format!("music-graph-{}.music", std::process::id()));
+        a.project.save(&file).unwrap();
+        let loaded = Project::load(&file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(loaded, a.project);
+        a.project.validate().unwrap();
+        let before = a.project.clone();
+        tap_label(&mut a, &c, size, "→");
+        assert_eq!(a.project, before);
+        assert_eq!(a.undo.len(), 4);
+        for _ in 0..4 {
+            a.travel(false);
+        }
+        assert_eq!(a.project, p);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn rack_graph_rotates_and_fills_only_the_shown_bar_and_preserves_chords() {
+    let c = Context::default();
+    let mut p = Project::empty();
+    p.patterns[0].bars = 2;
+    p.patterns[0].notes = vec![
+        Note::new(0, 0, 36, 1),
+        Note::new(0, 16, 48, 1),
+        Note::new(0, 16, 55, 1),
+        Note::new(1, 16, 43, 1),
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    a.rack_bar = 1;
+    press(&mut a, &c, egui::Key::K, Modifiers::COMMAND);
+    tap_label(&mut a, &c, [1280., 820.], "Pitch");
+    drag(
+        &mut a,
+        &c,
+        pos2(461., 666.),
+        pos2(461., 666.),
+        Modifiers::NONE,
+    );
+    let notes = &a.project.patterns[0].notes;
+    assert_ne!(notes[1].key, 48);
+    assert_eq!(notes[2].key - notes[1].key, 7);
+    press(&mut a, &c, egui::Key::ArrowLeft, Modifiers::COMMAND);
+    let notes = &a.project.patterns[0].notes;
+    assert_eq!((notes[1].step, notes[2].step), (31, 31));
+    assert_eq!(notes[0], p.patterns[0].notes[0]);
+    assert_eq!(notes[3], p.patterns[0].notes[3]);
+    tap_label(&mut a, &c, [1280., 820.], "2");
+    tap_label(&mut a, &c, [1280., 820.], "2");
+    assert_eq!(a.project.patterns[0].notes.len(), 12);
+    assert_eq!(a.undo.len(), 3);
+    for _ in 0..3 {
+        a.travel(false);
+    }
+    assert_eq!(a.project, p);
+    a.project.patterns[0]
+        .notes
+        .resize(MAX_NOTES - 1, Note::new(1, 0, 40, 1));
+    let full = a.project.clone();
+    tap_label(&mut a, &c, [1280., 820.], "Fill every 4");
+    assert_eq!(a.project, full);
+    assert!(a.undo.is_empty());
+}
+
+#[cfg(windows)]
+#[test]
 fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
     use egui::Key::*;
     for size in [[1050., 690.], [1280., 820.]] {

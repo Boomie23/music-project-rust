@@ -40,6 +40,13 @@ enum View {
 #[derive(Clone, Copy)]
 enum Drag {
     #[cfg(windows)]
+    RackGraph {
+        last: (u8, i16),
+        reset: bool,
+        add: bool,
+        changed: bool,
+    },
+    #[cfg(windows)]
     ClipBox {
         from: (usize, usize),
     },
@@ -156,6 +163,8 @@ struct Studio {
     visible_bars: usize,
     first_bar: usize,
     rack_bar: u8,
+    #[cfg(windows)]
+    graph: ui::RackGraph,
     roll: edit::Roll,
     drag: Option<Drag>,
     undo: Vec<Project>,
@@ -237,6 +246,8 @@ impl Studio {
             visible_bars: 8,
             first_bar: 0,
             rack_bar: 0,
+            #[cfg(windows)]
+            graph: Default::default(),
             roll: edit::Roll::default(),
             drag: None,
             undo: vec![],
@@ -485,6 +496,7 @@ impl Studio {
         self.clip_waves = Default::default();
         #[cfg(windows)]
         {
+            self.graph = Default::default();
             self.clips = Default::default();
         }
         self.drop_target = None;
@@ -874,6 +886,10 @@ impl Studio {
             return;
         }
         if !self.help && self.view == View::Piano && self.roll_keys(ctx) {
+            return;
+        }
+        #[cfg(windows)]
+        if !self.help && self.view == View::Rack && self.graph_keys(ctx) {
             return;
         }
         #[cfg(windows)]
