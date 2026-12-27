@@ -255,6 +255,17 @@ impl Surface {
     }
 }
 impl Studio {
+    fn placing_sample(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.samples.placing()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     pub(super) fn paint(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG))
@@ -375,7 +386,7 @@ impl Studio {
                 if !s.down && !s.erase {
                     self.drag = None
                 }
-                if s.blocked {
+                if s.blocked && !self.placing_sample() {
                     s.fill(rect(0., 0., w, s.h), Col::from_black_alpha(155), 0.)
                 }
             });

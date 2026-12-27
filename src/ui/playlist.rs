@@ -71,7 +71,18 @@ impl Studio {
             15.,
             color(id),
         );
-        if let Some((a, b)) = self.transport.song_loop {
+        if self.placing_sample() {
+            s.text(
+                LEFT + 135.,
+                y + 14.,
+                &format!(
+                    "Place WAV   •   Mixer {:02}   •   Esc to finish",
+                    self.track + 1
+                ),
+                14.,
+                GREEN,
+            );
+        } else if let Some((a, b)) = self.transport.song_loop {
             if s.button(
                 rect(LEFT + 135., y, 165., 29.),
                 &format!("Loop  {} – {}    ×", a + 1, b),
@@ -108,7 +119,10 @@ impl Studio {
                 DIM,
             );
         }
-        let wheel = (s.over(area) || s.over(ruler) || self.automation_open && s.over(curves))
+        let wheel = (s.over(area)
+            || s.over(ruler)
+            || self.automation_open && s.over(curves)
+            || self.placing_sample() && (area.contains(s.mouse) || ruler.contains(s.mouse)))
             && s.wheel != 0.
             && self.drag.is_none();
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
@@ -368,6 +382,10 @@ impl Studio {
                     }
                 }
             }
+        }
+        #[cfg(windows)]
+        if self.placing_sample() {
+            audio_ghost = self.place_browser_sample(s, area.contains(s.mouse), lane, step);
         }
         self.draw_audio(s, area, first, dx, h);
         if let Some((clip, fits)) = audio_ghost {

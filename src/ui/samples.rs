@@ -113,7 +113,16 @@ enum Action {
     Preview,
     Add,
     Replace,
+    Playlist,
 }
+
+struct Placement {
+    wav: Track,
+    // The browser holds the editor while placing, so a previous clip can
+    // supply the same embedded source without re-importing the file.
+    first_clip: Option<usize>,
+}
+
 struct Loaded {
     track: Track,
     peaks: Vec<f32>,
@@ -152,6 +161,7 @@ pub(crate) struct SampleBrowser {
     reveal: bool,
     decode: Option<Decode>,
     loaded: Option<Loaded>,
+    placing: Option<Placement>,
     request: Option<Action>,
     message: String,
 }
@@ -483,7 +493,7 @@ impl SampleBrowser {
         self.results(ui, device, can_add);
         self.waveform(ui);
         let available = !self.matches.is_empty();
-        let enter = press_modifiers(ui.ctx(), egui::Key::Enter).filter(|m| !m.command && !m.alt);
+        let enter = press_modifiers(ui.ctx(), egui::Key::Enter).filter(|m| !m.alt);
         let mut close = false;
         ui.horizontal(|ui| {
             if ui
@@ -500,7 +510,7 @@ impl SampleBrowser {
             if ui
                 .add_enabled(available && can_add, egui::Button::new("Add   Enter"))
                 .clicked()
-                || available && can_add && enter.is_some_and(|m| !m.shift)
+                || available && can_add && enter.is_some_and(|m| !m.command && !m.shift)
             {
                 self.request = Some(Action::Add);
             }
@@ -510,9 +520,17 @@ impl SampleBrowser {
                     egui::Button::new(format!("Replace {:02}   Shift+Enter", track + 1)),
                 )
                 .clicked()
-                || available && can_replace && enter.is_some_and(|m| m.shift)
+                || available && can_replace && enter.is_some_and(|m| !m.command && m.shift)
             {
                 self.request = Some(Action::Replace);
+            }
+            if ui
+                .add_enabled(available, egui::Button::new("Playlist   Ctrl+Enter"))
+                .on_hover_text("Click a lane to place the WAV. Shift-click to place more copies.")
+                .clicked()
+                || available && enter.is_some_and(|m| m.command && !m.shift)
+            {
+                self.request = Some(Action::Playlist);
             }
             close = ui.button("Close   Esc").clicked();
         });
@@ -522,7 +540,7 @@ impl SampleBrowser {
         } else if !can_replace {
             ui.small("Bypass the selected channel’s instrument in F11 before replacing its sound.");
         } else if !can_add {
-            ui.small("All channels are in use. Replace a sound to continue.");
+            ui.small("All channels are in use. Replace a sound or place the WAV on the Playlist.");
         } else if device.is_none() {
             ui.small("No output device. You can still add samples. Check audio in F10.");
         } else {
@@ -542,6 +560,9 @@ fn stop(device: Option<&Device>) {
 
 impl Studio {
     pub(crate) fn cancel_sample_preview(&mut self) {
+        if self.samples.placing.take().is_some() {
+            self.status = "Finished placing audio".into();
+        }
         self.samples.scan = None;
         self.samples.cancel();
         self.samples.decode = None;
@@ -549,6 +570,9 @@ impl Studio {
     }
 
     pub(super) fn sample_browser(&mut self, ctx: &egui::Context) -> bool {
+        if self.placing_sample() {
+            return true;
+        }
         self.samples.poll_scan();
         let can_add = self.project.tracks.len() < MAX_TRACKS;
         let can_replace = self.project.tracks[self.track]
@@ -570,7 +594,22 @@ impl Studio {
         }
         if let Some(action) = self.samples.ready() {
             let track = &self.samples.loaded.as_ref().unwrap().track;
-            if action == Action::Preview {
+            if action == Action::Playlist {
+                if self.project.audio_clips.len() >= MAX_AUDIO_CLIPS {
+                    self.samples.message = "The Playlist already has 512 audio clips.".into();
+                    return true;
+                }
+                let wav = track.clone();
+                self.cancel_sample_preview();
+                self.goto(View::Playlist);
+                self.samples.placing = Some(Placement {
+                    wav,
+                    first_clip: None,
+                });
+                self.status =
+                    "Click to place WAV   /   Shift-click for more   /   Esc to finish".into();
+                ctx.request_repaint();
+            } else if action == Action::Preview {
                 if let Some(device) = &self.device {
                     device.audition_wav(track.sample.clone());
                 }
@@ -606,6 +645,78 @@ impl Studio {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
         true
+    }
+
+    /// Only the Playlist handles pointer input until placement is finished.
+    /// The normal browser modal still protects shortcuts and external drops.
+    pub(super) fn place_browser_sample(
+        &mut self,
+        s: &Surface,
+        inside: bool,
+        lane: usize,
+        start: usize,
+    ) -> Option<(AudioClip, bool)> {
+        let pending = self.samples.placing.as_ref()?;
+        if s.right {
+            self.cancel_sample_preview();
+            self.picker = None;
+            return None;
+        }
+        if !inside {
+            return None;
+        }
+        let sample = pending.wav.sample.as_ref()?;
+        let first = pending.first_clip;
+        let source = first
+            .and_then(|i| self.project.audio_clips.get(i))
+            .map_or(self.project.audio_sources.len(), |clip| clip.source);
+        // The same WAV can span different step counts across tempo markers.
+        let length = engine::clip_steps(&self.project, start, sample);
+        let clip = AudioClip::new(
+            source,
+            self.track,
+            lane,
+            start,
+            length.as_ref().copied().unwrap_or(SONG_STEPS - start),
+        );
+        let fits = length.is_ok() && self.project.fits_audio(clip, None);
+        s.p.ctx().set_cursor_icon(if fits {
+            CursorIcon::Crosshair
+        } else {
+            CursorIcon::NotAllowed
+        });
+        if s.pressed {
+            if !fits {
+                self.status = length.err().unwrap_or_else(|| {
+                    "Choose an empty space for the whole WAV. Esc to finish.".into()
+                });
+                return Some((clip, false));
+            }
+            let count = self.project.audio_clips.len();
+            if let Some(i) = first {
+                self.place_clip(i, clip, true);
+            } else {
+                self.drop_audio(pending.wav.clone(), (lane, start));
+            }
+            if self.project.audio_clips.len() == count {
+                return Some((clip, false));
+            }
+            if count + 1 == MAX_AUDIO_CLIPS || !s.p.ctx().input(|i| i.modifiers.shift) {
+                self.samples.placing = None;
+                self.picker = None;
+            } else {
+                self.samples.placing.as_mut()?.first_clip = Some(first.unwrap_or(count));
+                self.status = "WAV placed. Shift-click for more copies. Esc to finish.".into();
+            }
+            return None;
+        }
+        Some((clip, fits))
+    }
+}
+
+impl SampleBrowser {
+    pub(super) fn placing(&self) -> bool {
+        self.placing.is_some()
     }
 }
 

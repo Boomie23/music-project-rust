@@ -2380,8 +2380,58 @@ fn windows_sample_browser_search_preview_add_replace_and_cancel_at_both_sizes() 
         key(&mut a, F8, Modifiers::SHIFT);
         key(&mut a, Enter, Modifiers::NONE);
         assert!(a.picker.is_some() && a.undo.is_empty());
+        // A full rack still permits direct placement. A copy at the faster
+        // tempo needs more steps but shares the embedded audio.
+        a.project.tempos.push(Tempo { step: 16, bpm: 200 });
+        let full = a.project.clone();
+        key(&mut a, Enter, Modifiers::COMMAND);
+        settle(&mut a);
+        assert!(a.view == View::Playlist && a.picker.is_some());
         key(&mut a, Escape, Modifiers::NONE);
-        assert!(a.picker.is_none());
+        assert!(a.picker.is_none() && a.undo.is_empty());
+        assert_eq!(a.project, full);
+        key(&mut a, F8, Modifiers::SHIFT);
+        key(&mut a, Enter, Modifiers::COMMAND);
+        settle(&mut a);
+        let place = |a: &mut Studio, step: usize, modifiers| {
+            let pos = pos2(321. + (step as f32 + 0.4) * (size[0] - 341.) / 128., 240.);
+            for pressed in [true, false] {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                    modifiers,
+                    events: vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers,
+                        },
+                    ],
+                    ..Default::default()
+                };
+                let _ = c.run(input, |ctx| a.tick(ctx));
+            }
+        };
+        place(&mut a, 0, Modifiers::SHIFT);
+        assert_eq!(a.project.audio_clips[0].steps, 1);
+        let first = a.project.clone();
+        place(&mut a, 0, Modifiers::NONE);
+        assert_eq!(a.project, first);
+        assert!(a.picker.is_some() && a.undo.len() == 1);
+        place(&mut a, 16, Modifiers::NONE);
+        assert!(a.picker.is_none() && a.undo.len() == 2);
+        assert_eq!(a.project.audio_sources.len(), 1);
+        assert_eq!(
+            a.project.audio_clips[1],
+            AudioClip::new(0, a.track, 0, 16, 2)
+        );
+        assert_eq!(a.project.tracks, full.tracks);
+        a.project.validate().unwrap();
+        a.travel(false);
+        assert_eq!(a.project, first);
+        a.travel(false);
+        assert_eq!(a.project, full);
     }
     for path in [wav, invalid, ignored] {
         fs::remove_file(path).unwrap();

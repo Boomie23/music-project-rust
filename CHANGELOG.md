@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, press Ctrl+Enter in the sample browser to place a WAV directly on the Playlist. Shift-click to reuse the same embedded recording, even with a full Channel Rack.
+
 - On Windows, save a numbered version with Ctrl+Alt+S. Ctrl+Shift+O shows recent projects and unsaved recovery copies.
 
 - On Windows, open Samples with Shift+F8 to search and preview local WAVs, pin folders and add or replace a channel.

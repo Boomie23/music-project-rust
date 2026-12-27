@@ -67,6 +67,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Z S X D C V G B H N J M , | Audition the selected channel from its root through the next octave |
 | F8 / Ctrl+F | Search instruments, drums, project samples and effects. Click or use arrows to audition, Enter to add or open FX, Shift+Enter to replace, Esc to cancel |
 | Shift+F8 | Browse and audition WAV files from folders on Windows |
+| Ctrl+Enter in the Windows sample browser | Place the WAV on a Playlist lane through the selected mixer channel. Shift-click for repeated copies that share the embedded audio. Click once to finish with a final copy, or press Esc or right-click to stop. |
 | Ctrl+F8 | Choose a MIDI input and route, layer or split incoming channels |
 | Ctrl+H | Stop playback and release held notes across all channels |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |

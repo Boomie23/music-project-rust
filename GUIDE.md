@@ -36,6 +36,8 @@
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
 
+**Ctrl+Enter · Windows sample browser** Place the selected WAV on the Playlist through the selected mixer channel. Click an empty spot when the outline is green. Shift-click to keep placing copies. Esc or right-click finishes and keeps the clips already placed. Ctrl+Z undoes one placement.
+
 **F10 / F11** Audio devices / Instruments, channel effects and master effect.
 
 **Ctrl+F8 / R / Shift+R** MIDI input / Record notes / Record a microphone or line input.

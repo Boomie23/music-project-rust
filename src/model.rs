@@ -952,6 +952,20 @@ pub struct AudioClip {
     pub fade_out: u16,
 }
 impl AudioClip {
+    pub fn new(source: usize, track: usize, lane: usize, start: usize, steps: usize) -> Self {
+        Self {
+            source,
+            track,
+            lane,
+            start,
+            steps,
+            offset: 0,
+            gain: 100,
+            fade_in: 0,
+            fade_out: 0,
+        }
+    }
+
     pub fn end(self) -> usize {
         self.start.saturating_add(self.steps)
     }
@@ -1185,17 +1199,7 @@ impl Project {
     ) -> Result<usize, String> {
         let sample = wav.sample.ok_or("Choose a WAV file.")?;
         sample.validate()?;
-        let clip = AudioClip {
-            source: self.audio_sources.len(),
-            track,
-            lane,
-            start,
-            steps,
-            offset: 0,
-            gain: 100,
-            fade_in: 0,
-            fade_out: 0,
-        };
+        let clip = AudioClip::new(self.audio_sources.len(), track, lane, start, steps);
         if track >= self.tracks.len() || wav.name.trim().is_empty() || wav.name.len() > 512 {
             return Err("Invalid audio clip.".into());
         }
