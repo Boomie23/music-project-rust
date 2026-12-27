@@ -44,7 +44,11 @@
 
 **Ctrl+N / Ctrl+O** New project / Open a project or review an FLP import.
 
+**Ctrl+Shift+O · Windows** Project history. Right-click Open for the same panel. Search by name or folder. Up and Down select a project. Enter opens it. Shift+Enter opens an unsaved copy. Forget only removes the shortcut. Use Recovery to revisit an unsaved snapshot.
+
 **Ctrl+S / Ctrl+Shift+S** Save / Save As.
+
+**Ctrl+Alt+S · Windows** Save a numbered version. You can also right-click Save. Song.music becomes Song - v002.music and existing files are skipped. The new version becomes the active project. If there is no current file, choose a name first.
 
 **Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z** Undo / Redo.
 
@@ -214,7 +218,7 @@
 
 **.flp** Review the read-only import before accepting it. Unsupported material may be omitted and missing instruments can appear as muted placeholders. Save the result as a new .music file.
 
-**Recovery** After an unexpected exit, reopen the DAW without a file. Choose Restore copy to open the snapshot, then Save As to keep it in your own folder. Later keeps the snapshot for another launch. The app schedules a snapshot 30 seconds after the first unsaved change. Save regularly to protect recent edits.
+**Recovery** After an unexpected exit, reopen the DAW without a file. Choose Restore copy to open the snapshot, then Save As to keep it in your own folder. Later keeps the snapshot for another launch. On Windows, Ctrl+Shift+O also lets you recover it during the current session. The app schedules a snapshot 30 seconds after the first unsaved change. Save regularly to protect recent edits.
 
 ## Troubleshooting
 

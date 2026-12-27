@@ -2263,3 +2263,67 @@ fn browser_preview_resamples_stereo_and_stays_out_of_portable_projects() {
     std::fs::remove_file(rendered).unwrap();
     std::fs::remove_file(file).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_numbered_versions_are_portable_non_overwriting_and_race_safe() {
+    use std::fs;
+    let dir = temp("versioned mix");
+    fs::create_dir(&dir).unwrap();
+    let original = dir.join("Mélodie.music");
+    let existing = dir.join("Mélodie - v002.music");
+    let p = Project::demo();
+    p.save(&original).unwrap();
+    fs::write(&existing, b"previous mix").unwrap();
+    let mut next = p.clone();
+    next.tempo = 137;
+    let (a, b) = std::thread::scope(|s| {
+        let first = s.spawn(|| next.save_version(&original).unwrap());
+        let second = s.spawn(|| next.save_version(&original).unwrap());
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    let mut versions = [a, b];
+    versions.sort();
+    assert_eq!(
+        versions,
+        [
+            dir.join("Mélodie - v003.music"),
+            dir.join("Mélodie - v004.music")
+        ]
+    );
+    for path in &versions {
+        assert_eq!(Project::load(path).unwrap(), next);
+    }
+    let final_path = next.save_version(&versions[1]).unwrap();
+    assert_eq!(final_path, dir.join("Mélodie - v005.music"));
+    let reopened = Project::load(&final_path).unwrap();
+    assert_eq!(reopened, next);
+    assert_eq!(Project::load(&original).unwrap(), p);
+    assert_eq!(fs::read(&existing).unwrap(), b"previous mix");
+    let wave = dir.join("version.wav");
+    export(&reopened, Mode::Song, &wave).unwrap();
+    let mut reader = hound::WavReader::open(&wave).unwrap();
+    let mut engine = Engine::new(RATE, &reopened);
+    let mut actual = reader.samples::<i16>();
+    for _ in 0..4096 {
+        for sample in engine.frame(&reopened, Mode::Song, true) {
+            assert_eq!(
+                actual.next().unwrap().unwrap(),
+                (sample * 32760.).round() as i16
+            );
+        }
+    }
+    drop(reader);
+    assert!(p.save_version(&dir.join("wrong.wav")).is_err());
+    assert!(p.save_version(&dir.join("x - v4294967295.music")).is_err());
+    next.tempo = 0;
+    assert!(next.save_version(&final_path).is_err());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 6);
+    for f in [original, existing, final_path, wave]
+        .into_iter()
+        .chain(versions)
+    {
+        fs::remove_file(f).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+}

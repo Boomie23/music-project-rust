@@ -2389,3 +2389,115 @@ fn windows_sample_browser_search_preview_add_replace_and_cancel_at_both_sizes() 
     fs::remove_dir(sub).unwrap();
     fs::remove_dir(folder).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_project_history_and_save_version_keep_the_right_file_at_both_sizes() {
+    use egui::Key::*;
+    use std::fs;
+    let folder = std::env::temp_dir().join(format!("music-versions-ui-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let first = folder.join("Song.music");
+    let v2 = folder.join("Song - v002.music");
+    let original = Project::demo();
+    original.save(&first).unwrap();
+    for size in [[1050., 690.], [1280., 820.]] {
+        let mut a = Studio::new(Project::empty(), false);
+        a.pending_drop = Some(first.clone());
+        a.run(Action::Load);
+        let ctx = Context::default();
+        frame(&mut a, &ctx, vec![], size);
+        let chord = |a: &mut Studio, key, modifiers| {
+            let events = [true, false]
+                .into_iter()
+                .map(|pressed| Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: if pressed { modifiers } else { Modifiers::NONE },
+                })
+                .collect();
+            frame(a, &ctx, events, size);
+        };
+        let open = Modifiers::COMMAND | Modifiers::SHIFT;
+        a.before();
+        a.project.tempo = 159;
+        let edited = a.project.clone();
+        chord(&mut a, S, Modifiers::COMMAND | Modifiers::ALT);
+        assert!(!a.dirty && a.path.as_ref() == Some(&v2), "{}", a.status);
+        assert_eq!(Project::load(&v2).unwrap(), edited);
+        assert_eq!(Project::load(&first).unwrap(), original);
+        a.before();
+        a.project.tempo = 135;
+        chord(&mut a, O, open);
+        assert!(a.history_open());
+        chord(&mut a, Z, Modifiers::COMMAND);
+        assert_eq!(a.project.tempo, 135);
+        chord(&mut a, ArrowDown, Modifiers::NONE);
+        chord(&mut a, Enter, Modifiers::NONE);
+        assert!(matches!(a.confirm, Some(Action::Load)));
+        assert_eq!(a.pending_drop.as_ref(), Some(&first));
+        assert!(a.dirty && !a.history_open());
+        a.run(Action::Load);
+        assert_eq!(a.project, original);
+        assert!(a.undo.is_empty());
+        chord(&mut a, O, open);
+        frame(&mut a, &ctx, vec![Event::Text("v002".into())], size);
+        chord(&mut a, Enter, Modifiers::SHIFT);
+        assert!(a.dirty && a.path.is_none() && a.project == edited);
+        fs::remove_file(&v2).unwrap();
+        chord(&mut a, O, open);
+        chord(&mut a, ArrowDown, Modifiers::NONE);
+        chord(&mut a, Enter, Modifiers::NONE);
+        assert!(matches!(a.confirm, Some(Action::Load)));
+        a.run(Action::Load);
+        assert!(a.status.contains("Open failed"));
+        assert!(a.dirty && a.path.is_none() && a.project == edited);
+        chord(&mut a, O, open);
+        chord(&mut a, Escape, Modifiers::NONE);
+        assert!(!a.history_open() && a.pending_drop.is_none());
+    }
+    fs::remove_file(first).unwrap();
+    fs::remove_dir(folder).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_deferred_recovery_rechecks_the_lock_and_preserves_a_dirty_editor() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("music-restore-{}", std::process::id()));
+    let mut a = Studio::new(Project::empty(), false);
+    a.recovery = Some(recovery::Recovery::new(&dir).unwrap());
+    let file = dir.join("snapshot-test.music");
+    let p = Project::demo();
+    p.save(&file).unwrap();
+    a.before();
+    a.project.tempo = 111;
+    let c = Context::default();
+    let choose = |a: &mut Studio| {
+        press(a, &c, egui::Key::O, Modifiers::COMMAND | Modifiers::SHIFT);
+        press(a, &c, egui::Key::Enter, Modifiers::NONE);
+        assert!(matches!(a.confirm, Some(Action::RestoreDraft)));
+    };
+    choose(&mut a);
+    let mut second = recovery::Recovery::new(&dir).unwrap();
+    assert_eq!(second.recover(file.clone()).unwrap(), p);
+    a.run(Action::RestoreDraft);
+    assert!(a.dirty && a.project.tempo == 111 && a.undo.len() == 1);
+    assert!(a.status.contains("Cannot restore"));
+    drop(second);
+    fs::write(&file, b"broken snapshot").unwrap();
+    choose(&mut a);
+    a.run(Action::RestoreDraft);
+    assert!(a.dirty && a.project.tempo == 111 && a.undo.len() == 1);
+    p.save(&file).unwrap();
+    choose(&mut a);
+    a.run(Action::RestoreDraft);
+    assert!(a.dirty && a.path.is_none() && a.project == p);
+    assert!(a.undo.is_empty() && file.exists());
+    a.clear_recovery();
+    drop(a);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    fs::remove_dir(dir).unwrap();
+}

@@ -12,6 +12,10 @@ pub(super) use picker::Picker;
 mod samples;
 #[cfg(windows)]
 pub(super) use samples::SampleBrowser;
+#[cfg(windows)]
+mod projects;
+#[cfg(windows)]
+pub(super) use projects::ProjectHistory;
 mod takes;
 pub(super) use audio::AudioPanel;
 mod audio_clips;
@@ -258,6 +262,7 @@ impl Studio {
                 let mut s = Surface::new(
                     ui,
                     self.confirm.is_some()
+                        || self.history_open()
                         || self.help
                         || self.live.dialog
                         || self.audio.open
@@ -477,6 +482,11 @@ impl Studio {
     }
 
     fn modal(&mut self, ctx: &egui::Context) {
+        #[cfg(windows)]
+        if self.projects.open {
+            self.project_history_panel(ctx);
+            return;
+        }
         let pop = |name| {
             egui::Window::new(name)
                 .resizable(false)
@@ -668,6 +678,11 @@ impl Studio {
                         self.help = false;
                         self.act(Action::SaveAs)
                     }
+                    #[cfg(windows)]
+                    if ui.button("Projects…").clicked() {
+                        self.help = false;
+                        self.open_project_history();
+                    }
                     ui.add_space(16.);
                     ui.monospace(crate::BUILD);
                 });
@@ -706,8 +721,17 @@ impl Studio {
         .iter()
         .enumerate()
         {
-            if s.button(rect(LEFT + 54. * i as f32, 20., 52., 33.), name, PANEL, FG) {
+            let button = rect(LEFT + 54. * i as f32, 20., 52., 33.);
+            if s.button(button, name, PANEL, FG) {
                 self.act(*a)
+            }
+            #[cfg(windows)]
+            if s.over(button) && s.right && self.drag.is_none() {
+                match a {
+                    Action::Load => self.open_project_history(),
+                    Action::Save => self.act(Action::SaveVersion),
+                    _ => {}
+                }
             }
         }
         let x = LEFT + 175. + (w - 1050.) * 0.24;

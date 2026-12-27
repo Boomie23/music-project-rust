@@ -90,6 +90,12 @@ enum Action {
     New,
     Demo,
     Load,
+    #[cfg(windows)]
+    LoadCopy,
+    #[cfg(windows)]
+    RestoreDraft,
+    #[cfg(windows)]
+    SaveVersion,
     Save,
     SaveAs,
     Export,
@@ -120,6 +126,8 @@ struct Studio {
     picker: Option<ui::Picker>,
     #[cfg(windows)]
     samples: ui::SampleBrowser,
+    #[cfg(windows)]
+    projects: ui::ProjectHistory,
     recorder: takes::Recorder,
     audio: ui::AudioPanel,
     live: live::Live,
@@ -197,6 +205,8 @@ impl Studio {
             picker: None,
             #[cfg(windows)]
             samples: ui::SampleBrowser::default(),
+            #[cfg(windows)]
+            projects: ui::ProjectHistory::default(),
             recorder: takes::Recorder::default(),
             audio,
             live,
@@ -450,13 +460,34 @@ impl Studio {
         self.status = "Project ready".into();
         self.clear_recovery();
     }
-    fn act(&mut self, a: Action) {
-        if self.dirty
-            && matches!(
-                a,
-                Action::New | Action::Load | Action::OpenMidi | Action::Demo | Action::Exit
-            )
+    fn history_open(&self) -> bool {
+        #[cfg(windows)]
         {
+            self.projects.open
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    fn saved(&mut self, path: PathBuf) {
+        self.dirty = false;
+        self.status = format!("Saved {}", path.display());
+        #[cfg(windows)]
+        self.projects.remember(&path);
+        self.path = Some(path);
+        self.clear_recovery();
+    }
+
+    fn act(&mut self, a: Action) {
+        let replaces = matches!(
+            a,
+            Action::New | Action::Load | Action::OpenMidi | Action::Demo | Action::Exit
+        );
+        #[cfg(windows)]
+        let replaces = replaces || matches!(a, Action::RestoreDraft | Action::LoadCopy);
+        if self.dirty && replaces {
             self.confirm = Some(a);
             return;
         }
@@ -470,6 +501,41 @@ impl Studio {
             Action::Exit => {
                 self.clear_recovery();
                 self.closing = true
+            }
+            #[cfg(windows)]
+            Action::SaveVersion => {
+                let Some(path) = self.path.as_deref() else {
+                    self.run(Action::SaveAs);
+                    return;
+                };
+                if self.recovery.as_ref().is_some_and(|s| s.reserved(path)) {
+                    self.status = "Choose Save As outside the recovery folder.".into();
+                    return;
+                }
+                match self.project.save_version(path) {
+                    Ok(path) => self.saved(path),
+                    Err(e) => self.status = format!("Could not save version • {e}"),
+                }
+            }
+            #[cfg(windows)]
+            Action::RestoreDraft => {
+                if let Some(path) = self.pending_drop.take() {
+                    self.restore_snapshot(path);
+                }
+            }
+            #[cfg(windows)]
+            Action::LoadCopy => {
+                if let Some(path) = self.pending_drop.take() {
+                    match Project::load(&path) {
+                        Ok(p) => {
+                            self.reset(p, None);
+                            self.touch();
+                            self.status =
+                                "Opened a copy. Save to choose a new project file.".into();
+                        }
+                        Err(e) => self.status = format!("Open copy failed • {e}"),
+                    }
+                }
             }
             Action::Save | Action::SaveAs => {
                 let target = if matches!(a, Action::Save) {
@@ -489,12 +555,7 @@ impl Studio {
                         return;
                     }
                     match self.project.save(&path) {
-                        Ok(()) => {
-                            self.dirty = false;
-                            self.status = format!("Saved {}", path.display());
-                            self.path = Some(path);
-                            self.clear_recovery();
-                        }
+                        Ok(()) => self.saved(path),
                         Err(e) => self.status = e,
                     }
                 }
@@ -533,8 +594,18 @@ impl Studio {
                             Err(e) => self.status = format!("MIDI import failed • {e}"),
                         }
                     } else {
+                        #[cfg(windows)]
+                        if self.recovery.as_ref().is_some_and(|s| s.reserved(&path)) {
+                            self.status =
+                                "Use Project history → Recovery to restore a snapshot.".into();
+                            return;
+                        }
                         match Project::load(&path) {
-                            Ok(p) => self.reset(p, Some(path)),
+                            Ok(p) => {
+                                #[cfg(windows)]
+                                self.projects.remember(&path);
+                                self.reset(p, Some(path));
+                            }
                             Err(e) => self.status = format!("Open failed • {e}"),
                         }
                     }
@@ -686,6 +757,13 @@ impl Studio {
         }
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
+        #[cfg(windows)]
+        if self.projects.open {
+            if key(Escape) {
+                self.projects.open = false;
+            }
+            return;
+        }
         if self.flp.is_some() {
             if key(Escape) {
                 self.flp = None;
@@ -784,11 +862,23 @@ impl Studio {
                 Z => self.travel(m.shift),
                 Y => self.travel(true),
                 N => self.act(Action::New),
+                #[cfg(windows)]
+                S if m.alt => {
+                    if !m.shift && self.drag.is_none() {
+                        self.act(Action::SaveVersion);
+                    }
+                }
                 S => self.act(if m.shift {
                     Action::SaveAs
                 } else {
                     Action::Save
                 }),
+                #[cfg(windows)]
+                O if m.shift => {
+                    if self.drag.is_none() {
+                        self.open_project_history();
+                    }
+                }
                 O => self.act(Action::Load),
                 E => self.act(if m.alt {
                     Action::Stems
@@ -919,6 +1009,10 @@ impl Studio {
         }
         if ctx.input(|i| i.viewport().close_requested()) {
             self.finish_take();
+            #[cfg(windows)]
+            {
+                self.projects.open = false;
+            }
             self.live.dialog = false;
             self.audio.open = false;
             #[cfg(windows)]
@@ -947,6 +1041,7 @@ impl Studio {
         }
         let mut channel_drop = None;
         if self.confirm.is_none()
+            && !self.history_open()
             && !self.recorder.open
             && !self.audio.open
             && self.picker.is_none()
@@ -1227,7 +1322,10 @@ fn main() -> eframe::Result {
         Box::new(move |_| {
             let mut app = Studio::new(Project::demo(), true);
             #[cfg(windows)]
-            app.samples.load_pins();
+            {
+                app.samples.load_pins();
+                app.projects = ui::ProjectHistory::local();
+            }
             app.setup_recovery(input.is_none());
             if let Some(arg) = input {
                 app.pending_drop = Some(PathBuf::from(arg));

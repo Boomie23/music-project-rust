@@ -1696,6 +1696,81 @@ impl Project {
         self.validate()?;
         atomic_write(path, |out| write_portable(out, self))
     }
+
+    /// Publish a complete new copy alongside the current song, without a
+    /// check-then-overwrite race between two running editors.
+    #[cfg(windows)]
+    pub fn save_version(&self, current: &Path) -> Result<std::path::PathBuf, String> {
+        use std::os::windows::ffi::OsStrExt;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        self.validate()?;
+        if current.as_os_str().encode_wide().any(|c| c == 0) {
+            return Err("Invalid project path.".into());
+        }
+        if !current
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("music"))
+        {
+            return Err("Use Save As to choose a .music file first.".into());
+        }
+        let stem = current
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .ok_or("Choose a valid project name with Save As.")?;
+        let (base, first) = match stem.rsplit_once(" - v") {
+            Some((base, suffix))
+                if !base.is_empty()
+                    && suffix.len() >= 3
+                    && suffix.bytes().all(|n| n.is_ascii_digit()) =>
+            {
+                let n = suffix
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|n| n.checked_add(1))
+                    .ok_or("Version number too large. Use Save As.")?;
+                (base, n)
+            }
+            _ => (stem, 2),
+        };
+        let tmp = current.with_file_name(format!(
+            ".music-version-{}-{}.tmp",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        let wide = |path: &Path| {
+            path.as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect::<Vec<_>>()
+        };
+        write_and_publish(
+            &tmp,
+            |out| write_portable(out, self),
+            || {
+                let source = wide(&tmp);
+                for n in (first..=u32::MAX).take(10000) {
+                    let destination = current.with_file_name(format!("{base} - v{n:03}.music"));
+                    let target = wide(&destination);
+                    // Both paths are null-terminated and in the same directory.
+                    // Deliberately omit MOVEFILE_REPLACE_EXISTING.
+                    if unsafe {
+                        MoveFileExW(source.as_ptr(), target.as_ptr(), MOVEFILE_WRITE_THROUGH)
+                    } != 0
+                    {
+                        return Ok(destination);
+                    }
+                    let error = std::io::Error::last_os_error();
+                    if error.kind() != std::io::ErrorKind::AlreadyExists {
+                        return Err(err(error));
+                    }
+                }
+                Err("No free version number. Choose a new name with Save As.".into())
+            },
+        )
+    }
 }
 // Stream rather than building a potentially huge intermediate Vec. Both file
 // types have the same size ceiling on read, write and recovery.
@@ -1737,12 +1812,20 @@ pub fn atomic_write(
     write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
 ) -> Result<(), String> {
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut out = std::io::BufWriter::new(std::fs::File::create_new(&tmp).map_err(err)?);
+    write_and_publish(&tmp, write, || std::fs::rename(&tmp, path).map_err(err))
+}
+
+fn write_and_publish<T>(
+    tmp: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
+    publish: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let mut out = std::io::BufWriter::new(std::fs::File::create_new(tmp).map_err(err)?);
     let result = write(&mut out)
         .and_then(|_| out.flush().map_err(err))
         .and_then(|_| out.get_ref().sync_all().map_err(err));
     drop(out);
-    let done = result.and_then(|_| std::fs::rename(&tmp, path).map_err(err));
+    let done = result.and_then(|_| publish());
     if done.is_err() {
         let _ = std::fs::remove_file(tmp);
     }

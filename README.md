@@ -58,6 +58,8 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
+| Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
+| Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. Use Detect hits or drag individual slice boundaries. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
@@ -175,7 +177,13 @@ The project limits apply after separating parts, including 16 channels, pitches 
 
 While you edit, the app schedules a recovery snapshot 30 seconds after the first change since the previous snapshot. It writes one complete project per session in the background. Windows stores these files under `%LOCALAPPDATA%\Music Project\Recovery`. Linux uses `$XDG_STATE_HOME/Music Project/Recovery`, defaulting to `~/.local/state/Music Project/Recovery`. Saving or discarding the project retires that session's snapshot. A crash can lose changes made since the last completed write.
 
-After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot for another launch.
+After an unexpected shutdown, start the app without a file argument. Choose **Restore copy** to open the snapshot without a save path, then save it somewhere outside the recovery folder. **Later** keeps the snapshot available.
+
+### Windows project history
+
+Press **Ctrl+Shift+O**, right-click **Open**, or choose **Projects** from F1. Search recent files by name or folder. Use the arrow keys to select a project. **Enter** opens it and **Shift+Enter** opens an unsaved copy. **Forget** removes the shortcut and leaves the file alone. The 16 most recent project locations are stored on this PC in `%LOCALAPPDATA%\Music Project\Recent projects.json`. **Recovery** lets you revisit abandoned sessions after choosing **Later**. Close the other editor first if a snapshot is in use.
+
+To try a different mix, press **Ctrl+Alt+S** or right-click **Save**. If your project is called `Song.music`, this writes `Song - v002.music` beside it. Subsequent versions advance the number and skip occupied names. The new version becomes the active file for Ctrl+S. The first save of an untitled project opens Save As. Numbered versions are complete projects with embedded samples, so allow disk space for each copy.
 
 In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixed channel or follow the selection. Layer records a separate note on both tracks. Split records each key on its own side. If the two choices coincide the note plays once. The computer keyboard follows the selection by default. Removing the first destination restores Follow selected channel. Removing the second restores Single.
 
@@ -208,6 +216,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The December 27 Windows development build adds the sample browser and project history. The 136 regular tests passed in debug and release. Another 23 plug-in checks and four timing and silent output checks passed. The PC delivered 480 frames at 48 kHz for every request. Output switching reported no estimated underruns. Playback samples matched the reference WAV at each tested block size. One 64-frame block ran late during simultaneous export. Start with Auto. The [roadmap](ROADMAP.md) lists the remaining physical device checks.
 
 The third 0.3.0 preview passed 124 regular tests in debug, release and Nextest on Windows. Formatting, strict Clippy and all 23 opt-in host checks passed. Both runs of the four timing and silent device checks completed. Seven render sizes matched the reference WAV sample for sample. Offline runs missed 30 and 22 deadlines respectively. Auto is a sensible starting point on this PC. Every buffer request delivered 480 frames at 48 kHz. A switch between outputs reported one estimated underrun on the first run and none on the repeat. No hosted processor reported a late block. Live loopback latency, microphone monitoring, physical MIDI devices and installation on a clean Windows PC still need verification. See [the roadmap](ROADMAP.md).
 
