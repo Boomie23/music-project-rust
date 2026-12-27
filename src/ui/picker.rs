@@ -4,6 +4,8 @@ use super::*;
 pub(crate) struct Picker {
     query: String,
     selected: usize,
+    #[cfg(windows)]
+    files: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -41,9 +43,24 @@ impl Entry {
 }
 
 impl Studio {
+    #[cfg(windows)]
+    pub(crate) fn open_sample_browser(&mut self) {
+        self.picker = Some(Picker {
+            files: true,
+            ..Default::default()
+        });
+    }
+
     pub(super) fn quick_add(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
         let mut picker = self.picker.take().unwrap();
+        #[cfg(windows)]
+        if picker.files {
+            if self.sample_browser(ctx) {
+                self.picker = Some(picker);
+            }
+            return;
+        }
         let mut close = false;
         let mut apply = None;
         let can_add = self.project.tracks.len() < MAX_TRACKS;
@@ -53,6 +70,10 @@ impl Studio {
             .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
                 ui.set_width(420.);
+                #[cfg(windows)]
+                if ui.button("Browse WAV folders    Shift+F8").clicked() {
+                    picker.files = true;
+                }
                 let input = ui.add(
                     egui::TextEdit::singleline(&mut picker.query)
                         .desired_width(410.)

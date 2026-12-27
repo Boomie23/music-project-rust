@@ -44,6 +44,8 @@ impl Default for Transport {
 }
 #[derive(Default)]
 struct Mailbox {
+    #[cfg(windows)]
+    browser: BrowserSwap,
     channels: Option<Option<engine::LiveChannels>>,
     old_channels: Option<engine::LiveChannels>,
     route: Option<Option<Live>>,
@@ -55,6 +57,36 @@ struct Mailbox {
     step: usize,
     levels: [f32; MAX_TRACKS + 1],
 }
+// An exchange slot, not a queue. Only the UI drops retired or superseded WAVs.
+#[cfg(windows)]
+#[derive(Default)]
+struct BrowserSwap {
+    sample: Option<engine::SamplePreview>,
+    pending: bool,
+}
+
+#[cfg(windows)]
+impl BrowserSwap {
+    fn request(&mut self, sample: Option<engine::SamplePreview>) {
+        self.sample = sample;
+        self.pending = true;
+    }
+    fn exchange(&mut self, playing: &mut Option<engine::SamplePreview>) -> bool {
+        if self.pending {
+            std::mem::swap(playing, &mut self.sample);
+            self.pending = false;
+            return true;
+        }
+        if playing
+            .as_ref()
+            .is_some_and(engine::SamplePreview::finished)
+            && self.sample.is_none()
+        {
+            std::mem::swap(playing, &mut self.sample);
+        }
+        false
+    }
+}
 pub struct Device {
     pub instance: usize,
     bus: Arc<Mutex<Mailbox>>,
@@ -65,6 +97,11 @@ pub struct Device {
     pub io: io::AudioIo,
 }
 impl Device {
+    #[cfg(windows)]
+    pub fn audition_wav(&self, sample: Option<Arc<Sample>>) {
+        let preview = sample.and_then(|s| engine::SamplePreview::new(s, self.rate).ok());
+        self.bus.lock().unwrap().browser.request(preview);
+    }
     pub fn channels(&self, bank: Option<engine::LiveChannels>) {
         let mut bus = self.bus.lock().unwrap();
         bus.old_channels.take();
@@ -111,6 +148,10 @@ impl Device {
         let snapshot = p.map(|s| Arc::new(s.clone()));
         let mut bus = self.bus.lock().unwrap();
         bus.retired.take();
+        #[cfg(windows)]
+        if !bus.browser.pending {
+            bus.browser.sample.take();
+        }
         bus.old_channels.take();
         bus.old_route.take();
         if snapshot.is_some() {
@@ -158,6 +199,8 @@ where
     bank.tracks = BANK.iter().map(|s| Track::new(*s)).collect();
     let mut audition = Engine::new(rate, &bank);
     let mut remaining = 0;
+    #[cfg(windows)]
+    let mut browser = None;
     device
         .build_output_stream(
             config,
@@ -216,6 +259,10 @@ where
                     transport = bus.transport;
                     engine.click = transport.metro;
                     engine.song_loop = transport.song_loop;
+                    #[cfg(windows)]
+                    if bus.browser.exchange(&mut browser) && browser.is_some() {
+                        remaining = 0;
+                    }
                     if let Some(cmd) = bus.preview.take() {
                         match cmd {
                             Audition::Base(i, key) if i < p.tracks.len() => {
@@ -276,6 +323,10 @@ where
                             frame[c] = (frame[c] + a[c]).clamp(-1., 1.)
                         }
                     }
+                    #[cfg(windows)]
+                    if let Some(preview) = &mut browser {
+                        preview.mix(&mut frame);
+                    }
                     if gain > 0. {
                         let x = mic * gain;
                         for sample in &mut frame {
@@ -307,4 +358,39 @@ where
 fn late(elapsed: std::time::Duration, frames: usize, rate: u32) -> bool {
     let block = frames as f64 / rate as f64;
     frames > 0 && elapsed.as_secs_f64() > block + (block * 0.5).max(0.002)
+}
+
+#[cfg(windows)]
+#[test]
+fn browser_releases_finished_and_interrupted_wavs_on_the_ui_thread() {
+    fn request(slot: &mut BrowserSwap) -> std::sync::Weak<Sample> {
+        let sample = Arc::new(Sample {
+            rate: 48000,
+            pcm: vec![1200],
+            right: vec![],
+        });
+        let weak = Arc::downgrade(&sample);
+        slot.request(Some(engine::SamplePreview::new(sample, 48000).unwrap()));
+        weak
+    }
+    let mut slot = BrowserSwap::default();
+    let mut active = None;
+    let first = request(&mut slot);
+    assert!(slot.exchange(&mut active));
+    let second = request(&mut slot);
+    assert!(slot.exchange(&mut active));
+    assert!(first.upgrade().is_some());
+    drop(slot.sample.take());
+    assert!(first.upgrade().is_none());
+    active.as_mut().unwrap().mix(&mut [0.; 2]);
+    assert!(!slot.exchange(&mut active));
+    assert!(active.is_none() && second.upgrade().is_some());
+    let last = request(&mut slot);
+    assert!(second.upgrade().is_none());
+    slot.exchange(&mut active);
+    slot.request(None);
+    assert!(slot.exchange(&mut active));
+    assert!(active.is_none() && last.upgrade().is_some());
+    drop(slot.sample.take());
+    assert!(last.upgrade().is_none());
 }

@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, open Samples with Shift+F8 to search and preview local WAVs, pin folders and add or replace a channel.
+
 - Add a private x86-64 Linux preview with X11 or XWayland, ALSA audio and MIDI, Zenity file dialogs and native CLAP and VST3 hosting. Share the existing project format and preserve Windows VST3 identifiers when reconnecting on Linux.
 - Add a Linux build, test and packaging workflow. See [Linux setup](LINUX.md) for requirements and verification limits.
 

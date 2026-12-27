@@ -27,6 +27,66 @@ pub fn timeline_grid(p: &Project) -> [u64; SONG_STEPS + 1] {
 use song::Performance;
 
 pub const RATE: u32 = AUDIO_CLOCK;
+
+/// One full-length, dry stereo audition. Decoding and waveform analysis have
+/// already finished on a worker. The UI retires the sample after playback.
+#[cfg(windows)]
+pub struct SamplePreview {
+    sample: std::sync::Arc<Sample>,
+    position: u64,
+    rate: u32,
+    length: u64,
+}
+
+#[cfg(windows)]
+impl SamplePreview {
+    pub fn new(sample: std::sync::Arc<Sample>, rate: u32) -> Result<Self, &'static str> {
+        sample.validate()?;
+        if rate == 0 {
+            return Err("Missing output sample rate.");
+        }
+        let length = (sample.pcm.len() as u64 * u64::from(rate)).div_ceil(u64::from(sample.rate));
+        Ok(Self {
+            sample,
+            rate,
+            length,
+            position: 0,
+        })
+    }
+
+    pub fn finished(&self) -> bool {
+        self.position >= self.length
+    }
+
+    pub fn mix(&mut self, frame: &mut [f32; 2]) {
+        if self.finished() {
+            return;
+        }
+        let sample = &self.sample;
+        let position = (self.position * u64::from(sample.rate)) as f64 / f64::from(self.rate);
+        let i = position as usize;
+        let t = position.fract() as f32;
+        // Quiet auditions can play alongside an already running arrangement.
+        // A short fade at the end avoids a discontinuity on trimmed loops.
+        let fade = (self.length - self.position) as f32 / (self.rate / 500).max(1) as f32;
+        let gain = 0.25 * fade.min(1.) / 32768.;
+        let read = |pcm: &[i16]| {
+            let a = pcm[i] as f32;
+            let b = pcm.get(i + 1).copied().unwrap_or_default() as f32;
+            (a + (b - a) * t) * gain
+        };
+        let left = read(&sample.pcm);
+        let right = if sample.right.is_empty() {
+            left
+        } else {
+            read(&sample.right)
+        };
+        frame[0] = (frame[0] + left).clamp(-1., 1.);
+        frame[1] = (frame[1] + right).clamp(-1., 1.);
+        self.position += 1;
+    }
+}
+
 /// Linear conversion of a continuous mono input to the output sample clock.
 /// Integer phase preserves the fractional position between callback blocks.
 pub struct InputRate {

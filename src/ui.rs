@@ -8,6 +8,10 @@ use fx::Page;
 mod piano;
 mod picker;
 pub(super) use picker::Picker;
+#[cfg(windows)]
+mod samples;
+#[cfg(windows)]
+pub(super) use samples::SampleBrowser;
 mod takes;
 pub(super) use audio::AudioPanel;
 mod audio_clips;
@@ -918,7 +922,22 @@ impl Studio {
                 )
             }
         }
-        if s.button(rect(16., bottom - 94., 172., 36.), "Import WAV", RAISED, FG) {
+        #[cfg(windows)]
+        if s.button(
+            rect(102., bottom - 94., 86., 36.),
+            "Samples",
+            RAISED,
+            ORANGE,
+        ) {
+            self.open_sample_browser();
+        }
+        let import_width = if cfg!(windows) { 82. } else { 172. };
+        if s.button(
+            rect(16., bottom - 94., import_width, 36.),
+            "Import WAV",
+            RAISED,
+            FG,
+        ) {
             self.act(Action::Import)
         }
         if s.button(rect(16., bottom - 53., 82., 36.), "Open MIDI", RAISED, FG) {

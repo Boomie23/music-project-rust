@@ -2272,3 +2272,120 @@ fn routed_typing_keys_hold_chords_record_splits_and_release_through_modal_window
         assert_eq!(app.live.typing_octave, None);
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_sample_browser_search_preview_add_replace_and_cancel_at_both_sizes() {
+    use egui::Key::*;
+    use std::fs;
+    use std::time::Instant;
+    let folder = std::env::temp_dir().join(format!("music-library-{}", std::process::id()));
+    let sub = folder.join("Crate A");
+    fs::create_dir_all(&sub).unwrap();
+    let wav = sub.join("Ocean Hat.WAV");
+    let mut writer = hound::WavWriter::create(
+        &wav,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 44100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for _ in 0..4000 {
+        writer.write_sample(1500_i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let invalid = folder.join("Broken.wav");
+    fs::write(&invalid, b"not wave audio").unwrap();
+    let ignored = folder.join("Broken.wav.txt");
+    fs::write(&ignored, []).unwrap();
+
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        a.project.tracks[0].pan = -28;
+        a.project.patterns[0].notes.push(Note::new(0, 0, 36, 2));
+        let p = a.project.clone();
+        let key = |a: &mut Studio, key, modifiers| {
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    &c,
+                    vec![Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    size,
+                );
+            }
+        };
+        let settle = |a: &mut Studio| {
+            let time = Instant::now();
+            while a.samples.reading() {
+                assert!(
+                    time.elapsed() < Duration::from_secs(5),
+                    "{}",
+                    a.samples.status()
+                );
+                frame(a, &c, vec![], size);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        frame(&mut a, &c, vec![], size);
+        key(&mut a, F8, Modifiers::SHIFT);
+        a.samples.start(folder.clone());
+        settle(&mut a);
+        assert!(a.picker.is_some());
+        assert_eq!(a.samples.count(), 2);
+        key(&mut a, Enter, Modifiers::NONE);
+        settle(&mut a);
+        assert!(a.samples.status().contains("Cannot load WAV"));
+        assert!(a.undo.is_empty() && !a.dirty && a.picker.is_some());
+        frame(&mut a, &c, vec![Event::Text("CRATE hat".into())], size);
+        assert_eq!(a.samples.count(), 1);
+        key(&mut a, ArrowDown, Modifiers::NONE);
+        settle(&mut a);
+        assert_eq!(a.samples.current().unwrap().name, "Ocean Hat");
+        assert!(a.undo.is_empty() && !a.dirty);
+        key(&mut a, Escape, Modifiers::NONE);
+        assert!(a.picker.is_none() && a.samples.current().is_none());
+        assert_eq!(a.project, p);
+        key(&mut a, F8, Modifiers::SHIFT);
+        key(&mut a, Enter, Modifiers::SHIFT);
+        settle(&mut a);
+        assert!(a.picker.is_none());
+        assert_eq!(a.project.tracks[0].pan, -28);
+        assert_eq!(a.project.tracks[0].sound, Sound::Sample);
+        assert_eq!(
+            a.project.patterns[0].notes[0].key,
+            a.project.tracks[0].root()
+        );
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        key(&mut a, F8, Modifiers::SHIFT);
+        key(&mut a, Enter, Modifiers::NONE);
+        settle(&mut a);
+        assert_eq!(a.project.tracks.len(), p.tracks.len() + 1);
+        assert_eq!(a.project.tracks[a.track].name, "Ocean Hat");
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.project.tracks.resize(MAX_TRACKS, Track::new(Sound::Keys));
+        key(&mut a, F8, Modifiers::SHIFT);
+        key(&mut a, Enter, Modifiers::NONE);
+        assert!(a.picker.is_some() && a.undo.is_empty());
+        key(&mut a, Escape, Modifiers::NONE);
+        assert!(a.picker.is_none());
+    }
+    for path in [wav, invalid, ignored] {
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(sub).unwrap();
+    fs::remove_dir(folder).unwrap();
+}

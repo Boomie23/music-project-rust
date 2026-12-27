@@ -23,9 +23,16 @@ Windows GNU verification covers 124 regular automated tests including MIDI maps,
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
+## Windows development · December 27, 2026
+
+Feature development has resumed exclusively on Windows. The private Rust repository is the active upstream for this checkout. The previous Windows and Linux builds of e4cff2e passed on GitHub.
+
+- [x] Add a local WAV browser with pinned folders, search, dry preview, waveform, background loading and one-step add or replace. Headless checks at 1050 × 690 and 1280 × 820 cover cancellation, invalid files, a full rack and undo. A stereo sample reopened and rendered after removing the source. Check audible previews on a physical output.
+- [ ] Improve project browsing, history and recovery. Keep session choices separate from song data and preserve the original project on recovery.
+
 ## Linux preview · December 26, 2026
 
-Feature expansion is paused for a port of the existing DAW. Linux x86-64 uses the same Rust engine, editing commands, song format and plug-in data as Windows. The Linux target is a private preview. See [Linux setup and testing](LINUX.md).
+Linux x86-64 shares the core Rust engine, editing commands, song format and plug-in data with Windows. The Linux target is a private preview. See [Linux setup and testing](LINUX.md).
 
 - [x] Compile a release for Linux on the Windows development PC and run it inside an isolated Debian 12 virtual machine. Launch under Xvfb with Mesa software rendering at 1280 × 820, resize to 1050 × 690 and exercise shortcuts. The virtual machine has no external network or physical devices.
 - [x] Run all 128 standard Linux release tests plus 17 host and control checks. Include isolated CLAP and VST3 instruments and inserts, a CLAP X11 test view, native ELF scanning, orphan cleanup and crash recovery. The Windows GNU build passed 126 standard tests in debug and release, plus 23 plug-in checks. Both targets passed strict Clippy and formatting.

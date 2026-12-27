@@ -2190,3 +2190,76 @@ fn rack_files_are_atomic_validated_and_selective() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn browser_preview_resamples_stereo_and_stays_out_of_portable_projects() {
+    let source = temp("preview source.wav");
+    let file = temp("portable-wav.music");
+    let rendered = temp("portable-wav.wav");
+    let mut writer = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 24000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for i in 0..2400 {
+        writer
+            .write_sample(if i % 2 == 0 { 16384_i16 } else { 0 })
+            .unwrap();
+        writer.write_sample(-8192_i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let track = load_wav(&source).unwrap();
+    let sample = track.sample.as_ref().unwrap();
+    let mut audition = SamplePreview::new(sample.clone(), RATE).unwrap();
+    let mut a = [0.; 2];
+    audition.mix(&mut a);
+    assert_eq!(a, [0.125, -0.0625]);
+    let mut b = [0.; 2];
+    audition.mix(&mut b);
+    assert_eq!(b, [0.0625, -0.0625]);
+    for _ in 2..4800 {
+        assert!(!audition.finished());
+        audition.mix(&mut [0.; 2]);
+    }
+    assert!(audition.finished());
+    let mut dry = [0.1, 0.2];
+    audition.mix(&mut dry);
+    assert_eq!(dry, [0.1, 0.2]);
+    assert!(SamplePreview::new(sample.clone(), 0).is_err());
+    let mut p = Project::empty();
+    p.set_sound(0, track);
+    p.patterns[0]
+        .notes
+        .push(Note::new(0, 0, p.tracks[0].root(), 4));
+    p.save(&file).unwrap();
+    std::fs::remove_file(&source).unwrap();
+    let path_json = serde_json::to_string(&source).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains(&path_json));
+    let reopened = Project::load(&file).unwrap();
+    assert_eq!(reopened, p);
+    let mode = Mode::Pattern(0);
+    export(&reopened, mode, &rendered).unwrap();
+    let mut synth = Engine::new(RATE, &reopened);
+    let mut wav = hound::WavReader::open(&rendered).unwrap();
+    assert_eq!(u64::from(wav.duration()), boundary(16, RATE, &reopened));
+    assert_eq!(wav.spec().channels, 2);
+    let mut peak = 0;
+    for (sample, expected) in wav
+        .samples::<i16>()
+        .zip((0..boundary(16, RATE, &reopened)).flat_map(|_| synth.frame(&reopened, mode, true)))
+    {
+        let sample = sample.unwrap();
+        peak = peak.max(sample.unsigned_abs());
+        assert_eq!(sample, (expected * 32760.).round() as i16);
+    }
+    assert!(peak > 100);
+    drop(wav);
+    std::fs::remove_file(rendered).unwrap();
+    std::fs::remove_file(file).unwrap();
+}

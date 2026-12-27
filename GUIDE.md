@@ -34,6 +34,8 @@
 
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
+**Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
+
 **F10 / F11** Audio devices / Instruments, channel effects and master effect.
 
 **Ctrl+F8 / R / Shift+R** MIDI input / Record notes / Record a microphone or line input.
@@ -71,6 +73,10 @@
 **Browser** The instrument arrows and mouse wheel reveal more voices, including Marimba, Tonewheel Organ, Reed Flute and Warm Strings. Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
 
 **Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop on the Playlist grid for direct arrangement. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.
+
+**Samples · Windows** Click Samples next to Import WAV. Choose a folder and type parts of a filename or subfolder in any order. Preview plays the original WAV quietly alongside the mix. Stop ends the preview. Use Refresh after changing the folder’s contents. A missing audio output still allows import. Bypass an active external instrument in F11 before replacing that channel’s sound.
+
+**Pin folder · Windows** Keep up to 12 locations on this PC. Choose one from Pinned folders to scan it again. Unpin removes the shortcut. Each added or replaced sound is a single undo step. Saving the project embeds a copy of the sound.
 
 **Channel controls** Click the green light to mute or unmute. Right-click it to solo. Right-click a channel name to rename it. Scroll over the Rack to reach more channels.
 

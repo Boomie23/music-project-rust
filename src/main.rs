@@ -118,6 +118,8 @@ struct Studio {
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
     picker: Option<ui::Picker>,
+    #[cfg(windows)]
+    samples: ui::SampleBrowser,
     recorder: takes::Recorder,
     audio: ui::AudioPanel,
     live: live::Live,
@@ -193,6 +195,8 @@ impl Studio {
             plugins: ui::Plugins::default(),
             fx: None,
             picker: None,
+            #[cfg(windows)]
+            samples: ui::SampleBrowser::default(),
             recorder: takes::Recorder::default(),
             audio,
             live,
@@ -720,6 +724,8 @@ impl Studio {
         }
         if self.picker.is_some() {
             if key(Escape) || key(F8) {
+                #[cfg(windows)]
+                self.cancel_sample_preview();
                 self.picker = None;
             }
             return;
@@ -804,6 +810,11 @@ impl Studio {
             return;
         }
         if key(F8) && self.drag.is_none() {
+            #[cfg(windows)]
+            if press_modifiers(ctx, F8).is_some_and(|m| m.shift) {
+                self.open_sample_browser();
+                return;
+            }
             self.picker = Some(ui::Picker::default());
             return;
         }
@@ -874,6 +885,8 @@ impl Studio {
     fn tick(&mut self, ctx: &egui::Context) {
         // Allow a panic command while a settings panel has keyboard focus.
         if press_modifiers(ctx, egui::Key::H).is_some_and(|m| m.command && !m.alt && !m.shift) {
+            #[cfg(windows)]
+            self.cancel_sample_preview();
             self.silence_notes();
         }
         self.poll_master();
@@ -908,6 +921,8 @@ impl Studio {
             self.finish_take();
             self.live.dialog = false;
             self.audio.open = false;
+            #[cfg(windows)]
+            self.cancel_sample_preview();
             self.picker = None;
             self.close_fx(false);
             self.plugins.open = false;
@@ -1211,6 +1226,8 @@ fn main() -> eframe::Result {
         native,
         Box::new(move |_| {
             let mut app = Studio::new(Project::demo(), true);
+            #[cfg(windows)]
+            app.samples.load_pins();
             app.setup_recovery(input.is_none());
             if let Some(arg) = input {
                 app.pending_drop = Some(PathBuf::from(arg));

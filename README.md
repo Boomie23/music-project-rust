@@ -26,6 +26,10 @@ The same editor and file formats run on both platforms. Use native plug-ins for 
 
 The Browser has 16 built-in sounds. Use the arrows beside Instruments or scroll over that list to reach Marimba, Tonewheel Organ, Reed Flute and Warm Strings. F8 searches all sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
 
+**Windows sample browser** — Press **Shift+F8** or click **Samples** next to Import WAV. Choose a folder, then search WAV filenames and subfolders in any word order. Click or use the arrow keys to preview the original mono or stereo file at quarter gain, outside the project mix. **Stop** ends the audition. **Enter** or double-click adds a channel. **Shift+Enter** replaces the selected channel’s built-in sound, retaining its mixer settings. Bypass an active external instrument first. **Esc** cancels. Adding and replacing each take one undo step. Save the project to keep the embedded audio even if the original moves.
+
+Use **Pin folder** for up to 12 shortcuts in `%LOCALAPPDATA%\Music Project\Sample folders.json`. Pins stay on this PC. Opening a pin or clicking Refresh scans in the background. The scanner skips links, junctions and cloud placeholders. It stops at 10,000 WAVs, 50,000 entries or 16 levels of subfolders. Choose a smaller folder if the list is partial.
+
 Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the selected waveform to replace the sound. The mixer settings and any custom name stay with the channel. Drop a WAV on the Playlist grid to arrange it directly. Drop elsewhere or use **Import WAV** to add a sample channel. Right-click a channel or Playlist track name to rename it. To cut off an open hi-hat when a closed hat plays, give both channels the same **Choke** number. Left-click cycles forward, right-click cycles back and Off restores overlapping playback.
 
 **Playlist audio** Press F5 and drop one WAV on empty grid space. The left edge snaps to a sixteenth, and the clip takes enough steps to fit the recording. It feeds the selected mixer channel and its effects. Click a clip to select its channel. Drag to move, Ctrl-drag to copy, Shift-click inside to split or right-click to remove. Double-click to set mixer routing, gain, source offset, length and fades. Copies and splits share the embedded WAV. Removing a mixer channel moves its clips to the next surviving channel, or the previous one at the end.
@@ -60,6 +64,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Z S X D C V G B H N J M , | Audition the selected channel from its root through the next octave |
 | F8 / Ctrl+F | Search instruments, drums, project samples and effects. Click or use arrows to audition, Enter to add or open FX, Shift+Enter to replace, Esc to cancel |
+| Shift+F8 | Browse and audition WAV files from folders on Windows |
 | Ctrl+F8 | Choose a MIDI input and route, layer or split incoming channels |
 | Ctrl+H | Stop playback and release held notes across all channels |
 | L | Switch PAT / SONG in the current editor. Right-click PAT or SONG to jump to the Rack or Playlist |
