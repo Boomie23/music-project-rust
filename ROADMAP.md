@@ -25,6 +25,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Start a blank 808 rack or preview and add a custom subset to the current project. Both editor sizes passed cancel, undo, redo, channel capacity and unsaved project checks. Reopening the starter and rendering all nine voices matched the original stereo playback sample for sample.
+
 - [x] Add an original synthesized 808 bank with Sub, Punch and Dirt basses plus six drum voices. Keep the existing Bass sound. Prepare independent previews before the audio callback to support more than 16 sounds without changing the project's 16-channel limit. The current bank has 13 pitched voices and 12 drums.
 
 The Windows 808 build passed formatting, strict Clippy, 167 tests in debug, release and Nextest, the release build, 24 plug-in checks and four device and timing checks. Both editor sizes passed. Preview tests exercised all 25 bank entries. Bass tests covered octave tuning and slides. New voices matched playback after reopening and export. Silent switching showed no estimated underruns. All seven render sizes matched the reference without missed deadlines. Concurrent export missed 1 of 10,435 deadlines at 64 frames. Listening tests remain open.

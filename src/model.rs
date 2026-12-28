@@ -110,7 +110,18 @@ pub const BANK: [Sound; 25] = [
     Sound::Open808,
     Sound::Cowbell808,
 ];
+/// Bank indices in rack order. Keep the six percussion rows above the basses.
+pub const KIT_808: [usize; 9] = [19, 20, 21, 22, 23, 24, 16, 17, 18];
+
 impl Sound {
+    fn default_choke(self) -> u8 {
+        match self {
+            Self::Hat808 | Self::Open808 => 7,
+            Self::Sub808 | Self::Punch808 | Self::Dirt808 => 8,
+            _ => 0,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Kick => "Deep Kick",
@@ -733,11 +744,7 @@ impl Track {
             } else {
                 0
             },
-            choke: match sound {
-                Sound::Hat808 | Sound::Open808 => 7,
-                Sound::Sub808 | Sound::Punch808 | Sound::Dirt808 => 8,
-                _ => 0,
-            },
+            choke: sound.default_choke(),
             mute: false,
             solo: false,
         }
@@ -1117,6 +1124,55 @@ impl Project {
         part.notes.push(n);
         Ok(index)
     }
+    #[cfg(windows)]
+    pub fn starter_808(selected: [bool; KIT_808.len()]) -> Result<Self, &'static str> {
+        let mut project = Self::empty();
+        project.tracks.clear();
+        project.add_808(selected)?;
+        project.title = "808 Starter".into();
+        Ok(project)
+    }
+
+    /// Append the entire selection or leave the session untouched. Never put
+    /// new voices into a choke group already assigned to an unrelated sound.
+    #[cfg(windows)]
+    pub fn add_808(&mut self, selected: [bool; KIT_808.len()]) -> Result<usize, &'static str> {
+        let first = self.tracks.len();
+        let count = selected.iter().filter(|&&include| include).count();
+        if count == 0 {
+            return Err("Select at least one 808 sound.");
+        }
+        if first + count > MAX_TRACKS {
+            return Err("Too few free channels for the selected 808 sounds.");
+        }
+        let mut groups = [0; 9];
+        for (index, include) in KIT_808.into_iter().zip(selected) {
+            if !include {
+                continue;
+            }
+            let mut track = Track::new(BANK[index]);
+            let group = track.choke;
+            if group != 0 {
+                let assigned = &mut groups[group as usize];
+                if *assigned == 0 {
+                    *assigned = if self.tracks.iter().all(|t| {
+                        t.choke != group
+                            || (t.instrument.is_none() && t.sound.default_choke() == group)
+                    }) {
+                        group
+                    } else {
+                        (1..=8)
+                            .find(|&g| self.tracks.iter().all(|t| t.choke != g))
+                            .unwrap_or(0)
+                    };
+                }
+                track.choke = *assigned;
+            }
+            self.tracks.push(track);
+        }
+        Ok(first)
+    }
+
     pub fn empty() -> Self {
         let tracks = [
             Sound::Kick,

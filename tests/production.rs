@@ -1478,6 +1478,91 @@ fn older_effects_have_no_overrides_and_invalid_parameter_lists_are_rejected() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn kit_808_starter_round_trip_and_playback_match_stereo_export() {
+    let mut project = Project::starter_808([true; KIT_808.len()]).unwrap();
+    assert_eq!(project.tempo, 140);
+    assert_eq!(project.tracks.len(), 9);
+    assert!(project.patterns[0].notes.is_empty());
+    assert_eq!(project.bars(), 0);
+    assert_eq!(
+        project.tracks.iter().map(|t| t.sound).collect::<Vec<_>>(),
+        [
+            Sound::Kick808,
+            Sound::Snare808,
+            Sound::Clap808,
+            Sound::Hat808,
+            Sound::Open808,
+            Sound::Cowbell808,
+            Sound::Sub808,
+            Sound::Punch808,
+            Sound::Dirt808
+        ]
+    );
+    project.validate().unwrap();
+    for (i, track) in project.tracks.iter().enumerate() {
+        project.patterns[0]
+            .notes
+            .push(Note::new(i, i as u8, track.root(), 2));
+    }
+    let path = temp("kit-starter.music");
+    let wav = temp("kit-starter.wav");
+    project.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(project, loaded);
+    let mode = Mode::Pattern(0);
+    export(&loaded, mode, &wav).unwrap();
+    let mut file = hound::WavReader::open(&wav).unwrap();
+    assert_eq!(file.spec().channels, 2);
+    assert_eq!(u64::from(file.duration()), boundary(16, RATE, &loaded));
+    let mut engine = Engine::new(RATE, &project);
+    let mut samples = file.samples::<i16>();
+    let mut audible = false;
+    for _ in 0..boundary(16, RATE, &project) {
+        for value in engine.frame(&project, mode, true) {
+            let sample = samples.next().unwrap().unwrap();
+            audible |= sample != 0;
+            assert_eq!(sample, (value * 32760.).round() as i16);
+        }
+    }
+    assert!(audible && samples.next().is_none());
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(wav).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn kit_808_exact_capacity_atomic_failure_and_shared_cut_groups() {
+    let mut p = Project::demo();
+    p.tracks[0].choke = 7;
+    p.tracks[1].choke = 8;
+    let original = p.clone();
+    let none = [false; KIT_808.len()];
+    let all = [true; KIT_808.len()];
+    assert!(Project::starter_808(none).is_err());
+    assert!(p.add_808(none).is_err());
+    assert!(p.add_808(all).is_err());
+    assert_eq!(p, original);
+    let mut eight = all;
+    eight[0] = false;
+    let first = p.add_808(eight).unwrap();
+    assert_eq!(p.tracks.len(), MAX_TRACKS);
+    assert_eq!(p.tracks[..first], original.tracks);
+    let hats = p.tracks[first + 2].choke;
+    let bass = p.tracks[first + 5].choke;
+    assert!(hats != bass && (1..=6).contains(&hats) && (1..=6).contains(&bass));
+    assert_eq!(p.tracks[first + 3].choke, hats);
+    assert!(p.tracks[first + 5..].iter().all(|t| t.choke == bass));
+    p.validate().unwrap();
+    let mut busy = Project::empty();
+    for (i, t) in busy.tracks.iter_mut().enumerate() {
+        t.choke = i as u8 + 1;
+    }
+    busy.add_808(eight).unwrap();
+    assert!(busy.tracks[8..].iter().all(|t| t.choke == 0));
+}
+
 #[test]
 fn kit_808_pitch_octaves_slides_and_choke_defaults() {
     for sound in [Sound::Sub808, Sound::Punch808, Sound::Dirt808] {

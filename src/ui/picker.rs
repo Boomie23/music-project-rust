@@ -3,6 +3,8 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct Picker {
     #[cfg(windows)]
+    kit: Option<[bool; KIT_808.len()]>,
+    #[cfg(windows)]
     music: Option<music_tools::Panel>,
     #[cfg(windows)]
     patterns: Option<patterns::Panel>,
@@ -14,6 +16,13 @@ pub(crate) struct Picker {
 
 #[cfg(windows)]
 impl Picker {
+    pub(super) fn kit_808() -> Self {
+        Self {
+            kit: Some([true; KIT_808.len()]),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn music(panel: music_tools::Panel) -> Self {
         Self {
             music: Some(panel),
@@ -65,6 +74,102 @@ impl Entry {
 
 impl Studio {
     #[cfg(windows)]
+    fn kit_picker(&mut self, ctx: &egui::Context, selected: &mut [bool; KIT_808.len()]) -> bool {
+        let mut keep_open = true;
+        egui::Window::new("Load 808 Kit")
+            .resizable(false)
+            .collapsible(false)
+            .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
+            .show(ctx, |ui| {
+                ui.set_width(390.);
+                ui.horizontal(|ui| {
+                    ui.label("Select");
+                    if ui.button("All nine").clicked() {
+                        selected.fill(true);
+                    }
+                    for (label, melodic) in [("Drums only", false), ("Basses only", true)] {
+                        if ui.button(label).clicked() {
+                            *selected = KIT_808.map(|i| BANK[i].melodic() == melodic);
+                        }
+                    }
+                    if ui.button("None").clicked() {
+                        selected.fill(false);
+                    }
+                });
+                ui.separator();
+                egui::Grid::new("808_voices")
+                    .spacing(vec2(18., 5.))
+                    .show(ui, |ui| {
+                        for (include, index) in selected.iter_mut().zip(KIT_808) {
+                            let voice = BANK[index];
+                            ui.checkbox(include, voice.name());
+                            ui.weak(if voice.melodic() {
+                                "Pitched bass"
+                            } else {
+                                "Percussion"
+                            });
+                            if ui.button("Preview").clicked() {
+                                self.preview = Some(Audition::Bank(index));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                ui.separator();
+                let count = selected.iter().filter(|&&b| b).count();
+                let free = MAX_TRACKS - self.project.tracks.len();
+                ui.label(format!(
+                    "{count} selected    /    {free} free channels in this project"
+                ));
+                if count > free {
+                    ui.colored_label(
+                        ORANGE,
+                        "Select fewer sounds to add, or start a new project.",
+                    );
+                } else if count == 0 {
+                    ui.label("Select at least one sound.");
+                } else {
+                    ui.label("Add keeps your notes and channels. Ctrl+Z undoes the kit.");
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(count > 0 && count <= free, egui::Button::new("Add to rack"))
+                        .clicked()
+                    {
+                        let before = self.project.clone();
+                        match self.project.add_808(*selected) {
+                            Ok(first) => {
+                                self.remember(before);
+                                self.goto(View::Rack);
+                                self.select(first);
+                                self.scroll =
+                                    first.min(self.project.tracks.len().saturating_sub(8));
+                                self.kit_808 = true;
+                                self.instrument_scroll = 0;
+                                self.status = format!(
+                                    "Added {count} sounds from the 808 Kit   /   Ctrl+Z to undo"
+                                );
+                                keep_open = false;
+                            }
+                            Err(reason) => self.status = reason.into(),
+                        }
+                    }
+                    if ui
+                        .add_enabled(count > 0, egui::Button::new("New 808 project"))
+                        .clicked()
+                    {
+                        self.act(Action::New808(*selected));
+                        keep_open = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        keep_open = false;
+                    }
+                });
+                ui.weak("Ctrl+Shift+N starts a blank project with all nine sounds.");
+            });
+        keep_open
+    }
+
+    #[cfg(windows)]
     pub(crate) fn open_sample_browser(&mut self) {
         self.picker = Some(Picker {
             files: true,
@@ -75,6 +180,13 @@ impl Studio {
     pub(super) fn quick_add(&mut self, ctx: &egui::Context) {
         use egui::Key::*;
         let mut picker = self.picker.take().unwrap();
+        #[cfg(windows)]
+        if let Some(selected) = &mut picker.kit {
+            if self.kit_picker(ctx, selected) {
+                self.picker = Some(picker);
+            }
+            return;
+        }
         #[cfg(windows)]
         if let Some(panel) = &mut picker.music {
             if panel.show(self, ctx) {
@@ -106,9 +218,14 @@ impl Studio {
             .show(ctx, |ui| {
                 ui.set_width(420.);
                 #[cfg(windows)]
-                if ui.button("Browse WAV folders    Shift+F8").clicked() {
-                    picker.files = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("Browse WAV folders    Shift+F8").clicked() {
+                        picker.files = true;
+                    }
+                    if ui.button("Load 808 Kit").clicked() {
+                        picker = Picker::kit_808();
+                    }
+                });
                 let input = ui.add(
                     egui::TextEdit::singleline(&mut picker.query)
                         .desired_width(410.)

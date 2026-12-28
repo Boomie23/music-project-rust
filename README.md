@@ -24,7 +24,11 @@ The same editor and file formats run on both platforms. Use native plug-ins for 
 
 ## Sounds and projects
 
-The Browser has 25 built-in sounds, with 13 pitched voices and 12 drum sounds. Click **808 Kit** above the drums to switch between drum banks and bring the new basses to the top. F8 searches all sounds in either bank. Click a sound to preview, click + to add a channel, or right-click to replace the selected channel's sound. A project starts with eight channels and supports 16. Use the mouse wheel over the rack or mixer to see additional channels.
+On Windows, **Ctrl+Shift+N** opens a blank **808 Starter** at 140 BPM with six drum channels and three pitched basses. Scroll the rack to reach 808 Dirt. **Ctrl+N** still creates the standard eight-channel project.
+
+To keep your current beat, open **F8 → Load 808 Kit** or click **Load…** above the Browser drums. Preview individual sounds, select a subset and click **Add to rack**. The entire selection must fit within 16 channels. Ctrl+Z removes the batch in one step. **New 808 project** starts fresh with just your selection and offers to save any unsaved changes first.
+
+The Browser has 25 built-in sounds, with 13 pitched voices and 12 drum sounds. Click **808 Kit** above the drums to switch between drum banks and bring the new basses to the top. F8 searches all sounds in either bank. Click a sound to preview, click + to add a channel, or right-click to replace the selected channel's sound. Projects support up to 16 channels. Use the mouse wheel over the rack or mixer to see additional channels.
 
 **808 Kit** includes 808 Kick, Snare, Clap, Hat, Open Hat and Cowbell. Play 808 Sub for a smooth sustained low end, 808 Punch for a harder pitch drop or 808 Dirt for a saturated bass. They follow Piano Roll pitch and slides. New bass channels share choke group 8 and the two new hats share group 7. Turn Choke off for overlapping parts. Replacing a sound retains existing mixer settings. The original 808 Bass is unchanged.
 
@@ -65,6 +69,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Space / Home | Play or pause / Stop and rewind |
 | F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
 | Ctrl+N / Ctrl+O | New project / Open project |
+| Ctrl+Shift+N | Start with all nine 808 channels on Windows |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |

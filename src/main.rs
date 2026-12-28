@@ -128,6 +128,8 @@ enum FileRender {
 #[derive(Clone, Copy)]
 enum Action {
     New,
+    #[cfg(windows)]
+    New808([bool; KIT_808.len()]),
     Demo,
     Load,
     #[cfg(windows)]
@@ -543,6 +545,14 @@ impl Studio {
         self.forget_master();
         self.forget_channels();
         self.live.typing_octave = None;
+        #[cfg(windows)]
+        {
+            self.kit_808 = p
+                .tracks
+                .iter()
+                .all(|t| KIT_808.iter().any(|&i| BANK[i] == t.sound));
+            self.instrument_scroll = 0;
+        }
         self.project = p;
         self.rename = None;
         self.automation_open = false;
@@ -617,7 +627,11 @@ impl Studio {
             Action::New | Action::Load | Action::OpenMidi | Action::Demo | Action::Exit
         );
         #[cfg(windows)]
-        let replaces = replaces || matches!(a, Action::RestoreDraft | Action::LoadCopy);
+        let replaces = replaces
+            || matches!(
+                a,
+                Action::RestoreDraft | Action::LoadCopy | Action::New808(_)
+            );
         if self.dirty && replaces {
             self.confirm = Some(a);
             return;
@@ -628,6 +642,15 @@ impl Studio {
         self.confirm = None;
         match a {
             Action::New => self.reset(Project::empty(), None),
+            #[cfg(windows)]
+            Action::New808(selected) => match Project::starter_808(selected) {
+                Ok(project) => {
+                    self.reset(project, None);
+                    self.status =
+                        "808 Starter   /   Click steps or open the Piano Roll to add notes.".into();
+                }
+                Err(reason) => self.status = reason.into(),
+            },
             Action::Demo => self.reset(Project::demo(), None),
             Action::Exit => {
                 self.clear_recovery();
@@ -1053,6 +1076,8 @@ impl Studio {
                 F if self.drag.is_none() => self.picker = Some(ui::Picker::default()),
                 Z => self.travel(m.shift),
                 Y => self.travel(true),
+                #[cfg(windows)]
+                N if m.shift && !m.alt => self.act(Action::New808([true; KIT_808.len()])),
                 N => self.act(Action::New),
                 #[cfg(windows)]
                 S if m.alt => {

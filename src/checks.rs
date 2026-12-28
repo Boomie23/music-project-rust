@@ -1116,6 +1116,88 @@ fn kit_808_switch_adds_drums_and_basses_at_both_sizes() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn kit_808_picker_previews_adds_and_undoes_one_selection_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut a = Studio::new(Project::demo(), false);
+        let before = a.project.clone();
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        tap(&mut a, "Load…");
+        tap(&mut a, "Preview");
+        assert!(matches!(a.preview, Some(Audition::Bank(18))));
+        tap(&mut a, "Add to rack");
+        assert!(a.picker.is_some() && a.undo.is_empty() && !a.dirty);
+        tap(&mut a, "None");
+        tap(&mut a, "New 808 project");
+        assert!(a.picker.is_some());
+        tap(&mut a, "Drums only");
+        tap(&mut a, "808 Dirt");
+        tap(&mut a, "Add to rack");
+        assert!(a.picker.is_none() && a.kit_808 && a.dirty);
+        assert_eq!(a.undo.len(), 1);
+        assert_eq!(a.project.tracks.len(), 15);
+        assert_eq!(a.track, 8);
+        assert_eq!(a.project.tracks[8].sound, Sound::Kick808);
+        assert_eq!(a.project.tracks[14].sound, Sound::Dirt808);
+        assert_eq!(a.project.patterns, before.patterns);
+        let after = a.project.clone();
+        ui.key(&mut a, egui::Key::Z, Modifiers::COMMAND);
+        assert_eq!(a.project, before);
+        assert!(a.track < a.project.tracks.len());
+        ui.key(&mut a, egui::Key::Y, Modifiers::COMMAND);
+        assert_eq!(a.project, after);
+        ui.key(&mut a, egui::Key::F8, Modifiers::NONE);
+        tap(&mut a, "Load 808 Kit");
+        tap(&mut a, "Basses only");
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.picker.is_none());
+        assert_eq!(a.project, after);
+        assert_eq!(a.undo.len(), 1);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn kit_808_new_guards_unsaved_work_and_resets_the_rack_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut a = Studio::new(Project::demo(), false);
+        a.goto(View::Playlist);
+        a.before();
+        a.project.tempo += 1;
+        a.path = Some("original.music".into());
+        let before = a.project.clone();
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        let new_kit =
+            |a: &mut Studio| ui.key(a, egui::Key::N, Modifiers::COMMAND | Modifiers::SHIFT);
+        new_kit(&mut a);
+        assert!(matches!(a.confirm, Some(Action::New808(_))));
+        tap(&mut a, "Cancel");
+        assert!(a.confirm.is_none() && a.dirty && a.undo.len() == 1);
+        assert_eq!(a.project, before);
+        assert_eq!(a.path, Some("original.music".into()));
+        tap(&mut a, "Load…");
+        tap(&mut a, "Basses only");
+        tap(&mut a, "New 808 project");
+        assert!(a.confirm.is_some() && a.picker.is_none());
+        assert_eq!(a.project, before);
+        tap(&mut a, "Discard changes");
+        assert_eq!(a.project.tracks.len(), 3);
+        assert!(a.project.tracks.iter().all(|t| t.sound.melodic()));
+        assert!(a.view == View::Rack && a.transport.mode == Mode::Pattern(0));
+        assert!(a.undo.is_empty() && !a.dirty && a.path.is_none());
+        assert!(a.kit_808 && a.track == 0 && a.scroll == 0);
+        new_kit(&mut a);
+        assert_eq!(a.project.tracks.len(), 9);
+        assert!(a.project.patterns[0].notes.is_empty());
+        ui.key(&mut a, egui::Key::N, Modifiers::COMMAND);
+        assert_eq!(a.project, Project::empty());
+        assert!(!a.kit_808);
+    }
+}
+
 #[test]
 fn browser_audition_all_sounds_share_one_mixer_channel() {
     let previews = device::preview_projects();

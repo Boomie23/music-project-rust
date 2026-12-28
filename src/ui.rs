@@ -774,6 +774,7 @@ impl Studio {
             #[cfg(windows)]
             if s.over(button) && s.right && self.drag.is_none() {
                 match a {
+                    Action::New => self.picker = Some(Picker::kit_808()),
                     Action::Load => self.open_project_history(),
                     Action::Save => self.act(Action::SaveVersion),
                     _ => {}
@@ -945,9 +946,15 @@ impl Studio {
             .count()
             .saturating_sub(6);
         s.text(20., NAV + 13., "DRUMS", 12., DIM);
-        if s.small(rect(100., NAV + 1., 92., 24.), "808 Kit", self.kit_808) {
+        let left = if cfg!(windows) { 73. } else { 100. };
+        let width = if cfg!(windows) { 65. } else { 92. };
+        if s.small(rect(left, NAV + 1., width, 24.), "808 Kit", self.kit_808) {
             self.kit_808 = !self.kit_808;
             self.instrument_scroll = 0;
+        }
+        #[cfg(windows)]
+        if s.small(rect(141., NAV + 1., 51., 24.), "Load…", false) {
+            self.picker = Some(Picker::kit_808());
         }
         s.text(20., heading, "INSTRUMENTS", 12., DIM);
         if s.over(rect(0., heading - 12., SIDEBAR, dy * 6. + 28.))
@@ -965,21 +972,19 @@ impl Studio {
         if s.button(rect(165., heading - 12., 27., 24.), ">", RAISED, DIM) {
             self.instrument_scroll = (self.instrument_scroll + 4).min(last);
         }
-        for row_index in 0..12 {
-            let i = if row_index < 6 {
-                if self.kit_808 {
-                    19 + row_index
-                } else {
-                    row_index
-                }
-            } else {
-                let slot = row_index - 6 + self.instrument_scroll;
-                if self.kit_808 {
-                    [16, 17, 18, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15][slot]
-                } else {
-                    slot + 6
-                }
-            };
+        let drums = if self.kit_808 {
+            &KIT_808[..6]
+        } else {
+            &[0, 1, 2, 3, 4, 5]
+        };
+        let basses = if self.kit_808 { &KIT_808[6..] } else { &[] };
+        let instruments = basses
+            .iter()
+            .copied()
+            .chain((0..BANK.len()).filter(|&i| BANK[i].melodic() && !basses.contains(&i)))
+            .skip(self.instrument_scroll)
+            .take(6);
+        for (row_index, i) in drums.iter().copied().chain(instruments).enumerate() {
             let sound = BANK[i];
             let y = NAV + 29. + dy * row_index as f32 + if row_index >= 6 { 37. } else { 0. };
             let row = rect(10., y, 182., dy - 1.);

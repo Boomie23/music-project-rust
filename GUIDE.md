@@ -50,6 +50,8 @@
 
 **Ctrl+N / Ctrl+O** New project / Open a project or review an FLP import.
 
+**Ctrl+Shift+N · Windows** Start with all nine 808 channels at 140 BPM. Scroll the rack for 808 Dirt.
+
 **Ctrl+Shift+O · Windows** Project history. Right-click Open for the same panel. Search by name or folder. Up and Down select a project. Enter opens it. Shift+Enter opens an unsaved copy. Forget only removes the shortcut. Use Recovery to revisit an unsaved snapshot.
 
 **Ctrl+S / Ctrl+Shift+S** Save / Save As.
@@ -103,6 +105,12 @@
 **Ctrl+wheel** Zoom the Playlist. Drag the ruler to loop a range. Shift-click selects a bar. Right-click the ruler to clear the loop.
 
 ## Rack and sounds
+
+**Load 808 Kit · Windows** Click Load… above the Browser drums, right-click New or use F8 → Load 808 Kit. Click Preview to hear a sound. Choose Drums only, Basses only or tick individual rows. Add to rack keeps your current music. If the selection exceeds the available slots, uncheck a few sounds. Ctrl+Z removes the whole batch. Esc cancels.
+
+**808 Starter** Choose New 808 project in the kit window to start with only the checked sounds. Unsaved changes get a save prompt. The project starts with an empty one-bar pattern at 140 BPM. Click the kick row to add steps, then select a bass and press F7 to draw notes. Save with Ctrl+S.
+
+**Choke groups when adding a kit** If another sound already uses group 7 or 8, the kit picker looks for a free group. If all eight are occupied, the affected new channels have Choke off. Your existing groups stay unchanged.
 
 **808 Kit** Click 808 Kit above the drums to show six new percussion sounds and put the new basses first. Click again to return to the original drums. F8 and a search for 808 also finds every 808 sound. Click + to add a sound. Switching banks alone leaves your song unchanged.
 
