@@ -30,6 +30,18 @@ use song::Performance;
 
 pub const RATE: u32 = AUDIO_CLOCK;
 
+// Recurring filter and delay values can get stuck at a subnormal value
+// after the input goes silent. Match the return and insert noise floor
+// locally, without changing floating-point settings for hosted plug-ins.
+#[inline]
+fn settle(value: f32) -> f32 {
+    if value.abs() < 1e-20 {
+        0.
+    } else {
+        value
+    }
+}
+
 /// One full-length, dry stereo audition. Decoding and waveform analysis have
 /// already finished on a worker. The UI retires the sample after playback.
 #[cfg(windows)]
@@ -1168,7 +1180,7 @@ impl Engine {
             let m = &self.mix[i];
             for (ch, signal) in sample.iter_mut().enumerate() {
                 let z = &mut self.filter[i][ch];
-                *z += m.filter * (*signal - *z);
+                *z = settle(*z + m.filter * (*signal - *z));
                 *signal = if m.direct {
                     self.strips[i].eq(ch, *z, false)
                 } else {
@@ -1224,7 +1236,10 @@ impl Engine {
             taps[MAX_TRACKS + 1] = room;
             taps[MAX_TRACKS + 2] = hall;
         }
-        self.delay[self.head] = [send[0] + echo[1] * 0.33, send[1] + echo[0] * 0.33];
+        self.delay[self.head] = [
+            settle(send[0] + echo[1] * 0.33),
+            settle(send[1] + echo[0] * 0.33),
+        ];
         self.head = (self.head + 1) % self.delay.len();
         let tick = if self.click_samples > 0 {
             self.click_samples -= 1;
@@ -1243,6 +1258,27 @@ impl Engine {
         output
     }
 }
+#[test]
+fn quiet_tail_filters_and_cross_feedback_stop_but_keep_the_first_reflection() {
+    let mut p = Project::empty();
+    p.tracks.truncate(1);
+    p.tracks[0].cutoff = 0;
+    let mut e = Engine::new(RATE, &p);
+    e.filter[0] = [0.5, -0.5];
+    // Shorten the echo interval for the test. The dry channel has no send.
+    e.spacing = 1;
+    e.delay[0] = [0.25, -0.125];
+    e.head = 1;
+    e.frame(&p, Mode::Pattern(0), false);
+    assert_eq!(e.delay[1], [-0.125 * 0.33, 0.25 * 0.33]);
+    assert!(e.filter[0][0] > 0. && e.filter[0][1] < 0.);
+    for _ in 1..12000 {
+        e.frame(&p, Mode::Pattern(0), false);
+    }
+    assert_eq!(e.delay[64], [0.; 2]);
+    assert_eq!(e.filter[0], [0.; 2]);
+}
+
 pub fn peaks(t: &Track) -> Vec<f32> {
     let n = Note::new(0, 0, t.root(), 4);
     let mut v = Voice::trigger(n, t, 24000, 11520, None);

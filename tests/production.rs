@@ -34,6 +34,36 @@ fn silence_before_the_first_note_and_after_stop() {
     assert!((0..100).all(|_| e.frame(&p, m, false) == [0.; 2]))
 }
 #[test]
+fn quiet_tail_filtered_percussion_settles_without_reset() {
+    for rate in [44100, 48000, 96000] {
+        let mut p = Project::empty();
+        p.tracks.truncate(2);
+        p.tracks[0] = Track::new(Sound::Hat);
+        p.tracks[0].cutoff = 15;
+        p.tracks[0].output = Some(1);
+        p.tracks[0].insert.eq = [2, -1, 3];
+        p.tracks[1].insert.eq = [-4, 1, 2];
+        p.validate().unwrap();
+        let mut engine = Engine::new(rate, &p);
+        let mode = Mode::Pattern(0);
+        let hit = Note::new(0, 0, Sound::Hat.root(), 1);
+        engine.trigger(&p, hit);
+        let onset: Vec<_> = (0..256).map(|_| engine.frame(&p, mode, false)).collect();
+        assert!(onset.iter().flatten().any(|s| s.abs() > 0.001));
+        for _ in 256..rate / 2 {
+            engine.frame(&p, mode, false);
+        }
+        for _ in 0..512 {
+            assert_eq!(engine.frame(&p, mode, false), [0.; 2], "rate {rate}");
+        }
+        engine.trigger(&p, hit);
+        for expected in onset {
+            assert_eq!(engine.frame(&p, mode, false), expected);
+        }
+    }
+}
+
+#[test]
 fn all_sounds_have_energy() {
     let mut p = Project::empty();
     p.tempo = 170;

@@ -27,6 +27,10 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Clear subnormal filter tails on channel and bus EQ, the channel low-pass filter and delay feedback. Two regressions first reproduced residual state on silence. All 177 debug tests and strict Clippy passed after the repair. The Windows demo WAV matched the previous preview byte for byte.
+
+Timed the same release workload in alternating order with the previous and revised mixers. All PCM checks passed. In the 64-frame sweep the old mixer missed 74 and 133 deadlines and the revised mixer missed 213 and 18 out of 10,435 per run. At 480 frames the counts were 1 and 6 versus 10 and 2 out of 1,392. The silence fix is verified. These runs show no consistent timing improvement.
+
 The 29-sound build passed formatting, strict Clippy, 174 tests in debug, release and Nextest, the release build and 28 separate host, device and timing checks. Both editor sizes reached all instruments. Project reopening, stereo export, MIDI programs and pitch slides passed. Three silent routes used 480 frames at 48 kHz with no estimated underruns.
 
 All seven offline block sizes matched the reference PCM. The first run missed 24, 2, 8 and 4 deadlines at 64, 128, 256 and 512 frames respectively. It missed none at 480, 1024 or 2048. A separate 64-frame comparison missed 13 of 10,435 blocks alone and 54 during concurrent export. On repeat, the seven block sizes missed 29, 1, 5, 16, 6, 2 and 0 deadlines in ascending order. The 64-frame comparison missed 28 alone and 90 with WAV export. Timing at the driver's 480 frames also varied. Keep driver and physical loopback checks open.

@@ -51,7 +51,7 @@ impl Strip {
             return x;
         }
         for (z, k) in state.iter_mut().zip(self.pole) {
-            *z += k * (x - *z);
+            *z = settle(*z + k * (x - *z));
         }
         let [lo, lp] = *state;
         lo * self.gain[0] + (lp - lo) * self.gain[1] + (x - lp) * self.gain[2]
@@ -70,16 +70,37 @@ impl Strip {
         } else {
             self.release
         };
-        self.envelope += k * (peak - self.envelope);
-        if self.envelope < 1e-20 {
-            self.envelope = 0.;
-        }
+        self.envelope = settle(self.envelope + k * (peak - self.envelope));
         if self.envelope <= self.threshold {
             return dry;
         }
         let gain = (self.envelope / self.threshold).powf(self.exponent);
         dry.map(|x| x * (1. + self.wet * (gain - 1.)))
     }
+}
+
+#[test]
+fn quiet_tail_eq_state_returns_to_zero_on_inputs_and_buses() {
+    let mut strip = Strip::default();
+    strip.configure(
+        Insert {
+            eq: [3, -2, 1],
+            ..Insert::default()
+        },
+        RATE,
+    );
+    for group in [false, true] {
+        for ch in 0..2 {
+            let x = if ch == 0 { 0.8 } else { -0.5 };
+            assert_ne!(strip.eq(ch, x, group), 0.);
+            assert_ne!(strip.eq(ch, 0., group), 0.);
+            for _ in 0..5000 {
+                strip.eq(ch, 0., group);
+            }
+        }
+    }
+    assert_eq!(strip.split, [[0.; 2]; 2]);
+    assert_eq!(strip.bus_split, [[0.; 2]; 2]);
 }
 
 /// Four unequal, damped feedback paths. Reflection about the mean preserves
@@ -126,10 +147,7 @@ impl Return {
             return [0.; 2];
         }
         for (i, z) in self.lp.iter_mut().enumerate() {
-            *z += self.damping * (self.lines[i][self.heads[i]] - *z);
-            if z.abs() < 1e-20 {
-                *z = 0.;
-            }
+            *z = settle(*z + self.damping * (self.lines[i][self.heads[i]] - *z));
         }
         let twice_mean = self.lp.iter().sum::<f32>() * 0.5;
         for (i, input) in [
@@ -217,10 +235,7 @@ impl Chain {
                 Processor::Drive => dry.map(|v| (v * k).tanh()),
                 Processor::HighPass | Processor::LowPass => {
                     for (state, x) in stage.memory.iter_mut().zip(dry) {
-                        *state += k * (x - *state);
-                        if state.abs() < 1e-20 {
-                            *state = 0.;
-                        }
+                        *state = settle(*state + k * (x - *state));
                     }
                     if kind == Processor::HighPass {
                         [dry[0] - stage.memory[0], dry[1] - stage.memory[1]]
