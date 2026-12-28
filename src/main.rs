@@ -42,6 +42,8 @@ enum View {
 #[derive(Clone, Copy)]
 enum Drag {
     #[cfg(windows)]
+    RollPan(f32),
+    #[cfg(windows)]
     RackGraph {
         last: (u8, i16),
         reset: bool,
@@ -408,6 +410,10 @@ impl Studio {
         self.preview = Some(Audition::Channel(self.track, key))
     }
     fn choose(&mut self, id: usize) {
+        #[cfg(windows)]
+        if id != self.pattern {
+            self.roll.window = Default::default();
+        }
         self.pattern = id;
         self.rack_bar = 0;
         if self.transport.mode != Mode::Song {
@@ -429,6 +435,12 @@ impl Studio {
         }
         self.rack_bar = self.rack_bar.min(bars - 1);
         self.roll.cursor = self.roll.cursor.min(bars * STEPS - 1);
+        #[cfg(windows)]
+        {
+            let steps = bars * STEPS;
+            let (first, _) = self.roll.window.bounds(steps);
+            self.roll.window.pan_to(steps, self.roll.snap, first as f32);
+        }
         self.seek(0);
         self.status = format!("Pattern {} is now {} bar(s).", self.pattern + 1, bars);
     }
@@ -506,6 +518,7 @@ impl Studio {
         #[cfg(windows)]
         {
             self.roll.guide = Default::default();
+            self.roll.window = Default::default();
             self.graph = Default::default();
             self.clips = Default::default();
         }

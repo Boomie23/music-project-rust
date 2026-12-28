@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(windows)]
+mod navigation;
+
 impl Studio {
     pub(super) fn piano(&mut self, s: &Surface, bottom: f32) {
         let color = color(self.track);
@@ -6,7 +9,6 @@ impl Studio {
         let top = NAV + 78.;
         let width = s.w - x - 20.;
         let steps = self.project.patterns[self.pattern].steps();
-        let cw = width / steps as f32;
         let vh = 80.;
         let h = bottom - top - vh;
         let rh = h / 18.;
@@ -38,6 +40,13 @@ impl Studio {
                 _ => 1,
             };
             self.roll.cursor = self.roll.grid(self.roll.cursor);
+            #[cfg(windows)]
+            {
+                let (first, _) = self.roll.window.bounds(steps);
+                self.roll
+                    .window
+                    .pan_to(steps, self.roll.snap, self.roll.grid(first) as f32);
+            }
         }
         let count = self.roll.selected.len();
         if s.small(rect(LEFT + 382., y, 67., 29.), "Tools", false) {
@@ -84,7 +93,19 @@ impl Studio {
         ) {
             self.scale_panel();
         }
-        if s.over(field) && s.wheel != 0. {
+        #[cfg(windows)]
+        let (first, end) = self.roll_navigation(s, field, steps);
+        #[cfg(not(windows))]
+        let (first, end) = (0, steps);
+        let cw = width / (end - first) as f32;
+        if s.over(field)
+            && s.wheel != 0.
+            && (!cfg!(windows)
+                || self.drag.is_none()
+                    && s.p
+                        .ctx()
+                        .input(|i| !i.modifiers.command && !i.modifiers.shift))
+        {
             self.top = (self.top as i32 + if s.wheel > 0. { 3 } else { -3 }).clamp(29, 107) as u8;
         }
         for row in 0..18 {
@@ -143,8 +164,9 @@ impl Studio {
         if self.roll.slides {
             s.line(x, vel.center().y, x + width, vel.center().y, DIM, 1.);
         }
-        for col in 0..steps as usize {
-            let l = x + col as f32 * cw;
+        let position = |step: u8| x + (step as f32 - first as f32) * cw;
+        for col in first as usize..end as usize {
+            let l = position(col as u8);
             s.line(
                 l,
                 top,
@@ -166,6 +188,8 @@ impl Studio {
             if col % 16 == 0 || cw >= 23. || col % 4 == 0 && cw >= 10. {
                 let label = if steps == 16 {
                     format!("{:02}", col + 1)
+                } else if end - first < steps && cw >= 42. {
+                    format!("{}.{}", col / 16 + 1, col % 16 + 1)
                 } else if col % 16 == 0 {
                     format!("{}", col / 16 + 1)
                 } else {
@@ -193,19 +217,24 @@ impl Studio {
                 s.line(l + 1., top, l + 1., bottom - 13., ORANGE, 2.)
             }
         }
-        let marker = x + cw * self.roll.cursor as f32;
-        s.p.add(Shape::convex_polygon(
-            vec![
-                pos2(marker - 4., top - 7.),
-                pos2(marker + 4., top - 7.),
-                pos2(marker, top),
-            ],
-            GREEN,
-            Stroke::NONE,
-        ));
+        if (first..end).contains(&self.roll.cursor) {
+            let marker = position(self.roll.cursor);
+            s.p.add(Shape::convex_polygon(
+                vec![
+                    pos2(marker - 4., top - 7.),
+                    pos2(marker + 4., top - 7.),
+                    pos2(marker, top),
+                ],
+                GREEN,
+                Stroke::NONE,
+            ));
+        }
         let point = |pos: Pos2| {
             (
-                ((pos.x - x) / cw).floor().clamp(0., (steps - 1) as f32) as u8,
+                first
+                    + ((pos.x - x) / cw)
+                        .floor()
+                        .clamp(0., (end - first - 1) as f32) as u8,
                 self.top - ((pos.y - top) / rh).floor().clamp(0., 17.) as u8,
             )
         };
@@ -219,12 +248,12 @@ impl Studio {
                 continue;
             }
             for (i, &n) in self.project.patterns[self.pattern].notes.iter().enumerate() {
-                if (n.track == self.track) != layer {
+                if (n.track == self.track) != layer || n.step >= end || n.step + n.len <= first {
                     continue;
                 }
                 let selected = layer && self.roll.selected.contains(&i);
                 let color = if selected { ORANGE } else { color };
-                if layer {
+                if layer && n.step >= first {
                     let (origin, value) = if self.roll.slides {
                         (
                             vel.center().y,
@@ -237,7 +266,7 @@ impl Studio {
                         )
                     };
                     let bar = rect(
-                        x + cw * n.step as f32 + 1.,
+                        position(n.step) + 1.,
                         origin.min(value),
                         cw - 3.,
                         (value - origin).abs(),
@@ -248,10 +277,13 @@ impl Studio {
                 if n.key > self.top || n.key <= self.top - 18 {
                     continue;
                 }
+                let left = position(n.step.max(first));
+                let right = position((n.step + n.len).min(end));
+                let tail = n.step + n.len <= end;
                 let r = rect(
-                    x + cw * n.step as f32 + 1.,
+                    left + 1.,
                     top + rh * (self.top - n.key) as f32 + 1.,
-                    cw * n.len as f32 - 2.,
+                    right - left - 2.,
                     rh - 2.,
                 );
                 #[cfg(windows)]
@@ -259,7 +291,7 @@ impl Studio {
                     ghost = Some((n.track, n.key));
                 }
                 if layer && s.over(r) {
-                    let resize = s.mouse.x >= r.right() - 10_f32.min(r.width() * 0.32);
+                    let resize = tail && s.mouse.x >= r.right() - 10_f32.min(r.width() * 0.32);
                     hover = Some((i, n, resize));
                     s.p.ctx().set_cursor_icon(if resize {
                         CursorIcon::ResizeHorizontal
@@ -281,6 +313,9 @@ impl Studio {
                 }
                 if layer && r.width() > 36. {
                     s.text(r.left() + 5., r.center().y, &keyname(n.key), 12., DARK);
+                    if !tail {
+                        continue;
+                    }
                     s.line(
                         r.right() - 4.,
                         r.top() + 3.,
@@ -293,6 +328,10 @@ impl Studio {
             }
         }
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
+        #[cfg(windows)]
+        if matches!(self.drag, Some(Drag::RollPan(_))) || cmd && s.right {
+            return;
+        }
         #[cfg(windows)]
         if s.over(field) && s.p.ctx().input(|i| i.modifiers.alt) && !cmd && self.drag.is_none() {
             if let Some((track, note)) = ghost {
@@ -465,6 +504,10 @@ impl Studio {
             }
             if ui.button("Arpeggiate   Alt+A").clicked() {
                 self.arp_panel();
+            }
+            if ui.button("Focus   Alt+Z").clicked() {
+                self.note_tools = false;
+                self.focus_notes();
             }
         });
         for (tool, name, help) in [

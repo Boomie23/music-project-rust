@@ -1,8 +1,12 @@
 //! Piano Roll gestures and shortcuts. Note indices are scoped to one pattern and track.
 use super::*;
 use std::collections::BTreeSet;
+#[cfg(windows)]
+mod window;
 
 pub(super) struct Roll {
+    #[cfg(windows)]
+    pub(crate) window: window::NoteWindow,
     #[cfg(windows)]
     pub(crate) guide: harmony::Scale,
     pub slides: bool,
@@ -15,6 +19,8 @@ pub(super) struct Roll {
 impl Default for Roll {
     fn default() -> Self {
         Self {
+            #[cfg(windows)]
+            window: Default::default(),
             #[cfg(windows)]
             guide: Default::default(),
             slides: false,
@@ -134,6 +140,10 @@ impl Studio {
         self.roll.selected = (count..count + inserted.len()).collect();
         let pattern = &mut self.project.patterns[self.pattern];
         pattern.notes.extend(inserted);
+        #[cfg(windows)]
+        self.roll
+            .window
+            .reveal(pattern.steps(), self.roll.snap, start);
         self.roll.cursor = (start + (end - first)).min(pattern.steps() - 1);
         self.status = format!("Inserted {} notes.", self.roll.selected.len());
     }
@@ -207,6 +217,15 @@ impl Studio {
         let command = |k| press_modifiers(ctx, k).is_some_and(|m| m.command);
         #[cfg(windows)]
         if self.harmony_keys(ctx) {
+            return true;
+        }
+        #[cfg(windows)]
+        if key(PageUp) || key(PageDown) {
+            self.roll.window.scroll(
+                self.project.patterns[self.pattern].steps(),
+                self.roll.snap,
+                if key(PageUp) { -1. } else { 1. },
+            );
             return true;
         }
         let event =
@@ -288,6 +307,12 @@ impl Studio {
             self.roll.originals = self.selected_notes();
             if self.move_notes(dx, dy, false, false) {
                 let (_, n) = self.roll.originals[0];
+                #[cfg(windows)]
+                if dx != 0 {
+                    let part = &self.project.patterns[self.pattern];
+                    let step = part.notes[self.roll.originals[0].0].step;
+                    self.roll.window.reveal(part.steps(), self.roll.snap, step);
+                }
                 let key = self.project.patterns[self.pattern].notes[self.roll.originals[0].0].key;
                 if key != n.key {
                     if key > self.top || key <= self.top - 18 {

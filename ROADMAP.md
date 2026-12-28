@@ -23,6 +23,12 @@ Windows GNU verification covers 124 regular automated tests including MIDI maps,
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
+## Windows development · December 28, 2026
+
+- [x] Add Piano Roll zoom, panning, an overview strip and selection focus. Keep edits, seek positions and velocity handles on absolute steps. Exercise both editor sizes and all eight pattern lengths at every snap setting.
+
+Windows navigation passed formatting, strict Clippy and 152 debug tests. The editor tests zoomed into step 128, placed a note, undid the edit and focused on a selection.
+
 ## Windows development · December 27, 2026
 
 Feature development has resumed exclusively on Windows. The private Rust repository is the active upstream for this checkout. The previous Windows and Linux builds of e4cff2e passed on GitHub.
@@ -36,7 +42,7 @@ Feature development has resumed exclusively on Windows. The private Rust reposit
 - [x] Export the Windows Playlist ruler selection with Ctrl+R or Loop WAV. Use the same song clock and trim after plug-in delay compensation. Keep Ctrl+E for the full song or pattern.
 - [x] Add searchable project history, open as copy, numbered saves and a list of deferred recovery copies. History stays outside the song. Two simultaneous saves kept both versions. Tests at both editor sizes cover unsaved changes, missing projects and busy or damaged recovery files. A failed write during restore retains both drafts and schedules another attempt.
 
-The latest Windows build with Loop WAV passed formatting, strict Clippy, 150 regular tests in debug, release and Nextest, 24 plug-in checks and four timing and silent device checks. Selected bars matched the full render sample for sample across tempo changes, long notes, automation, a VST3 instrument and CLAP channel and master processing. Bad ranges and missing processors left the existing WAV intact. The buttons and shortcuts were exercised at 1050 × 690 and 1280 × 820.
+The Windows build with Loop WAV passed formatting, strict Clippy, 150 regular tests in debug, release and Nextest, 24 plug-in checks and four timing and silent device checks. Selected bars matched the full render sample for sample across tempo changes, long notes, automation, a VST3 instrument and CLAP channel and master processing. Bad ranges and missing processors left the existing WAV intact. The buttons and shortcuts were exercised at 1050 × 690 and 1280 × 820.
 
 The PC delivered 480 frames at 48 kHz for every buffer request. Switching between two outputs and back showed no late plug-in blocks or estimated underruns. All seven render sizes matched the reference. Two 64-frame blocks ran late in the sweep. The separate 64-frame test missed 1 deadline alone and 6 of 10,435 while exporting.
 

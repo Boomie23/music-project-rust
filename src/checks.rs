@@ -2099,6 +2099,177 @@ fn piano_scales_and_ghosts_keep_edits_scoped_to_the_current_channel() {
 }
 
 #[cfg(windows)]
+struct RollScreen {
+    ctx: Context,
+    size: [f32; 2],
+}
+
+#[cfg(windows)]
+impl RollScreen {
+    fn new(size: [f32; 2]) -> Self {
+        Self {
+            ctx: Context::default(),
+            size,
+        }
+    }
+
+    fn send(&self, a: &mut Studio, events: Vec<Event>, modifiers: Modifiers) {
+        let _ = self.ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size.into())),
+                events,
+                modifiers,
+                ..Default::default()
+            },
+            |ctx| a.tick(ctx),
+        );
+    }
+
+    fn key(&self, a: &mut Studio, key: egui::Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.send(
+                a,
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+    }
+
+    fn point(&self, fraction: f32, row: f32) -> Pos2 {
+        pos2(
+            291. + fraction * (self.size[0] - 311.),
+            208. + row * (self.size[1] - 318.) / 18.,
+        )
+    }
+
+    fn wheel(&self, a: &mut Studio, fraction: f32, amount: f32, modifiers: Modifiers) {
+        self.send(
+            a,
+            vec![
+                Event::PointerMoved(self.point(fraction, 9.5)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., amount),
+                    modifiers,
+                },
+            ],
+            modifiers,
+        );
+    }
+
+    fn stroke(
+        &self,
+        a: &mut Studio,
+        from: Pos2,
+        to: Pos2,
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) {
+        for (pos, pressed) in [(from, true), (to, false)] {
+            if !pressed && from != to {
+                self.send(a, vec![Event::PointerMoved(to)], modifiers);
+            }
+            self.send(
+                a,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button,
+                        pressed,
+                        modifiers,
+                    },
+                ],
+                modifiers,
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn piano_window_anchors_zoom_navigates_and_edits_absolute_steps() {
+    use egui::Key::*;
+    let plain = Modifiers::NONE;
+    let ctrl = Modifiers::COMMAND;
+    let left = PointerButton::Primary;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns[0].bars = 8;
+        p.patterns[0].notes.push(Note::new(0, 94, 60, 12));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.top = 69;
+        ui.send(&mut a, vec![], plain);
+        for expected in [(48, 112), (72, 104), (84, 100), (90, 98)] {
+            ui.wheel(&mut a, 0.75, 12., ctrl);
+            assert_eq!(a.roll.window.bounds(128), expected);
+            assert_eq!(a.top, 69);
+        }
+        ui.wheel(&mut a, 0.5, -12., Modifiers::SHIFT);
+        assert_eq!(a.roll.window.bounds(128), (92, 100));
+        ui.key(&mut a, PageDown, plain);
+        assert_eq!(a.roll.window.bounds(128), (100, 108));
+        ui.key(&mut a, PageUp, plain);
+        let handle = pos2(ui.point(0.75, 0.).x, 174.);
+        let right = pos2(ui.point(1., 0.).x, 174.);
+        ui.stroke(&mut a, handle, right, left, plain);
+        assert_eq!(a.roll.window.bounds(128), (120, 128));
+        let ruler = pos2(ui.point(0.92, 0.).x, 194.);
+        ui.stroke(&mut a, ruler, ruler, left, plain);
+        assert_eq!((a.roll.cursor, a.step), (127, 127));
+        assert!(!a.dirty && a.undo.is_empty());
+        let last = ui.point(0.92, 9.5);
+        ui.stroke(&mut a, last, last, left, plain);
+        assert_eq!(a.project.patterns[0].notes[1].step, 127);
+        assert_eq!(a.project.patterns[0].notes[1].len, 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        ui.key(&mut a, A, ctrl);
+        ui.key(&mut a, Z, Modifiers::ALT);
+        let (first, end) = a.roll.window.bounds(128);
+        assert!(first <= 94 && end >= 106 && end - first == 16);
+        let mid = ui.point(0.5, 9.5);
+        ui.stroke(&mut a, mid, mid, PointerButton::Secondary, ctrl);
+        assert_eq!(a.roll.window.bounds(128), (0, 128));
+        assert_eq!(a.project, p);
+        assert_eq!(a.roll.selected.len(), 1);
+        ui.wheel(&mut a, 0.5, 12., plain);
+        assert_eq!(a.top, 72);
+        a.project.validate().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn piano_window_handles_non_power_of_two_lengths_and_snap_boundaries() {
+    for bars in 1..=MAX_BARS {
+        let steps = bars * STEPS;
+        for snap in [1, 2, 4] {
+            for anchor in [0., 0.31, 0.5, 0.99, 1.] {
+                let mut w = edit::Roll::default().window;
+                for closer in [
+                    true, true, true, true, true, false, false, false, false, false,
+                ] {
+                    w.zoom(steps, snap, anchor, closer);
+                    let (first, end) = w.bounds(steps);
+                    assert_eq!(first % snap, 0);
+                    assert!(end <= steps && end - first >= 8);
+                }
+                assert_eq!(w.bounds(steps), (0, steps));
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
 #[test]
 fn piano_guides_and_arpeggio_preview_apply_and_cancel_at_both_sizes() {
     use egui::Key::*;

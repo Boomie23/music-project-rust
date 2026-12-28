@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, zoom and pan the Piano Roll with Ctrl+wheel and Shift+wheel, drag the overview strip, or focus on a selection with Alt+Z.
+
 - On Windows, drag the Playlist ruler and press Ctrl+R to export just those bars with earlier sustains and effects.
 
 - On Windows, choose scale guides with Ctrl+K in the Piano Roll, switch channels through ghost notes, and preview or apply an arpeggio with Alt+A.

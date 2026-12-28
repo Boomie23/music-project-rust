@@ -27,6 +27,7 @@ impl Studio {
         match shortcut {
             Some((egui::Key::K, true, false)) => self.scale_panel(),
             Some((egui::Key::A, false, true)) => self.arp_panel(),
+            Some((egui::Key::Z, false, true)) => self.focus_notes(),
             Some((egui::Key::G, false, true)) => self.roll.guide.ghosts = !self.roll.guide.ghosts,
             _ => return false,
         }

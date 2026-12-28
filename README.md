@@ -221,7 +221,9 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 **Repeat a section.** Ctrl+B duplicates the selection immediately after its span. Patterns stay linked and WAV copies share their original audio, trims and routing. Use the arrow keys to move between lanes or shift time by a bar, or by one sixteenth for WAVs alone. Ctrl+C and Ctrl+X copy and cut within this project. Click a ruler bar to set the green paste marker and press Ctrl+V. A mixed selection keeps its offsets within the first bar. Delete removes the selected clips. Esc clears the selection. Each edit is one undo step. Automation and tempo markers stay in place.
 
-Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll shows the entire pattern. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.
+Use the − and + beside the bar count to change the pattern length. The Rack arrows beside **Bar** select one page of 16 steps. **Fill every 4** acts on that page. The Piano Roll starts with the whole pattern in view. Changes affect every placement. Shortening a pattern is blocked when notes would be lost, and lengthening it requires room in every lane where it appears.
+
+**Navigate the Windows Piano Roll.** Use Ctrl+wheel to zoom around the pointer down to eight visible steps. Shift+wheel pans horizontally. Page Up and Page Down move by a screen. Click or drag the overview strip above the ruler to jump across the pattern. Alt+Z focuses on selected notes, centering the pitch range. With no selection it fits the entire timeline. Ctrl+right-click the grid also resets zoom. The viewport stays out of project files and undo history.
 
 In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear.
 
@@ -238,6 +240,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The December 28 Piano Roll navigation update passed 152 Windows debug tests, formatting and strict Clippy. The headless tests exercise both 1050 × 690 and 1280 × 820 layouts.
 
 The Windows editing and loop export update after Preview 4 passed 150 tests in debug, release and Nextest, plus 24 plug-in checks and four timing and silent output checks. Loop exports matched the same bars of a full render with both native and hosted instruments. Playback samples matched the WAV at all seven buffer sizes. On this PC, Auto delivered 480 frames at 48 kHz. Leave the buffer on Auto and stop playback during export if audio breaks up. Timing varied between runs. Switching outputs produced one estimated underrun in an earlier run and none in the latest check. See the [roadmap](ROADMAP.md) for measurements and pending hardware checks.
 

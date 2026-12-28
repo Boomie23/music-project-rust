@@ -74,6 +74,10 @@
 
 **Alt+A · Windows Piano Roll** Preview an arpeggio from sustained chords. Set direction, rate, octave span and gate. Enter applies the notes. Esc cancels.
 
+**Alt+Z · Windows Piano Roll** Focus on selected notes. With no selection, show the whole pattern. Ctrl+right-click the grid resets zoom.
+
+**Ctrl+wheel / Shift+wheel · Windows Piano Roll** Zoom at the pointer / scroll across the pattern. Page Up and Page Down move a screen at a time.
+
 **Ctrl+A / Ctrl+drag / Shift+click** In the Piano Roll, select all notes on this channel / select a box / toggle individual notes.
 
 **Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+B** Copy / Cut / Paste at the ruler marker / Duplicate after the selection.
@@ -145,6 +149,8 @@
 **Chords and strums** Select a long root note and choose Tools, then a chord such as Minor or Maj 7. The added notes stay selected with the root. Strum up delays higher notes and Strum down delays lower notes by one sixteenth each. Both keep the original note ends. If a chord is too short or would collide, the edit is cancelled.
 
 **Piano Roll · F7** The horizontal axis is time. Higher rows play higher pitches. Drag across a row to draw a note. Drag a note to move it or its right edge to resize it. Right-click to erase. Scroll to other pitches.
+
+**Overview · Windows** The strip above the ruler represents the full pattern. Click to zoom in and drag to move the highlighted section. Right-click the strip to show all bars. While zoomed in, a ruler label such as 3.5 means bar 3, step 5. A long note has a resize handle only at its actual end.
 
 **Arpeggiate · Windows** Use two or more notes starting at the same step. Leave room for at least two hits. With no selection, Alt+A uses all chords on the channel. The green preview shows the new sequence. Applying it leaves individual notes you can move, resize and undo.
 
