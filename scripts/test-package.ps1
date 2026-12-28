@@ -30,7 +30,7 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
     if ($file -eq 'User-Guide.html') {
-        foreach ($topic in 'Automate wet','Copy chain','Save rack','Route typing keys','Single / Layer / Split','Review matching file','Pin folder') {
+        foreach ($topic in 'Automate wet','Copy chain','Save rack','Route typing keys','Single / Layer / Split','Review matching file','Pin folder','Paint notes · Windows') {
             if (!$html.Contains($topic)) { throw "Missing help for $topic." }
         }
     }

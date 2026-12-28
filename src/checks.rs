@@ -2194,6 +2194,130 @@ impl RollScreen {
 
 #[cfg(windows)]
 #[test]
+fn piano_brush_paints_snapped_notes_and_erases_in_one_stroke() {
+    let left = PointerButton::Primary;
+    let right = PointerButton::Secondary;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns[0].bars = 2;
+        p.patterns[0].notes = vec![Note::new(0, 20, 60, 4), Note::new(1, 16, 60, 8)];
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.roll.snap = 2;
+        a.top = 69;
+        a.roll.guide.mode = 1;
+        a.roll.guide.lock = true;
+        ui.wheel(&mut a, 1., 12., Modifiers::COMMAND);
+        assert_eq!(a.roll.window.bounds(32), (16, 32));
+        let point =
+            |col: u8, key: u8| ui.point((col as f32 - 16. + 0.4) / 16., (69 - key) as f32 + 0.5);
+        ui.stroke(&mut a, point(31, 61), point(16, 61), left, Modifiers::SHIFT);
+        let painted = a.project.clone();
+        let notes = &painted.patterns[0].notes;
+        assert_eq!(&notes[..2], &p.patterns[0].notes);
+        assert_eq!(
+            notes[2..].iter().map(|n| n.step).collect::<Vec<_>>(),
+            [30, 28, 26, 24, 18, 16]
+        );
+        assert!(notes[2..].iter().all(|n| n.key == 60 && n.len == 2));
+        assert_eq!(a.roll.selected.len(), 6);
+        assert_eq!(a.undo.len(), 1);
+        ui.stroke(&mut a, point(16, 61), point(31, 61), left, Modifiers::SHIFT);
+        assert_eq!(a.undo.len(), 1);
+        assert_eq!(a.project, painted);
+        ui.stroke(&mut a, point(16, 60), point(31, 60), right, Modifiers::NONE);
+        assert_eq!(a.project.patterns[0].notes, [p.patterns[0].notes[1]]);
+        assert_eq!(a.undo.len(), 2);
+        assert!(a.roll.selected.is_empty());
+        a.travel(false);
+        assert_eq!(a.project, painted);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, painted);
+        a.project.validate().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn piano_brush_velocity_and_slide_respect_chord_selection_and_reopen() {
+    let left = PointerButton::Primary;
+    let right = PointerButton::Secondary;
+    let plain = Modifiers::NONE;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.tempo = 240;
+        p.patterns[0].notes = vec![Note::new(0, 4, 67, 1), Note::new(1, 8, 60, 1)];
+        p.patterns[0]
+            .notes
+            .extend([0, 4, 8].map(|step| Note::new(0, step, 60, 1)));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.roll.selected.extend(2..5);
+        ui.send(&mut a, vec![], plain);
+        let point = |step: u8, level: f32| {
+            pos2(
+                ui.point((step as f32 + 0.5) / 16., 0.).x,
+                size[1] - 103. + 60. * level,
+            )
+        };
+        ui.stroke(&mut a, point(8, 0.25), point(0, 0.75), left, plain);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(
+            notes[2..].iter().map(|n| n.velocity).collect::<Vec<_>>(),
+            [32, 63, 95]
+        );
+        assert_eq!(&notes[..2], &p.patterns[0].notes[..2]);
+        assert_eq!(a.undo.len(), 1);
+        let velocity = a.project.clone();
+        ui.stroke(&mut a, point(0, 0.9), point(8, 0.9), right, plain);
+        assert_eq!(a.project, p);
+        a.travel(false);
+        assert_eq!(a.project, velocity);
+        a.roll.selected.extend(2..5);
+        tap_label(&mut a, &ui.ctx, size, "Slide");
+        ui.stroke(&mut a, point(0, 0.25), point(8, 0.75), left, plain);
+        assert_eq!(a.undo.len(), 2);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(
+            notes[2..].iter().map(|n| n.slide).collect::<Vec<_>>(),
+            [12, 0, -12]
+        );
+        assert_eq!(&notes[..2], &p.patterns[0].notes[..2]);
+        let file = std::env::temp_dir().join(format!("music-brush-{}.music", std::process::id()));
+        a.project.save(&file).unwrap();
+        let saved = Project::load(&file).unwrap();
+        assert_eq!(saved, a.project);
+        let wave = file.with_extension("wav");
+        engine::export(&saved, Mode::Pattern(0), &wave).unwrap();
+        let mut playback = engine::Engine::new(engine::RATE, &saved);
+        let mut wav = hound::WavReader::open(&wave).unwrap();
+        let mut samples = wav.samples::<i16>();
+        let mut audible = false;
+        for _ in 0..engine::RATE {
+            for value in playback.frame(&saved, Mode::Pattern(0), true) {
+                let expected = (value * 32760.).round() as i16;
+                audible |= expected != 0;
+                assert_eq!(samples.next().unwrap().unwrap(), expected);
+            }
+        }
+        assert!(audible && samples.next().is_none());
+        drop(wav);
+        for path in [file, wave] {
+            std::fs::remove_file(path).unwrap();
+        }
+        ui.stroke(&mut a, point(8, 0.1), point(0, 0.1), right, plain);
+        assert_eq!(a.project, velocity);
+        ui.stroke(&mut a, point(8, 0.1), point(0, 0.1), right, plain);
+        assert_eq!(a.undo.len(), 3);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn piano_window_anchors_zoom_navigates_and_edits_absolute_steps() {
     use egui::Key::*;
     let plain = Modifiers::NONE;

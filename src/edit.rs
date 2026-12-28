@@ -2,6 +2,10 @@
 use super::*;
 use std::collections::BTreeSet;
 #[cfg(windows)]
+mod brush;
+#[cfg(windows)]
+pub(crate) use brush::Brush;
+#[cfg(windows)]
 mod window;
 
 pub(super) struct Roll {

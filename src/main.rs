@@ -44,6 +44,13 @@ enum Drag {
     #[cfg(windows)]
     RollPan(f32),
     #[cfg(windows)]
+    RollBrush {
+        brush: edit::Brush,
+        last: (u8, i16),
+        changed: bool,
+        reset: bool,
+    },
+    #[cfg(windows)]
     RackGraph {
         last: (u8, i16),
         reset: bool,
@@ -84,6 +91,7 @@ enum Drag {
         from: (u8, u8),
         origin: egui::Pos2,
     },
+    #[cfg(not(windows))]
     Velocity,
     PaintClips {
         erase: bool,

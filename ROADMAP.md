@@ -26,8 +26,11 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 ## Windows development · December 28, 2026
 
 - [x] Add Piano Roll zoom, panning, an overview strip and selection focus. Keep edits, seek positions and velocity handles on absolute steps. Exercise both editor sizes and all eight pattern lengths at every snap setting.
+- [x] Paint and erase Piano Roll notes with continuous strokes, preserve same-key sustains and apply scale lock. Interpolate velocity and slide changes on selected notes in either direction. Verify one undo per stroke and compare playback with an exported WAV after reopening.
 
 Windows navigation passed formatting, strict Clippy and 152 debug tests. The editor tests zoomed into step 128, placed a note, undid the edit and focused on a selection.
+
+Painting brought the Windows debug suite to 154 passing tests. Reverse strokes kept long notes intact and respected scale lock. The selected-note velocity regression test exercised both sizes and confirmed playback matched the WAV after reopening.
 
 ## Windows development · December 27, 2026
 

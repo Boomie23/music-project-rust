@@ -225,6 +225,8 @@ Use the − and + beside the bar count to change the pattern length. The Rack ar
 
 **Navigate the Windows Piano Roll.** Use Ctrl+wheel to zoom around the pointer down to eight visible steps. Shift+wheel pans horizontally. Page Up and Page Down move by a screen. Click or drag the overview strip above the ruler to jump across the pattern. Alt+Z focuses on selected notes, centering the pitch range. With no selection it fits the entire timeline. Ctrl+right-click the grid also resets zoom. The viewport stays out of project files and undo history.
 
+**Paint notes on Windows.** Shift-drag from empty grid space for a run of notes at the snap interval. Painting follows scale lock and skips occupied notes on the same pitch. Shift-click an existing note to toggle its selection. Right-drag across notes to erase on the current channel. Drag in Velocity or Slide to draw a ramp through existing starts. A selection restricts the ramp to those notes. Right-drag the lane to reset velocity to 100 or slide to zero. Undo reverses a whole stroke.
+
 In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear.
 
 **Export a section on Windows.** Click Loop WAV beside the ruler or press Ctrl+R. The saved WAV starts and ends at the selected bar boundaries. Earlier notes and effect tails carry into the first bar. The file ends exactly at the selection, with no added fade or extra tail. The renderer processes the lead-in and may process the entire song when plug-ins are active. Ctrl+E still exports the whole song in SONG or the current pattern in PAT.
@@ -241,7 +243,7 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
-The December 28 Piano Roll navigation update passed 152 Windows debug tests, formatting and strict Clippy. The headless tests exercise both 1050 × 690 and 1280 × 820 layouts.
+The December 28 Piano Roll navigation and painting updates passed 154 Windows debug tests, formatting and strict Clippy. The headless tests exercise both 1050 × 690 and 1280 × 820 layouts. Edited velocity and slide data reopened and rendered sample for sample with playback.
 
 The Windows editing and loop export update after Preview 4 passed 150 tests in debug, release and Nextest, plus 24 plug-in checks and four timing and silent output checks. Loop exports matched the same bars of a full render with both native and hosted instruments. Playback samples matched the WAV at all seven buffer sizes. On this PC, Auto delivered 480 frames at 48 kHz. Leave the buffer on Auto and stop playback during export if audio breaks up. Timing varied between runs. Switching outputs produced one estimated underrun in an earlier run and none in the latest check. See the [roadmap](ROADMAP.md) for measurements and pending hardware checks.
 

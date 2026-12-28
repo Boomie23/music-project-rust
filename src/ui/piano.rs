@@ -350,12 +350,19 @@ impl Studio {
         }
         let snap = self.roll.snap;
         let snapped = self.roll.grid(col);
+        #[cfg(windows)]
+        if self.piano_brush(s, field, vel, (col, key), hover.is_none()) {
+            return;
+        }
         if s.over(field) {
             if s.right {
-                self.roll.selected.clear();
-                if let Some((i, _, _)) = hover {
-                    self.before();
-                    self.project.patterns[self.pattern].notes.remove(i);
+                #[cfg(not(windows))]
+                {
+                    self.roll.selected.clear();
+                    if let Some((i, _, _)) = hover {
+                        self.before();
+                        self.project.patterns[self.pattern].notes.remove(i);
+                    }
                 }
             } else if s.pressed && cmd {
                 self.drag = Some(Drag::Lasso {
@@ -401,6 +408,7 @@ impl Studio {
                 self.preview(key);
             }
         }
+        #[cfg(not(windows))]
         if s.over(vel) && s.right && self.roll.slides {
             self.before();
             for (i, n) in self.project.patterns[self.pattern]
@@ -416,6 +424,7 @@ impl Studio {
                 }
             }
         }
+        #[cfg(not(windows))]
         if s.over(vel) && s.pressed {
             self.before();
             self.drag = Some(Drag::Velocity)
@@ -449,6 +458,7 @@ impl Studio {
                         }
                     }
                 }
+                #[cfg(not(windows))]
                 Some(Drag::Velocity) => {
                     for (i, n) in self.project.patterns[self.pattern]
                         .notes
@@ -481,6 +491,62 @@ impl Studio {
 }
 
 impl Studio {
+    #[cfg(windows)]
+    fn piano_brush(
+        &mut self,
+        s: &Surface,
+        field: Rect,
+        lane: Rect,
+        (col, key): (u8, u8),
+        empty: bool,
+    ) -> bool {
+        use edit::Brush::*;
+        let mods = s.p.ctx().input(|i| i.modifiers);
+        let begin = if s.over(field) && s.right {
+            Some(Erase)
+        } else if s.over(field) && s.pressed && empty && mods.shift && !mods.command {
+            Some(Paint)
+        } else if s.over(lane) && (s.pressed || s.right) {
+            Some(if self.roll.slides { Slide } else { Velocity })
+        } else {
+            None
+        };
+        let (brush, reset) = match (self.drag, begin) {
+            (Some(Drag::RollBrush { brush, reset, .. }), _) => (brush, reset),
+            (None, Some(brush)) => (brush, s.right),
+            _ => return false,
+        };
+        let (at, value) = match brush {
+            Paint => (self.roll.grid(col), key.into()),
+            Erase => (col, key.into()),
+            Slide if reset => (col, 0),
+            Velocity if reset => (col, 100),
+            Slide => (
+                col,
+                (((lane.center().y - s.mouse.y) / lane.height() * 48.).round() as i16)
+                    .clamp(-24, 24),
+            ),
+            Velocity => (
+                col,
+                (((lane.bottom() - s.mouse.y) / lane.height() * 127.).round() as i16).clamp(1, 127),
+            ),
+        };
+        if self.drag.is_none() {
+            self.drag = Some(Drag::RollBrush {
+                brush,
+                last: (at, value),
+                changed: false,
+                reset,
+            });
+        } else if matches!(self.drag, Some(Drag::RollBrush { last, .. }) if last == (at, value)) {
+            return true;
+        }
+        if !s.blocked && (!matches!(brush, Paint | Erase) || s.over(field)) {
+            self.roll_stroke(at, value);
+        }
+        true
+    }
+
     pub(super) fn note_tools_panel(&mut self, ui: &mut egui::Ui) {
         use crate::edit::Tool::*;
         ui.set_width(425.);

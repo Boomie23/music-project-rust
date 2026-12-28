@@ -80,6 +80,8 @@
 
 **Ctrl+A / Ctrl+drag / Shift+click** In the Piano Roll, select all notes on this channel / select a box / toggle individual notes.
 
+**Shift+drag · Windows Piano Roll** Start on empty space to paint repeated notes along the grid. Right-drag over notes to erase. Ctrl+Z reverses one stroke.
+
 **Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+B** Copy / Cut / Paste at the ruler marker / Duplicate after the selection.
 
 **Arrows / Ctrl+Up or Ctrl+Down** Nudge selected notes by one snap division or one semitone. Hold Ctrl for octaves.
@@ -156,9 +158,11 @@
 
 **Snap** Choose 1/16, 1/8 or 1/4 for fine or coarse editing. A smaller division gives more positions per bar. Add bars if a pasted group would run past the end.
 
-**Velocity** Adjust the strength of a note in the bottom lane. Notes starting together change together unless you select individual notes first.
+**Paint notes · Windows** Pick the snap division first. Shift-drag across empty cells to draw notes of that length. Scale lock also applies to painted notes. Occupied notes on the same pitch are kept. New notes stay selected so you can move or duplicate them together.
 
-**Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. Slides are audible in WAV and omitted from MIDI export.
+**Velocity** Adjust note strength in the bottom lane. On Windows, select individual notes first to target part of a chord. Esc clears the selection. Drag quickly across several notes to draw a ramp. Right-drag to restore velocity 100.
+
+**Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. On Windows, drag or right-drag to edit or reset a range. Slides are audible in WAV and omitted from MIDI export.
 
 **Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
 

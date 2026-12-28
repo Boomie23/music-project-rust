@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, paint repeated notes with Shift-drag and erase them with right-drag. Velocity and slide strokes now fill skipped columns and respect individual notes selected in a chord.
+
 - On Windows, zoom and pan the Piano Roll with Ctrl+wheel and Shift+wheel, drag the overview strip, or focus on a selection with Alt+Z.
 
 - On Windows, drag the Playlist ruler and press Ctrl+R to export just those bars with earlier sustains and effects.
