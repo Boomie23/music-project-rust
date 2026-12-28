@@ -10,6 +10,8 @@ mod window;
 
 pub(super) struct Roll {
     #[cfg(windows)]
+    pub(crate) stamp: Option<harmony::Stamp>,
+    #[cfg(windows)]
     pub(crate) window: window::NoteWindow,
     #[cfg(windows)]
     pub(crate) guide: harmony::Scale,
@@ -23,6 +25,8 @@ pub(super) struct Roll {
 impl Default for Roll {
     fn default() -> Self {
         Self {
+            #[cfg(windows)]
+            stamp: None,
             #[cfg(windows)]
             window: Default::default(),
             #[cfg(windows)]
@@ -214,6 +218,13 @@ impl Studio {
     }
     pub(super) fn roll_keys(&mut self, ctx: &egui::Context) -> bool {
         use egui::{Event, Key::*};
+        #[cfg(windows)]
+        if self.roll.stamp.is_some() && ctx.input(|i| i.key_pressed(Escape)) {
+            self.roll.stamp = None;
+            self.drag = None;
+            self.status = "Stamp off.".into();
+            return true;
+        }
         if self.drag.is_some() {
             return false;
         }
@@ -331,6 +342,17 @@ impl Studio {
         true
     }
 }
+
+pub(crate) const CHORDS: [(&str, &[u8]); 8] = [
+    ("Major", &[4, 7]),
+    ("Minor", &[3, 7]),
+    ("Maj 7", &[4, 7, 11]),
+    ("Min 7", &[3, 7, 10]),
+    ("Dominant 7", &[4, 7, 10]),
+    ("Diminished", &[3, 6]),
+    ("Sus 2", &[2, 7]),
+    ("Sus 4", &[5, 7]),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Tool {

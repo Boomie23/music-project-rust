@@ -1,5 +1,5 @@
 use super::*;
-use crate::harmony::{Arp, Direction, Scale, SCALES};
+use crate::harmony::{Arp, Direction, Scale, Stamp, SCALES};
 
 const PITCHES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -8,6 +8,7 @@ const PITCHES: [&str; 12] = [
 pub(super) enum Panel {
     Guide(Scale),
     Arpeggio(Arp),
+    Stamp(Stamp),
 }
 
 impl Studio {
@@ -27,6 +28,7 @@ impl Studio {
         match shortcut {
             Some((egui::Key::K, true, false)) => self.scale_panel(),
             Some((egui::Key::A, false, true)) => self.arp_panel(),
+            Some((egui::Key::C, false, true)) => self.stamp_panel(),
             Some((egui::Key::Z, false, true)) => self.focus_notes(),
             Some((egui::Key::G, false, true)) => self.roll.guide.ghosts = !self.roll.guide.ghosts,
             _ => return false,
@@ -43,6 +45,13 @@ impl Studio {
         self.note_tools = false;
         self.picker = Some(Picker::music(Panel::Arpeggio(Arp::new(self.roll.snap))));
     }
+
+    pub(super) fn stamp_panel(&mut self) {
+        self.note_tools = false;
+        self.picker = Some(Picker::music(Panel::Stamp(
+            self.roll.stamp.unwrap_or_default(),
+        )));
+    }
 }
 
 impl Panel {
@@ -51,6 +60,7 @@ impl Panel {
         let title = match self {
             Self::Guide(_) => "Scale and ghost notes",
             Self::Arpeggio(_) => "Arpeggiator",
+            Self::Stamp(_) => "Chord stamp",
         };
         egui::Window::new(title)
             .resizable(false)
@@ -61,9 +71,79 @@ impl Panel {
                 close = match self {
                     Self::Guide(scale) => Self::guide(ui, app, scale),
                     Self::Arpeggio(settings) => Self::arp(ui, app, settings),
+                    Self::Stamp(settings) => Self::stamp(ui, app, settings),
                 };
             });
         !close
+    }
+
+    fn stamp(ui: &mut egui::Ui, app: &mut Studio, settings: &mut Stamp) -> bool {
+        let guide = app.roll.guide;
+        ui.label("Choose a shape, then click a root on the Piano Roll.");
+        for (row, group) in edit::CHORDS.chunks(4).enumerate() {
+            ui.horizontal(|ui| {
+                for (j, (name, _)) in group.iter().enumerate() {
+                    let index = row * 4 + j;
+                    if ui
+                        .add_sized(
+                            [118., 27.],
+                            egui::SelectableLabel::new(settings.shape == index, *name),
+                        )
+                        .clicked()
+                    {
+                        settings.shape = index;
+                    }
+                }
+            });
+        }
+        let scale_ok = SCALES[guide.mode].1.len() == 7;
+        ui.add_enabled_ui(scale_ok, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut settings.shape, edit::CHORDS.len(), "Scale triad");
+                ui.selectable_value(&mut settings.shape, edit::CHORDS.len() + 1, "Scale seventh");
+                ui.colored_label(
+                    GREEN,
+                    format!("{} {}", PITCHES[guide.root as usize], SCALES[guide.mode].0),
+                );
+            });
+        });
+        if !scale_ok {
+            ui.small("Use Ctrl+K to choose a seven-note scale for scale chords.");
+        }
+        ui.separator();
+        settings.inversion = settings.inversion.min(settings.size() - 1);
+        ui.horizontal(|ui| {
+            ui.label("Inversion");
+            for (i, label) in ["Root position", "First", "Second", "Third"]
+                .iter()
+                .enumerate()
+                .take(settings.size())
+            {
+                ui.selectable_value(&mut settings.inversion, i, *label);
+            }
+        });
+        let available = settings.shape < edit::CHORDS.len() || scale_ok;
+        ui.label("Drag sideways for duration. Esc or right-click ends stamping.");
+        ui.small("Fixed shapes use the exact intervals. Scale lock snaps the root only.");
+        ui.separator();
+        let mut close = false;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(available, egui::Button::new("Use stamp   Enter"))
+                .clicked()
+                || available && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                app.roll.stamp = Some(*settings);
+                app.status = "Click or drag a root. Esc or right-click to finish stamping.".into();
+                close = true;
+            }
+            if app.roll.stamp.is_some() && ui.button("Turn off").clicked() {
+                app.roll.stamp = None;
+                close = true;
+            }
+            close |= ui.button("Cancel   Esc").clicked();
+        });
+        close
     }
 
     fn guide(ui: &mut egui::Ui, app: &mut Studio, scale: &mut Scale) -> bool {

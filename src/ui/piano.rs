@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(windows)]
 mod navigation;
+#[cfg(windows)]
+mod stamp;
 
 impl Studio {
     pub(super) fn piano(&mut self, s: &Surface, bottom: f32) {
@@ -49,8 +51,20 @@ impl Studio {
             }
         }
         let count = self.roll.selected.len();
-        if s.small(rect(LEFT + 382., y, 67., 29.), "Tools", false) {
+        #[cfg(windows)]
+        let stamping = self.roll.stamp.is_some();
+        #[cfg(not(windows))]
+        let stamping = false;
+        if s.small(
+            rect(LEFT + 382., y, 67., 29.),
+            if stamping { "Stamp" } else { "Tools" },
+            stamping,
+        ) {
             self.note_tools = true;
+            #[cfg(windows)]
+            if stamping {
+                self.stamp_panel();
+            }
         }
         if s.w > 1210. {
             s.center(
@@ -351,6 +365,10 @@ impl Studio {
         let snap = self.roll.snap;
         let snapped = self.roll.grid(col);
         #[cfg(windows)]
+        if self.draw_stamp(s, field, (first, end), (snapped, key)) {
+            return;
+        }
+        #[cfg(windows)]
         if self.piano_brush(s, field, vel, (col, key), hover.is_none()) {
             return;
         }
@@ -606,18 +624,14 @@ impl Studio {
             });
         }
         ui.separator();
-        ui.label("Build a chord above each selected root");
-        let chords: [(&str, &'static [u8]); 8] = [
-            ("Major", &[4, 7]),
-            ("Minor", &[3, 7]),
-            ("Maj 7", &[4, 7, 11]),
-            ("Min 7", &[3, 7, 10]),
-            ("Dominant 7", &[4, 7, 10]),
-            ("Diminished", &[3, 6]),
-            ("Sus 2", &[2, 7]),
-            ("Sus 4", &[5, 7]),
-        ];
-        for row in chords.chunks(4) {
+        ui.horizontal(|ui| {
+            ui.label("Build a chord above each selected root");
+            #[cfg(windows)]
+            if ui.button("Stamp   Alt+C").clicked() {
+                self.stamp_panel();
+            }
+        });
+        for row in edit::CHORDS.chunks(4) {
             ui.horizontal(|ui| {
                 for &(name, intervals) in row {
                     if ui.add_sized([98., 25.], egui::Button::new(name)).clicked() {

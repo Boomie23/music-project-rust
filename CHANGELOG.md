@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, use Alt+C to stamp a chord in the Piano Roll with a visual preview, inversions and optional scale-based triads and sevenths.
+
 - On Windows, press Ctrl+Alt+R to resample a pattern or selected Playlist bars directly to a new stereo sampler channel.
 
 - Automate built-in and external insert wet levels in the Windows Playlist. Select bars to draw ramps, copy, paste or clear automation.

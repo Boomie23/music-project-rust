@@ -2665,6 +2665,140 @@ fn piano_window_handles_non_power_of_two_lengths_and_snap_boundaries() {
 
 #[cfg(windows)]
 #[test]
+fn chord_stamp_drag_preview_inversion_and_undo_at_both_sizes() {
+    let plain = Modifiers::NONE;
+    let left = PointerButton::Primary;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns[0].bars = 2;
+        p.patterns[0].notes.push(Note::new(1, 16, 63, 8));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Piano);
+        a.top = 73;
+        a.roll.snap = 2;
+        ui.send(&mut a, vec![], plain);
+        ui.wheel(&mut a, 1., 16., Modifiers::COMMAND);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        ui.key(&mut a, egui::Key::T, Modifiers::COMMAND);
+        tap(&mut a, "Stamp   Alt+C");
+        tap(&mut a, "Minor");
+        tap(&mut a, "First");
+        tap(&mut a, "Use stamp   Enter");
+        assert!(a.roll.stamp.is_some() && a.picker.is_none());
+        let origin = ui.point(6.5 / 16., 13.5);
+        let end = ui.point(0.5 / 16., 14.5);
+        ui.send(&mut a, vec![Event::PointerMoved(origin)], plain);
+        assert_eq!(a.project, p);
+        ui.stroke(&mut a, origin, end, left, plain);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(notes[0], p.patterns[0].notes[0]);
+        assert_eq!(
+            notes[1..].iter().map(|n| n.key).collect::<Vec<_>>(),
+            [63, 67, 72]
+        );
+        assert!(notes[1..]
+            .iter()
+            .all(|n| n.track == 0 && n.step == 16 && n.len == 8));
+        assert_eq!(a.roll.selected.len(), 3);
+        assert_eq!(a.undo.len(), 1);
+        let stamped = a.project.clone();
+        ui.stroke(&mut a, origin, origin, left, plain);
+        assert!(a.status.contains("overlaps"));
+        assert_eq!(a.project, stamped);
+        assert_eq!(a.undo.len(), 1);
+        ui.stroke(&mut a, origin, origin, PointerButton::Secondary, plain);
+        assert!(a.roll.stamp.is_none());
+        assert_eq!(a.project, stamped);
+        ui.key(&mut a, egui::Key::A, Modifiers::ALT);
+        ui.key(&mut a, egui::Key::Enter, plain);
+        assert_eq!(a.project.patterns[0].notes.len(), 5);
+        a.travel(false);
+        assert_eq!(a.project, stamped);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.roll.guide.mode = 1;
+        a.top = 73;
+        ui.key(&mut a, egui::Key::C, Modifiers::ALT);
+        tap(&mut a, "Scale seventh");
+        ui.key(&mut a, egui::Key::Enter, plain);
+        let pos = ui.point(15.5 / 16., 12.5);
+        ui.stroke(&mut a, pos, pos, left, plain);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(
+            notes[1..].iter().map(|n| n.key).collect::<Vec<_>>(),
+            [60, 64, 67, 71]
+        );
+        assert!(notes[1..].iter().all(|n| n.step == 30 && n.len == 2));
+        ui.key(&mut a, egui::Key::Escape, plain);
+        assert!(a.roll.stamp.is_none());
+        a.project.validate().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn chord_stamp_scale_degrees_boundaries_and_stroke_cancel() {
+    for (mode, &(_, tones)) in harmony::SCALES.iter().enumerate() {
+        for root in 0..12 {
+            let guide = harmony::Scale {
+                root,
+                mode,
+                ..Default::default()
+            };
+            for shape in 0..edit::CHORDS.len() + 2 {
+                let mut stamp = harmony::Stamp {
+                    shape,
+                    inversion: 0,
+                };
+                for inversion in 0..stamp.size() {
+                    stamp.inversion = inversion;
+                    assert!(stamp.keys(107, guide).is_err());
+                    let keys = stamp.keys(61, guide);
+                    if shape >= edit::CHORDS.len() && tones.len() != 7 {
+                        assert!(keys.is_err());
+                        continue;
+                    }
+                    let keys = keys.unwrap();
+                    assert_eq!(keys.len(), stamp.size());
+                    assert!(keys.windows(2).all(|p| p[0] < p[1]));
+                    if shape >= edit::CHORDS.len() {
+                        assert!(keys.iter().all(|&key| guide.contains(key)));
+                    }
+                }
+            }
+        }
+    }
+    let ui = RollScreen::new([1050., 690.]);
+    let mut a = Studio::new(Project::empty(), false);
+    a.goto(View::Piano);
+    a.roll.stamp = Some(Default::default());
+    ui.send(&mut a, vec![], Modifiers::NONE);
+    let pos = ui.point(0.25, 10.);
+    for pressed in [true, false] {
+        ui.send(
+            &mut a,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            Modifiers::NONE,
+        );
+        if pressed {
+            assert!(matches!(a.drag, Some(Drag::Stamp { .. })));
+            ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        }
+    }
+    assert!(a.undo.is_empty() && a.project.patterns[0].notes.is_empty());
+}
+
+#[cfg(windows)]
+#[test]
 fn piano_guides_and_arpeggio_preview_apply_and_cancel_at_both_sizes() {
     use egui::Key::*;
     for size in [[1050., 690.], [1280., 820.]] {

@@ -76,6 +76,8 @@
 
 **Alt+A · Windows Piano Roll** Preview an arpeggio from sustained chords. Set direction, rate, octave span and gate. Enter applies the notes. Esc cancels.
 
+**Alt+C · Windows Piano Roll** Choose a chord stamp and inversion. Click a root or drag to set the length. Esc or right-click stops stamping.
+
 **Alt+Z · Windows Piano Roll** Focus on selected notes. With no selection, show the whole pattern. Ctrl+right-click the grid resets zoom.
 
 **Ctrl+wheel / Shift+wheel · Windows Piano Roll** Zoom at the pointer / scroll across the pattern. Page Up and Page Down move a screen at a time.
@@ -151,6 +153,8 @@
 **Tools** Select notes first, or leave the selection empty for the entire channel. Quantize moves starts onto the current snap grid. Legato reaches the next start. Chop divides notes at the snap interval. Reverse time mirrors the phrase and Flip pitch swaps high and low notes. Each edit has one undo step.
 
 **Chords and strums** Select a long root note and choose Tools, then a chord such as Minor or Maj 7. The added notes stay selected with the root. Strum up delays higher notes and Strum down delays lower notes by one sixteenth each. Both keep the original note ends. If a chord is too short or would collide, the edit is cancelled.
+
+**Chord stamp · Windows** Use Alt+C for direct placement. Choose a shape and click Use stamp. With a seven-note scale set in Ctrl+K, Scale triad and Scale seventh build chords from alternating scale tones. Fixed shapes keep the chosen intervals. First inversion raises the lowest note an octave. Second raises two. Drag left or right from the root to set duration. Release inside the grid to add all notes together. Esc cancels a preview. Ctrl+Z undoes one chord.
 
 **Piano Roll · F7** The horizontal axis is time. Higher rows play higher pitches. Drag across a row to draw a note. Drag a note to move it or its right edge to resize it. Right-click to erase. Scroll to other pitches.
 

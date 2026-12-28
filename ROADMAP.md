@@ -30,6 +30,7 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 - [x] Fit a WAV placement to the current tempo map or reverse a trimmed region on a worker. Separate shared sources only for the processed placement. Verify exact boundaries after a split, stereo alignment, rejected edits, cancellation, undo, reopening and export. Refit manually after changing tempo.
 - [x] Edit built-in and external insert wet curves in the Windows Playlist. Ramp, copy, paste and clear selected bars. Cover the first and last step, incompatible paste, a removed insert, project changes, undo, save, reopen and sample-exact loop export.
 - [x] Resample PAT or selected SONG bars directly to a new sampler channel. Use WAV export processing, retain stereo, check the project size budget and leave existing notes alone. Limit captures to 30 seconds. Test cancellation, silence, invalid ranges, missing hosts and a full rack.
+- [x] Place chords directly on the Piano Roll with Alt+C. Preview eight fixed shapes, seven-note scale triads and sevenths, and inversions. Refuse overlaps and out-of-range keys, keep ordinary editable notes, and test dragging, cancellation, undo and arpeggiating the result at both editor sizes.
 
 Windows navigation passed formatting, strict Clippy and 152 debug tests. The editor tests zoomed into step 128, placed a note, undid the edit and focused on a selection.
 
@@ -40,6 +41,10 @@ The clip processing update passed formatting, strict Clippy and 157 Windows debu
 Playlist effect automation passed formatting, strict Clippy and 159 debug tests. The editor tests included a bypassed external insert and a built-in effect. The saved project rendered the selected bars identically to playback.
 
 Resampling passed 162 Windows tests in debug and release, formatting, strict Clippy, a release build and 18 host checks. A VST3 instrument through CLAP insert and master processors matched Loop WAV sample for sample. The original arrangement rendered identically after adding a sampler and reopening.
+
+The six December 28 updates together passed formatting, strict Clippy, 164 tests in debug, release and Nextest, a Windows release build, 24 plug-in checks and four device and timing checks. The stamp tests covered inversions, all scale roots, drag direction, collisions, Esc, undo and arpeggiation. A shortcut handler initially failed to compile because it read the key before declaring the helper. Moving the helper above the handler fixed the build.
+
+Silent output and switching between two Windows endpoints reported 480 frames at 48 kHz, no late plug-in blocks and no estimated underruns. All seven offline sizes matched the reference PCM. Two 64-frame blocks ran late in the sweep. The separate short-block test missed 3 deadlines alone and 4 during WAV export out of 10,435 blocks in each run. These measurements do not establish physical round-trip latency or audible performance.
 
 ## Windows development · December 27, 2026
 

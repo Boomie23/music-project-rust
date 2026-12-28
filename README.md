@@ -232,6 +232,8 @@ Use the − and + beside the bar count to change the pattern length. The Rack ar
 
 **Paint notes on Windows.** Shift-drag from empty grid space for a run of notes at the snap interval. Painting follows scale lock and skips occupied notes on the same pitch. Shift-click an existing note to toggle its selection. Right-drag across notes to erase on the current channel. Drag in Velocity or Slide to draw a ramp through existing starts. A selection restricts the ramp to those notes. Right-drag the lane to reset velocity to 100 or slide to zero. Undo reverses a whole stroke.
 
+**Stamp chords on Windows.** In F7 press Alt+C or choose Tools, then Stamp. Pick one of eight shapes and an inversion. Choosing a seven-note scale with Ctrl+K also enables scale triads and sevenths. Fixed shapes preserve their intervals even with scale lock. Scale chords always use the nearest scale root. Click a root or drag horizontally for duration. Green outlines show the preview. Orange warns of an overlap or a full pattern. Release inside the grid to commit one editable chord. Esc or right-click stops stamping. Use Alt+A on a selected chord to preview an arpeggio.
+
 In the Playlist, paint on empty space, drag a clip to move it, or double-click to open its pattern. Each lane holds non-overlapping clips. Scroll with the wheel, zoom with Ctrl+wheel or −/+ and page with the arrows. Drag the ruler to rehearse a range, Shift-click for one bar or right-click to clear.
 
 **Export a section on Windows.** Click Loop WAV beside the ruler or press Ctrl+R. The saved WAV starts and ends at the selected bar boundaries. Earlier notes and effect tails carry into the first bar. The file ends exactly at the selection, with no added fade or extra tail. The renderer processes the lead-in and may process the entire song when plug-ins are active. Ctrl+E still exports the whole song in SONG or the current pattern in PAT.
@@ -255,6 +257,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The December 28 Windows build with chord stamps passed formatting, strict Clippy, 164 tests in debug, release and Nextest, 24 plug-in checks and four device and timing checks. Both editor sizes passed. This PC delivered 480 frames at 48 kHz on every buffer request with no estimated underruns during silent switching. The seven offline sizes matched the reference WAV exactly. Four of 10,435 blocks ran late at 64 frames while exporting. Start with Auto. Physical latency, audible quality, hardware MIDI, microphone monitoring, native dialogs, clean installation and signing remain open.
 
 The Windows resampling update passed 162 tests in debug and release, formatting, strict Clippy and 18 local host checks. Captures match exported audio including the VST3 test instrument and CLAP channel and master effects.
 

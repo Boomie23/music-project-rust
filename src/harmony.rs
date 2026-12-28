@@ -53,6 +53,60 @@ impl Scale {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stamp {
+    pub shape: usize,
+    pub inversion: usize,
+}
+
+impl Stamp {
+    pub fn size(self) -> usize {
+        edit::CHORDS.get(self.shape).map_or_else(
+            || {
+                if self.shape == edit::CHORDS.len() {
+                    3
+                } else {
+                    4
+                }
+            },
+            |(_, intervals)| intervals.len() + 1,
+        )
+    }
+
+    pub fn keys(self, root: u8, guide: Scale) -> Result<Vec<u8>, &'static str> {
+        let shape = edit::CHORDS.get(self.shape);
+        let root = if guide.lock || shape.is_none() {
+            guide.nearest(root)
+        } else {
+            root
+        };
+        let mut keys = vec![root];
+        if let Some((_, intervals)) = shape {
+            keys.extend(intervals.iter().map(|k| root + k));
+        } else {
+            if SCALES[guide.mode].1.len() != 7 {
+                return Err("Choose a seven-note scale with Ctrl+K first.");
+            }
+            // Stack every other scale degree from the clicked root.
+            keys.extend(
+                (root + 1..=107)
+                    .filter(|&key| guide.contains(key))
+                    .skip(1)
+                    .step_by(2)
+                    .take(self.size() - 1),
+            );
+        }
+        for key in keys.iter_mut().take(self.inversion) {
+            *key += 12;
+        }
+        keys.sort_unstable();
+        if keys.len() != self.size() || keys.iter().any(|&key| key > 107) {
+            return Err("Choose a lower root or inversion.");
+        }
+        Ok(keys)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Direction {
     Up,

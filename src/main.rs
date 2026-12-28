@@ -44,6 +44,11 @@ enum Drag {
     #[cfg(windows)]
     RollPan(f32),
     #[cfg(windows)]
+    Stamp {
+        start: u8,
+        root: u8,
+    },
+    #[cfg(windows)]
     RollBrush {
         brush: edit::Brush,
         last: (u8, i16),
@@ -486,6 +491,10 @@ impl Studio {
         #[cfg(windows)]
         if view != View::Playlist {
             self.clips.clear_selection();
+        }
+        #[cfg(windows)]
+        if view != View::Piano {
+            self.roll.stamp = None;
         }
         self.note_tools = false;
         self.view = view;
