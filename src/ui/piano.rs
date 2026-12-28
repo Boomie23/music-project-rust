@@ -341,6 +341,24 @@ impl Studio {
                 }
             }
         }
+        #[cfg(windows)]
+        if self.roll.slides {
+            // Clip the full trajectory so zooming or panning never stretches
+            // a partially visible slide to the edges of the viewport.
+            let painter = s.p.with_clip_rect(field);
+            for n in &self.project.patterns[self.pattern].notes {
+                if n.track != self.track || n.slide == 0 || n.step >= end || n.step + n.len <= first
+                {
+                    continue;
+                }
+                let y = top + rh * (self.top as f32 - n.key as f32 + 0.5);
+                let from = pos2(position(n.step), y);
+                let to = pos2(position(n.step + n.len), y - rh * n.slide as f32);
+                painter.line_segment([from, to], Stroke::new(3.5_f32, DARK));
+                painter.line_segment([from, to], Stroke::new(1.5_f32, FG));
+                painter.circle_filled(to, 3., FG);
+            }
+        }
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
         #[cfg(windows)]
         if matches!(self.drag, Some(Drag::RollPan(_))) || cmd && s.right {
@@ -593,6 +611,13 @@ impl Studio {
                 self.note_tools = false;
                 self.focus_notes();
             }
+        });
+        #[cfg(windows)]
+        ui.horizontal(|ui| {
+            if ui.button("Slide to next   Ctrl+Shift+L").clicked() {
+                self.slide_to_next();
+            }
+            ui.label("Reach the next pitch in a bass line.");
         });
         for (tool, name, help) in [
             (

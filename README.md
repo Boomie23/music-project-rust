@@ -70,6 +70,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | F5 / F6 / F7 / F9 | Playlist / Channel Rack / Piano Roll / Mixer |
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+Shift+N | Start with all nine 808 channels on Windows |
+| Ctrl+Shift+L | Windows Piano Roll · Slide to the next pitch |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
@@ -204,6 +205,8 @@ To try a different mix, press **Ctrl+Alt+S** or right-click **Save**. If your pr
 In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixed channel or follow the selection. Layer records a separate note on both tracks. Split records each key on its own side. If the two choices coincide the note plays once. The computer keyboard follows the selection by default. Removing the first destination restores Follow selected channel. Removing the second restores Single.
 
 ## Piano Roll editing
+
+**Slide to next on Windows.** Draw a single-note bass line on 808 Sub or another pitched built-in instrument. Select the notes you want to bend, or leave the selection empty for the whole channel. Press **Ctrl+Shift+L** or choose **Tools → Slide to next**. Each source note ends at the next start on this channel and bends to that pitch. The target can be unselected and still triggers its own attack. The last note stays unchanged. Use the Slide lane to see and adjust each bend. Ctrl+Z reverses the batch. Chords, cross-pattern ties or jumps over 24 semitones stop the edit. WAV preserves the bends. MIDI export omits them.
 
 **Windows scale guides.** Click Scale above the piano keys or press Ctrl+K. Choose a root and one of ten scales. The root rows are marked green. Snap affects only newly drawn notes, with ties rounded down. Use Fit selection to scale or Fit channel to scale to change existing notes in one undo step. If two notes would start on the same key, the edit is rejected. Alt+G shows or hides other channels. Alt-click a ghost note to switch channels. These display choices reset when a different project opens.
 

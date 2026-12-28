@@ -72,6 +72,8 @@
 
 **Ctrl+T / Ctrl+Q / Ctrl+L / Ctrl+U** Piano Roll tools / quantize starts / legato / chop into repeats.
 
+**Ctrl+Shift+L · Windows** In the Piano Roll, slide a bass or other pitched built-in instrument to the next note.
+
 **Ctrl+K · Windows Piano Roll** Choose a root and scale. Highlight scale tones or snap new notes. Fit selection or Fit channel changes existing notes in one undo step.
 
 **Alt+G / Alt+click · Windows Piano Roll** Show or hide ghost notes / switch to a ghost note’s channel.
@@ -183,6 +185,10 @@
 **Velocity** Adjust note strength in the bottom lane. On Windows, select individual notes first to target part of a chord. Esc clears the selection. Drag quickly across several notes to draw a ramp. Right-drag to restore velocity 100.
 
 **Slide** Draw the pitch change over the duration of a note, up to 24 semitones in either direction. Center is zero. Right-click to clear. On Windows, drag or right-drag to edit or reset a range. Slides are audible in WAV and omitted from MIDI export.
+
+**Slide to next · Windows** Choose 808 Sub and press F7. Draw two notes at different pitches, select the first and press Ctrl+Shift+L. The first note now reaches the second note and bends to its pitch. The second still plays its own attack. The Slide lane shows a diagonal line for the bend. Move the target closer in time and run the tool again for a faster bend.
+
+**Slide a phrase** Leave the selection empty to connect a whole channel, or select only the notes you want to change. The tool uses the next start in the same pattern, including unselected notes. It leaves the last note alone. Use one note per start, no ties and jumps of two octaves or less. If a pair cannot connect, the whole edit is canceled. Ctrl+Z undoes a successful edit.
 
 **Playlist · F5** Place a pattern on an empty lane. Drag the clip to move it. Right-drag erases placements. Double-click to edit the source. Editing that source changes every linked placement.
 

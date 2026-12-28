@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Connect pitches in the Windows Piano Roll with Ctrl+Shift+L. The Slide lane shows each bend across the notes, including when zoomed.
+
 - On Windows, start an 808 rack with Ctrl+Shift+N or use F8 → Load 808 Kit to preview and add several sounds to a project in one undoable edit.
 
 - Switch to 808 Kit in the Browser or search F8 for 808. Three new playable basses and six new drum voices expand the bank to 25 sounds. Previewing a sound no longer depends on the number of project channels.

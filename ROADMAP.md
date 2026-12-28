@@ -25,6 +25,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Add Slide to next for Windows Piano Roll bass lines and other pitched built-ins. Connect selected notes to the next channel start, show pitch changes on the grid and keep the result editable as ordinary lengths and slides. Keep the destination attack and reject ambiguous targets or out-of-range bends in one operation.
+
 - [x] Start a blank 808 rack or preview and add a custom subset to the current project. Both editor sizes passed cancel, undo, redo, channel capacity and unsaved project checks. Reopening the starter and rendering all nine voices matched the original stereo playback sample for sample.
 
 - [x] Add an original synthesized 808 bank with Sub, Punch and Dirt basses plus six drum voices. Keep the existing Bass sound. Prepare independent previews before the audio callback to support more than 16 sounds without changing the project's 16-channel limit. The current bank has 13 pitched voices and 12 drums.

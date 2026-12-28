@@ -3,6 +3,49 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Read destinations from the unedited pattern, including unselected notes.
+/// A failed edit never leaves a half-connected phrase behind.
+pub(crate) fn slide_to_next(
+    part: &Pattern,
+    track: usize,
+    selected: &BTreeSet<usize>,
+) -> Result<Vec<Note>, &'static str> {
+    let mut starts = BTreeMap::new();
+    for n in part.notes.iter().filter(|n| n.track == track) {
+        starts
+            .entry(n.step)
+            .and_modify(|at| *at = None)
+            .or_insert(Some(n));
+    }
+    let mut notes = part.notes.clone();
+    let mut has_target = false;
+    for (i, n) in notes.iter_mut().enumerate() {
+        if n.track != track || !selected.is_empty() && !selected.contains(&i) {
+            continue;
+        }
+        let Some((_, target)) = starts.range(n.step + 1..).next() else {
+            continue;
+        };
+        let (Some(_), Some(next)) = (starts[&n.step], *target) else {
+            return Err("Slide needs one pitch at each end. Choose a line without chords.");
+        };
+        if n.tie.is_some() || next.tie.is_some() {
+            return Err("Choose notes without ties across pattern boundaries.");
+        }
+        let interval = next.key as i16 - n.key as i16;
+        if !(-24..=24).contains(&interval) {
+            return Err("A slide can span up to 24 semitones. Move the pitches closer.");
+        }
+        n.len = next.step - n.step;
+        n.slide = interval as i8;
+        has_target = true;
+    }
+    if !has_target {
+        return Err("Choose a note with a later note on this channel in the same pattern.");
+    }
+    Ok(notes)
+}
+
 pub(crate) const SCALES: &[(&str, &[u8])] = &[
     ("Off", &[]),
     ("Major", &[0, 2, 4, 5, 7, 9, 11]),

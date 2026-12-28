@@ -21,19 +21,47 @@ impl Studio {
                     pressed: true,
                     repeat: false,
                     ..
-                } if !modifiers.shift => Some((*key, modifiers.command, modifiers.alt)),
+                } => Some((*key, *modifiers)),
                 _ => None,
             })
         });
-        match shortcut {
-            Some((egui::Key::K, true, false)) => self.scale_panel(),
-            Some((egui::Key::A, false, true)) => self.arp_panel(),
-            Some((egui::Key::C, false, true)) => self.stamp_panel(),
-            Some((egui::Key::Z, false, true)) => self.focus_notes(),
-            Some((egui::Key::G, false, true)) => self.roll.guide.ghosts = !self.roll.guide.ghosts,
+        let Some((key, modifiers)) = shortcut else {
+            return false;
+        };
+        match (key, modifiers.command, modifiers.alt, modifiers.shift) {
+            (egui::Key::L, true, false, true) => self.slide_to_next(),
+            (egui::Key::K, true, false, false) => self.scale_panel(),
+            (egui::Key::A, false, true, false) => self.arp_panel(),
+            (egui::Key::C, false, true, false) => self.stamp_panel(),
+            (egui::Key::Z, false, true, false) => self.focus_notes(),
+            (egui::Key::G, false, true, false) => self.roll.guide.ghosts = !self.roll.guide.ghosts,
             _ => return false,
         }
         true
+    }
+
+    pub(super) fn slide_to_next(&mut self) {
+        self.note_tools = false;
+        let channel = &self.project.tracks[self.track];
+        if channel.instrument.is_some() || !channel.sound.melodic() {
+            self.status = "Choose a built-in pitched instrument such as 808 Sub.".into();
+            return;
+        }
+        let part = &self.project.patterns[self.pattern];
+        match harmony::slide_to_next(part, self.track, &self.roll.selected) {
+            Ok(notes) => {
+                self.roll.slides = true;
+                if part.notes == notes {
+                    self.status = "These notes already slide to the next pitch.".into();
+                    return;
+                }
+                self.before();
+                self.roll.originals.clear();
+                self.project.patterns[self.pattern].notes = notes;
+                self.status = "Slide to next pitch   /   Ctrl+Z to undo".into();
+            }
+            Err(reason) => self.status = reason.into(),
+        }
     }
 
     pub(super) fn scale_panel(&mut self) {

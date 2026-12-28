@@ -899,6 +899,105 @@ fn sound_editor_and_selected_note_slides_are_undoable() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn slide_to_next_handles_selection_reopen_and_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::starter_808([true; KIT_808.len()]).unwrap();
+        p.patterns[0].notes = vec![
+            Note::new(6, 8, 33, 2),
+            Note::new(0, 2, 35, 1),
+            Note::new(6, 0, 36, 1),
+            Note::new(6, 4, 43, 6),
+        ];
+        let mut a = Studio::new(p.clone(), false);
+        a.select(6);
+        a.goto(View::Piano);
+        a.roll.selected.insert(2);
+        let glide = |a: &mut Studio| ui.key(a, egui::Key::L, Modifiers::COMMAND | Modifiers::SHIFT);
+        glide(&mut a);
+        assert!(a.roll.slides && a.dirty);
+        assert_eq!(a.roll.selected.iter().copied().collect::<Vec<_>>(), [2]);
+        let mut expected = p.clone();
+        expected.patterns[0].notes[2].len = 4;
+        expected.patterns[0].notes[2].slide = 7;
+        assert_eq!(a.project, expected);
+        let out = frame(&mut a, &ui.ctx, vec![], size);
+        let from = ui.point(0., (a.top - 36) as f32 + 0.5);
+        let to = ui.point(0.25, (a.top - 43) as f32 + 0.5);
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::LineSegment {points: [start, end], ..}
+            if start.distance(from) < 0.1 && end.distance(to) < 0.1
+                && s.clip_rect.contains(to)
+        )));
+        glide(&mut a);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.roll.selected.clear();
+        ui.key(&mut a, egui::Key::T, Modifiers::COMMAND);
+        tap_label(&mut a, &ui.ctx, size, "Slide to next   Ctrl+Shift+L");
+        expected.patterns[0].notes[3].len = 4;
+        expected.patterns[0].notes[3].slide = -10;
+        assert_eq!(a.project, expected);
+        assert!(!a.note_tools && a.undo.len() == 1 && a.redo.is_empty());
+        let path = std::env::temp_dir().join(format!("slide-next-{}.music", std::process::id()));
+        a.project.save(&path).unwrap();
+        assert_eq!(Project::load(&path).unwrap(), expected);
+        std::fs::remove_file(path).unwrap();
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, expected);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn slide_to_next_rejects_ambiguous_or_unplayable_targets_atomically() {
+    let ui = RollScreen::new([1050., 690.]);
+    let mut a = Studio::new(Project::empty(), false);
+    a.goto(View::Piano);
+    let glide = |a: &mut Studio| ui.key(a, egui::Key::L, Modifiers::COMMAND | Modifiers::SHIFT);
+    let part = &mut a.project.patterns[0];
+    part.bars = MAX_BARS;
+    part.notes = vec![
+        Note::new(0, 0, 35, 1),
+        Note::new(0, 4, 37, 1),
+        Note::new(5, 0, 36, 1),
+        Note::new(5, 64, 60, 1),
+        Note::new(5, 127, 35, 1),
+    ];
+    glide(&mut a);
+    assert!(a.status.contains("pitched"));
+    a.select(5);
+    let rejected = |a: &mut Studio, word: &str| {
+        let before = a.project.clone();
+        glide(a);
+        assert!(a.status.contains(word), "{}", a.status);
+        assert_eq!(a.project, before);
+        assert!(!a.dirty && a.undo.is_empty());
+    };
+    rejected(&mut a, "24 semitones");
+    a.project.patterns[0].notes[4].key = 36;
+    a.project.patterns[0].notes[4].tie = Some(3);
+    rejected(&mut a, "ties");
+    a.project.patterns[0].notes[4].tie = None;
+    a.project.patterns[0].notes.push(Note::new(5, 127, 48, 1));
+    rejected(&mut a, "chords");
+    a.project.patterns[0].notes.pop();
+    a.roll.selected.insert(4);
+    rejected(&mut a, "later note");
+    a.roll.selected.clear();
+    glide(&mut a);
+    let notes = &a.project.patterns[0].notes;
+    assert_eq!((notes[2].len, notes[2].slide), (64, 24));
+    assert_eq!((notes[3].len, notes[3].slide), (63, -24));
+    assert_eq!(notes[4].slide, 0);
+    a.project.validate().unwrap();
+}
+
 #[test]
 fn plugin_browser_blocks_edits_and_preserves_selection() {
     for size in [[1050., 690.], [1280., 820.]] {

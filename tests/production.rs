@@ -1506,6 +1506,13 @@ fn kit_808_starter_round_trip_and_playback_match_stereo_export() {
             .notes
             .push(Note::new(i, i as u8, track.root(), 2));
     }
+    // Two connected bass notes use the same length and semitone fields
+    // that the Piano Roll's Slide to next command writes.
+    project.patterns[0].notes.push(Note {
+        slide: 12,
+        ..Note::new(6, 10, 36, 3)
+    });
+    project.patterns[0].notes.push(Note::new(6, 13, 48, 2));
     let path = temp("kit-starter.music");
     let wav = temp("kit-starter.wav");
     project.save(&path).unwrap();
