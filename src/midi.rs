@@ -35,7 +35,7 @@ fn finish(track: &mut Vec<u8>, delta: u32) {
 }
 
 // Zero-based General MIDI programs for the built-in pitched voices.
-const PROGRAMS: [(Sound, u8); 10] = [
+const PROGRAMS: [(Sound, u8); 13] = [
     (Sound::Keys, 0),
     (Sound::Bass, 38),
     (Sound::Pluck, 45),
@@ -46,6 +46,9 @@ const PROGRAMS: [(Sound, u8); 10] = [
     (Sound::Organ, 16),
     (Sound::Flute, 73),
     (Sound::Strings, 48),
+    (Sound::Sub808, 38),
+    (Sound::Punch808, 38),
+    (Sound::Dirt808, 39),
 ];
 
 fn drum(sound: Sound) -> bool {
@@ -271,6 +274,7 @@ fn drum_sound(key: u8) -> Sound {
         39 => Sound::Clap,
         42 | 44 => Sound::Hat,
         46 => Sound::OpenHat,
+        56 => Sound::Cowbell808,
         _ => Sound::Snare,
     }
 }

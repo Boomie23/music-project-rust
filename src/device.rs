@@ -10,6 +10,16 @@ use std::sync::{Arc, Mutex};
 mod io;
 pub use io::{enumerate, Endpoint, Settings};
 
+pub(crate) fn preview_projects() -> Vec<Project> {
+    BANK.iter()
+        .map(|&sound| {
+            let mut p = Project::empty();
+            p.tracks = vec![Track::new(sound)];
+            p
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy)]
 pub enum Audition {
     Base(usize, u8),
@@ -191,13 +201,11 @@ where
     let mut engine = Engine::new(rate, &p);
     let mut effect: Option<Live> = None;
     let mut transport = Transport::default();
-    let mut bank = Project::empty();
-    // Bank auditions share the fixed-size mix and meter arrays.
-    const {
-        assert!(BANK.len() <= MAX_TRACKS);
-    }
-    bank.tracks = BANK.iter().map(|s| Track::new(*s)).collect();
-    let mut audition = Engine::new(rate, &bank);
+    // Prepare independent one-channel projects before entering the callback.
+    // A browser index is never used as a mixer channel index.
+    let previews = preview_projects();
+    let mut current_preview = 0;
+    let mut audition = Engine::new(rate, &previews[0]);
     let mut remaining = 0;
     #[cfg(windows)]
     let mut browser = None;
@@ -248,7 +256,7 @@ where
                                 tape.start(bus.transport.generation);
                             }
                         }
-                        audition.reset(&bank, 0);
+                        audition.reset(&previews[current_preview], 0);
                         remaining = 0;
                     } else if tempo_change {
                         engine.reset(&p, engine.step);
@@ -279,9 +287,11 @@ where
                                         ..Note::new(i, 0, key, 3)
                                     },
                                 ),
-                            Audition::Bank(i) if i < bank.tracks.len() => {
-                                audition.reset(&bank, 0);
-                                audition.trigger(&bank, Note::new(i, 0, BANK[i].root(), 4));
+                            Audition::Bank(i) if i < previews.len() => {
+                                current_preview = i;
+                                let bank = &previews[i];
+                                audition.reset(bank, 0);
+                                audition.trigger(bank, Note::new(0, 0, BANK[i].root(), 4));
                                 remaining = rate * 2;
                             }
                             _ => {}
@@ -317,7 +327,7 @@ where
                         }
                     }
                     if remaining > 0 {
-                        let a = audition.frame(&bank, Mode::Pattern(0), false);
+                        let a = audition.frame(&previews[current_preview], Mode::Pattern(0), false);
                         remaining -= 1;
                         for c in 0..2 {
                             frame[c] = (frame[c] + a[c]).clamp(-1., 1.)

@@ -1072,6 +1072,70 @@ fn guide_fits_at_both_sizes_and_does_not_play_or_edit_while_searching() {
 }
 
 #[test]
+fn kit_808_switch_adds_drums_and_basses_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ctx = Context::default();
+        let mut a = Studio::new(Project::empty(), false);
+        let before = a.project.clone();
+        tap_label(&mut a, &ctx, size, "808 Kit");
+        assert!(a.kit_808 && a.undo.is_empty());
+        let row = ((size[1] - 330.) / 12.).clamp(28., 45.);
+        for (i, sound) in [
+            (0, Sound::Kick808),
+            (5, Sound::Cowbell808),
+            (6, Sound::Sub808),
+            (7, Sound::Punch808),
+            (8, Sound::Dirt808),
+        ] {
+            let pos = pos2(
+                175.,
+                159. + (i as f32 + 0.5) * row + if i >= 6 { 37. } else { 0. },
+            );
+            for pressed in [true, false] {
+                frame(
+                    &mut a,
+                    &ctx,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    size,
+                );
+            }
+            assert_eq!(a.project.tracks.last().unwrap().sound, sound);
+            a.travel(false);
+            assert_eq!(a.project, before);
+        }
+        tap_label(&mut a, &ctx, size, "808 Kit");
+        assert!(!a.kit_808);
+    }
+}
+
+#[test]
+fn browser_audition_all_sounds_share_one_mixer_channel() {
+    let previews = device::preview_projects();
+    assert_eq!(previews.len(), BANK.len());
+    assert!(previews.len() > MAX_TRACKS);
+    let mut e = engine::Engine::new(engine::RATE, &previews[0]);
+    for (p, sound) in previews.iter().zip(BANK) {
+        assert_eq!(p.tracks.len(), 1);
+        assert_eq!(p.tracks[0].sound, sound);
+        p.validate().unwrap();
+        e.reset(p, 0);
+        e.trigger(p, Note::new(0, 0, sound.root(), 4));
+        assert!(
+            (0..4000).any(|_| e.frame(p, Mode::Pattern(0), false)[0].abs() > 0.005),
+            "{sound:?}"
+        );
+    }
+}
+
+#[test]
 fn instrument_pages_and_picker_reach_the_entire_bank() {
     for size in [[1050., 690.], [1280., 820.]] {
         let ctx = Context::default();

@@ -229,6 +229,15 @@ impl Voice {
             Sound::Hat => 0.13,
             Sound::OpenHat => 0.72,
             Sound::Rim => 0.21,
+            Sound::Kick808 => 1.15,
+            Sound::Snare808 => 0.31,
+            Sound::Clap808 => 0.46,
+            Sound::Hat808 => 0.095,
+            Sound::Open808 => 0.86,
+            Sound::Cowbell808 => 0.54,
+            Sound::Sub808 => 0.32,
+            Sound::Punch808 => 0.14,
+            Sound::Dirt808 => 0.23,
             Sound::Sample => t.source(zone).map_or(0., |s| {
                 (region.stop(s.pcm.len()) - region.start as usize) as f32 / s.rate as f32 / pitch
             }),
@@ -321,6 +330,22 @@ impl Voice {
                 }
             };
             let y = match s {
+                // A short pitch drop settles onto the same pitch and slide
+                // clock as the other melodic voices. Keep the low end dry.
+                Sound::Sub808 => {
+                    let phase = a + 0.42 * (1. - (-68. * time).exp());
+                    (0.91 * phase.sin() + 0.075 * partial(2.)) * (-0.38 * time).exp()
+                }
+                Sound::Punch808 => {
+                    let phase = a + 4.8 * (1. - (-98. * time).exp());
+                    let impact = 0.22 * partial(5.) * (-52. * time).exp();
+                    (1.75 * phase.sin() + impact).tanh() * (-1.35 * time).exp()
+                }
+                Sound::Dirt808 => {
+                    let drive = 2.8 + 1.6 * (-12. * time).exp();
+                    let tone = partial(1.) + 0.24 * partial(3.) - 0.12 * partial(5.);
+                    (0.72 * (drive * tone).tanh() + 0.25 * partial(1.)) * (-0.57 * time).exp()
+                }
                 Sound::Bass => {
                     let b = a + 0.75 * (1. - (-100. * time).exp());
                     (1.47 * b.sin() + 0.26 * (b * 2.).sin() + 0.13 * (b * 3.).sin()).tanh()
@@ -430,6 +455,33 @@ impl Voice {
             let hp = noise - self.prev;
             self.prev = noise;
             match s {
+                Sound::Kick808 => {
+                    let phase = TAU * (50. * x + 1.12 * (1. - (-70. * x).exp()));
+                    let click = 0.18 * hp * (-320. * x).exp();
+                    (1.28 * phase.sin()).tanh() * (-5.8 * env).exp() + click
+                }
+                Sound::Snare808 => {
+                    let body = 0.65 * (TAU * 176. * x).sin() + 0.32 * (TAU * 336. * x).sin();
+                    body * (-9. * env).exp() + 0.43 * hp * (-5. * env).exp()
+                }
+                Sound::Clap808 => {
+                    let hands = if x < 0.0315 {
+                        (-(x % 0.0105) * 285.).exp()
+                    } else {
+                        0.52 * (-18. * (x - 0.0315)).exp()
+                    };
+                    (noise + 0.18 * hp) * (hands + 0.26 * (-4.2 * env).exp())
+                }
+                Sound::Hat808 | Sound::Open808 => {
+                    let metal = (TAU * 3113. * x).sin() * (TAU * 4951. * x).sin()
+                        + 0.58 * (TAU * 7169. * x).sin();
+                    let decay = if s == Sound::Open808 { 4.9 } else { 6.7 };
+                    (0.26 * metal + 0.34 * hp) * (-decay * env).exp()
+                }
+                Sound::Cowbell808 => {
+                    let ring = 0.67 * (TAU * 541. * x).sin() + 0.49 * (TAU * 799. * x).sin();
+                    (1.65 * ring).tanh() * (-6.2 * env).exp()
+                }
                 Sound::Kick => {
                     let p = TAU
                         * (47. * x

@@ -73,8 +73,17 @@ pub enum Sound {
     Flute,
     Strings,
     Sample,
+    Sub808,
+    Punch808,
+    Dirt808,
+    Kick808,
+    Snare808,
+    Clap808,
+    Hat808,
+    Open808,
+    Cowbell808,
 }
-pub const BANK: [Sound; 16] = [
+pub const BANK: [Sound; 25] = [
     Sound::Kick,
     Sound::Snare,
     Sound::Clap,
@@ -91,6 +100,15 @@ pub const BANK: [Sound; 16] = [
     Sound::Organ,
     Sound::Flute,
     Sound::Strings,
+    Sound::Sub808,
+    Sound::Punch808,
+    Sound::Dirt808,
+    Sound::Kick808,
+    Sound::Snare808,
+    Sound::Clap808,
+    Sound::Hat808,
+    Sound::Open808,
+    Sound::Cowbell808,
 ];
 impl Sound {
     pub fn name(self) -> &'static str {
@@ -112,10 +130,26 @@ impl Sound {
             Self::Flute => "Reed Flute",
             Self::Strings => "Warm Strings",
             Self::Sample => "Sample",
+            Self::Sub808 => "808 Sub",
+            Self::Punch808 => "808 Punch",
+            Self::Dirt808 => "808 Dirt",
+            Self::Kick808 => "808 Kick",
+            Self::Snare808 => "808 Snare",
+            Self::Clap808 => "808 Clap",
+            Self::Hat808 => "808 Hat",
+            Self::Open808 => "808 Open Hat",
+            Self::Cowbell808 => "808 Cowbell",
         }
     }
     pub fn root(self) -> u8 {
         match self {
+            Self::Sub808 | Self::Punch808 | Self::Dirt808 => 36,
+            Self::Kick808 => 35,
+            Self::Snare808 => 40,
+            Self::Clap808 => 39,
+            Self::Hat808 => 42,
+            Self::Open808 => 46,
+            Self::Cowbell808 => 56,
             Self::Bass | Self::Kick => 36,
             Self::Hat => 42,
             Self::OpenHat => 46,
@@ -130,6 +164,9 @@ impl Sound {
         matches!(
             self,
             Self::Bass
+                | Self::Sub808
+                | Self::Punch808
+                | Self::Dirt808
                 | Self::Keys
                 | Self::Pluck
                 | Self::Pad
@@ -678,18 +715,29 @@ impl Track {
                 Sound::Keys | Sound::Pad | Sound::Strings | Sound::Organ => 41,
                 Sound::Pluck | Sound::Bell | Sound::Marimba | Sound::Flute => 48,
                 Sound::Hat | Sound::OpenHat | Sound::Clap => 56,
+                Sound::Hat808 | Sound::Open808 | Sound::Cowbell808 => 48,
+                Sound::Clap808 | Sound::Snare808 => 62,
+                Sound::Dirt808 => 66,
                 _ => 78,
             },
             pan: 0,
             tune: 0,
             decay: 50,
             cutoff: 100,
-            echo: if sound.melodic() && sound != Sound::Bass {
+            echo: if sound.melodic()
+                && !matches!(
+                    sound,
+                    Sound::Bass | Sound::Sub808 | Sound::Punch808 | Sound::Dirt808
+                ) {
                 18
             } else {
                 0
             },
-            choke: 0,
+            choke: match sound {
+                Sound::Hat808 | Sound::Open808 => 7,
+                Sound::Sub808 | Sound::Punch808 | Sound::Dirt808 => 8,
+                _ => 0,
+            },
             mute: false,
             solo: false,
         }

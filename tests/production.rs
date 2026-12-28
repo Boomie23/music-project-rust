@@ -1479,6 +1479,46 @@ fn older_effects_have_no_overrides_and_invalid_parameter_lists_are_rejected() {
 }
 
 #[test]
+fn kit_808_pitch_octaves_slides_and_choke_defaults() {
+    for sound in [Sound::Sub808, Sound::Punch808, Sound::Dirt808] {
+        let mut p = Project::empty();
+        p.tracks[0] = Track::new(sound);
+        assert_eq!((p.tracks[0].choke, p.tracks[0].echo), (8, 0));
+        let crossings = |key, slide| {
+            let mut e = Engine::new(RATE, &p);
+            e.trigger(
+                &p,
+                Note {
+                    slide,
+                    ..Note::new(0, 0, key, 16)
+                },
+            );
+            let mut last = 0.;
+            let mut total = 0;
+            for frame in 0..RATE {
+                let [l, r] = e.frame(&p, Mode::Pattern(0), false);
+                assert!(l.is_finite() && r.is_finite() && l.abs() <= 1.);
+                if frame >= RATE / 2 && last < 0. && l >= 0. {
+                    total += 1;
+                }
+                last = l;
+            }
+            total
+        };
+        let root = crossings(36, 0);
+        let octave = crossings(48, 0);
+        assert!(
+            (32..=34).contains(&root) && (64..=67).contains(&octave),
+            "{sound:?}: {root}, {octave}"
+        );
+        assert!((root + 1..octave).contains(&crossings(36, 12)));
+    }
+    assert_eq!(Track::new(Sound::Hat808).choke, 7);
+    assert_eq!(Track::new(Sound::Open808).choke, 7);
+    assert_eq!(Track::new(Sound::Bass).choke, 0);
+}
+
+#[test]
 fn expanded_instruments_keep_their_voice_on_reopen_and_render() {
     let path = temp("voices.music");
     let wav = temp("voices.wav");

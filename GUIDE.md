@@ -104,6 +104,12 @@
 
 ## Rack and sounds
 
+**808 Kit** Click 808 Kit above the drums to show six new percussion sounds and put the new basses first. Click again to return to the original drums. F8 and a search for 808 also finds every 808 sound. Click + to add a sound. Switching banks alone leaves your song unchanged.
+
+**808 basses** Choose 808 Sub for a long clean low end, 808 Punch for more attack or 808 Dirt for a gritty tone. In F7 draw a long note near C2. Choose Slide in the bottom lane and drag upward for a rising pitch. New bass channels share choke group 8, so a new hit cuts off the previous one. Turn Choke off to layer them. The original 808 Bass is still available.
+
+**808 drums** The kit includes a deep kick, snare, clap, closed and open hats and cowbell. New 808 hat channels use choke group 7. A closed hit cuts off a ringing open hat. Replacing a sound keeps the destination channel’s choke setting.
+
 **Browser** The instrument arrows and mouse wheel reveal more voices, including Marimba, Tonewheel Organ, Reed Flute and Warm Strings. Click a sound to preview it. Use + to add it. Right-click to replace the selected channel. Drag onto a channel name to choose the destination.
 
 **Import WAV** Drag a file onto a channel name or waveform to replace its sound. Drop on the Playlist grid for direct arrangement. Drop elsewhere to add a channel. Mono and stereo WAV samples up to 30 seconds are embedded in the project.

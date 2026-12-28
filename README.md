@@ -24,7 +24,11 @@ The same editor and file formats run on both platforms. Use native plug-ins for 
 
 ## Sounds and projects
 
-The Browser has 16 built-in sounds. Use the arrows beside Instruments or scroll over that list to reach Marimba, Tonewheel Organ, Reed Flute and Warm Strings. F8 searches all sounds. Click one to preview it, click its + button to add a channel, or right-click it to replace the selected channel's sound. A project starts with eight channels. Use the mouse wheel over the rack or mixer to see additional channels.
+The Browser has 25 built-in sounds, with 13 pitched voices and 12 drum sounds. Click **808 Kit** above the drums to switch between drum banks and bring the new basses to the top. F8 searches all sounds in either bank. Click a sound to preview, click + to add a channel, or right-click to replace the selected channel's sound. A project starts with eight channels and supports 16. Use the mouse wheel over the rack or mixer to see additional channels.
+
+**808 Kit** includes 808 Kick, Snare, Clap, Hat, Open Hat and Cowbell. Play 808 Sub for a smooth sustained low end, 808 Punch for a harder pitch drop or 808 Dirt for a saturated bass. They follow Piano Roll pitch and slides. New bass channels share choke group 8 and the two new hats share group 7. Turn Choke off for overlapping parts. Replacing a sound retains existing mixer settings. The original 808 Bass is unchanged.
+
+All nine new sounds use original synthesis. No samples or plug-ins are required. Older builds cannot read projects or presets using these new sound names. Use Save As to keep a compatible original. MIDI exports use approximate bass programs and percussion keys. Export WAV to preserve the sound.
 
 **Windows sample browser** — Press **Shift+F8** or click **Samples** next to Import WAV. Choose a folder, then search WAV filenames and subfolders in any word order. Click or use the arrow keys to preview the original mono or stereo file at quarter gain, outside the project mix. **Stop** ends the audition. **Enter** or double-click adds a channel. **Shift+Enter** replaces the selected channel’s built-in sound, retaining its mixer settings. Bypass an active external instrument first. **Esc** cancels. Adding and replacing each take one undo step. Save the project to keep the embedded audio even if the original moves.
 
@@ -257,6 +261,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The 808 Kit build passed 167 tests in debug, release and Nextest, 24 plug-in checks, four timing and silent device checks, formatting and strict Clippy. All 25 voices worked through the preview engine. The new sounds reopened and matched offline WAV output. One block ran late during simultaneous export at 64 frames. Use Auto on this PC. Audible playback and physical latency still need verification.
 
 The December 28 Windows build with chord stamps passed formatting, strict Clippy, 164 tests in debug, release and Nextest, 24 plug-in checks and four device and timing checks. Both editor sizes passed. This PC delivered 480 frames at 48 kHz on every buffer request with no estimated underruns during silent switching. The seven offline sizes matched the reference WAV exactly. Four of 10,435 blocks ran late at 64 frames while exporting. Start with Auto. Physical latency, audible quality, hardware MIDI, microphone monitoring, native dialogs, clean installation and signing remain open.
 

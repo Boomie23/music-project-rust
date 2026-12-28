@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Switch to 808 Kit in the Browser or search F8 for 808. Three new playable basses and six new drum voices expand the bank to 25 sounds. Previewing a sound no longer depends on the number of project channels.
+
 - On Windows, use Alt+C to stamp a chord in the Piano Roll with a visual preview, inversions and optional scale-based triads and sevenths.
 
 - On Windows, press Ctrl+Alt+R to resample a pattern or selected Playlist bars directly to a new stereo sampler channel.

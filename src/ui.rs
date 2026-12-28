@@ -939,8 +939,16 @@ impl Studio {
         }
         let dy = ((bottom - 300.) / 12.).clamp(28., 45.);
         let heading = NAV + 50. + dy * 6.;
-        let last = BANK.len().saturating_sub(12);
+        let last = BANK
+            .iter()
+            .filter(|voice| voice.melodic())
+            .count()
+            .saturating_sub(6);
         s.text(20., NAV + 13., "DRUMS", 12., DIM);
+        if s.small(rect(100., NAV + 1., 92., 24.), "808 Kit", self.kit_808) {
+            self.kit_808 = !self.kit_808;
+            self.instrument_scroll = 0;
+        }
         s.text(20., heading, "INSTRUMENTS", 12., DIM);
         if s.over(rect(0., heading - 12., SIDEBAR, dy * 6. + 28.))
             && s.wheel != 0.
@@ -952,19 +960,28 @@ impl Studio {
                 .min(last);
         }
         if s.button(rect(132., heading - 12., 27., 24.), "<", RAISED, DIM) {
-            self.instrument_scroll = self.instrument_scroll.saturating_sub(6);
+            self.instrument_scroll = self.instrument_scroll.saturating_sub(4);
         }
         if s.button(rect(165., heading - 12., 27., 24.), ">", RAISED, DIM) {
-            self.instrument_scroll = (self.instrument_scroll + 6).min(last);
+            self.instrument_scroll = (self.instrument_scroll + 4).min(last);
         }
         for row_index in 0..12 {
             let i = if row_index < 6 {
-                row_index
+                if self.kit_808 {
+                    19 + row_index
+                } else {
+                    row_index
+                }
             } else {
-                row_index + self.instrument_scroll
+                let slot = row_index - 6 + self.instrument_scroll;
+                if self.kit_808 {
+                    [16, 17, 18, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15][slot]
+                } else {
+                    slot + 6
+                }
             };
             let sound = BANK[i];
-            let y = NAV + 29. + dy * row_index as f32 + if i >= 6 { 37. } else { 0. };
+            let y = NAV + 29. + dy * row_index as f32 + if row_index >= 6 { 37. } else { 0. };
             let row = rect(10., y, 182., dy - 1.);
             let c = color(if i > 4 { i - 1 } else { i });
             if s.hover(row) {
