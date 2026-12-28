@@ -36,6 +36,10 @@ Drag a Browser sound or WAV onto a Rack or Mixer channel name or onto the select
 
 Click **Automation** to draw the selected channel’s volume or pan below the Playlist. The arrows switch channels. Left-drag draws across grid steps. Right-drag erases. Each stroke has one undo step. Mixer and Playlist share the same SONG automation.
 
+**Windows effect automation** Use the FX arrows above the lane to cycle through built-in and external insert wet levels. The Mixer, F11 and Playlist share the same curves. A wet curve can activate a plug-in whose manual wet value is zero. Bypass still takes priority.
+
+**Edit automation by bar** Select bars on the Windows Playlist ruler. Rise or Fall draws a full-range ramp from the first to the last selected step. Copy bars and Paste bars transfer the curve between equal-length selections, including other channels. Volume and wet amounts share a 0–100% range. Pan copies only to Pan. Pasting and ramping pin neighboring steps to the nearest whole percentage. Clear bars removes only points inside the selection, so the surrounding points interpolate across the gap. These operations have one undo step. The automation clipboard clears on project changes.
+
 Audio plays at the original rate in SONG and appears in mixer stems. Changing tempo moves grid boundaries without stretching the recording, so a placement can end early or contain silence. Each lane holds one clip at a time. Use another lane for overlapping recordings. Up to 512 audio placements share the project file limit.
 
 Samples must be mono or stereo, 8–192 kHz, up to 30 seconds. WAV import keeps both stereo channels at 16-bit precision. Older embedded mono samples remain mono. Stereo tracks share one compressor detector. The project embeds the sample so reopening works even after the original is moved. Project files use versioned JSON with a 128 MB size limit. Save copies with Ctrl+Shift+S. The Windows save dialog supplies a default extension. A mismatched extension stops the save so the DAW cannot overwrite another file by changing its name. Click the project name at the upper left to rename it.
@@ -246,6 +250,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+Windows Playlist effect automation passed 159 debug tests, formatting and strict Clippy. The range tests include mismatched paste lengths, removed plug-ins and the full 128-bar timeline.
 
 The Windows clip processing update passed 157 debug tests and strict Clippy. A split stereo WAV fitted the tempo grid across a tempo change and rendered sample for sample with playback after reopening.
 

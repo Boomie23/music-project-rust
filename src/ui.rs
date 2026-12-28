@@ -29,6 +29,9 @@ pub(super) use audio::AudioPanel;
 mod audio_clips;
 mod automation;
 #[cfg(windows)]
+pub(crate) use automation::AutomationCopy;
+pub(crate) use automation::AutomationTarget;
+#[cfg(windows)]
 mod group;
 mod playlist;
 #[cfg(windows)]

@@ -1,10 +1,47 @@
 use super::*;
 
-fn lane(t: &Track, pan: bool) -> (&Lane, i16) {
-    if pan {
-        (&t.pan_lane, t.pan as i16)
-    } else {
-        (&t.level_lane, t.level as i16)
+#[cfg(windows)]
+mod range;
+#[cfg(windows)]
+pub(crate) use range::AutomationCopy;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AutomationTarget {
+    Volume,
+    Pan,
+    #[cfg(windows)]
+    Internal(usize),
+    #[cfg(windows)]
+    External(usize),
+}
+
+impl AutomationTarget {
+    fn read(self, t: &Track) -> Option<(&Lane, i16)> {
+        Some(match self {
+            Self::Volume => (&t.level_lane, t.level.into()),
+            Self::Pan => (&t.pan_lane, t.pan.into()),
+            #[cfg(windows)]
+            Self::Internal(i) => {
+                let slot = t.chain.get(i)?;
+                (&slot.mix_lane, slot.mix.into())
+            }
+            #[cfg(windows)]
+            Self::External(i) => {
+                let slot = t.external.get(i)?;
+                (&slot.mix, slot.effect.wet.into())
+            }
+        })
+    }
+
+    fn write(self, t: &mut Track) -> Option<&mut Lane> {
+        Some(match self {
+            Self::Volume => &mut t.level_lane,
+            Self::Pan => &mut t.pan_lane,
+            #[cfg(windows)]
+            Self::Internal(i) => &mut t.chain.get_mut(i)?.mix_lane,
+            #[cfg(windows)]
+            Self::External(i) => &mut t.external.get_mut(i)?.mix,
+        })
     }
 }
 
@@ -14,7 +51,7 @@ impl Studio {
     fn stroke(&mut self, step: usize, value: i16) {
         let Some(Drag::Automation {
             track,
-            pan,
+            target,
             last,
             value: previous,
             erase,
@@ -23,7 +60,7 @@ impl Studio {
         else {
             return;
         };
-        if track != self.track || pan != self.automation_pan {
+        if track != self.track || target != self.automation_target {
             return;
         }
         let span = step.abs_diff(last);
@@ -37,7 +74,9 @@ impl Studio {
                     as i16
             };
             let next = (!erase).then_some(v);
-            let (curve, _) = lane(&self.project.tracks[track], pan);
+            let Some((curve, _)) = target.read(&self.project.tracks[track]) else {
+                return;
+            };
             let points = &curve.0;
             let old = points
                 .binary_search_by_key(&at, |p| p.step)
@@ -50,11 +89,8 @@ impl Studio {
                 self.before();
                 changed = true;
             }
-            let t = &mut self.project.tracks[track];
-            if pan {
-                t.pan_lane.edit(at, next);
-            } else {
-                t.level_lane.edit(at, next);
+            if let Some(curve) = target.write(&mut self.project.tracks[track]) {
+                curve.edit(at, next);
             }
             edited = true;
         }
@@ -63,7 +99,7 @@ impl Studio {
         }
         self.drag = Some(Drag::Automation {
             track,
-            pan,
+            target,
             last: step,
             value,
             erase,
@@ -81,6 +117,13 @@ impl Studio {
             self.select((self.track + 1) % count);
         }
         let accent = color(self.track);
+        if self
+            .automation_target
+            .read(&self.project.tracks[self.track])
+            .is_none()
+        {
+            self.automation_target = AutomationTarget::Volume;
+        }
         s.mono(
             rect(LEFT + 26., top, 41., 24.),
             &format!("{:02}", self.track + 1),
@@ -96,14 +139,22 @@ impl Studio {
         if s.small(
             rect(LEFT, top + 50., 93., 28.),
             "Volume",
-            !self.automation_pan,
+            self.automation_target == AutomationTarget::Volume,
         ) {
-            self.automation_pan = false;
+            self.automation_target = AutomationTarget::Volume;
         }
-        if s.small(rect(LEFT, top + 84., 93., 28.), "Pan", self.automation_pan) {
-            self.automation_pan = true;
+        if s.small(
+            rect(LEFT, top + 84., 93., 28.),
+            "Pan",
+            self.automation_target == AutomationTarget::Pan,
+        ) {
+            self.automation_target = AutomationTarget::Pan;
         }
-        let pan = self.automation_pan;
+        s.fill(r, DARK, 4.);
+        #[cfg(windows)]
+        self.automation_header(s, r);
+        let target = self.automation_target;
+        let pan = target == AutomationTarget::Pan;
         let min = if pan { -100. } else { 0. };
         let first = self.first_bar * 16;
         let steps = self.visible_bars * 16;
@@ -112,7 +163,18 @@ impl Studio {
         let grid = rect(r.left(), top + 24., r.width(), r.height() - 30.);
         let x = |step: usize| grid.left() + (step - first) as f32 * dx;
         let y = |v: f32| grid.bottom() - (v - min) / (100. - min) * grid.height();
-        s.fill(r, DARK, 4.);
+        #[cfg(windows)]
+        if let Some((a, b)) = self.transport.song_loop {
+            let left = (a * 16).max(first);
+            let right = (b * 16).min(end);
+            if left < right {
+                s.fill(
+                    rect(x(left), grid.top(), x(right) - x(left), grid.height()),
+                    GREEN.gamma_multiply(0.10),
+                    0.,
+                );
+            }
+        }
         for step in (first..end).step_by(4) {
             s.line(
                 x(step),
@@ -124,8 +186,12 @@ impl Studio {
             );
         }
         s.line(grid.left(), y(0.), grid.right(), y(0.), DIM, 0.75);
-        let mut hint = "SONG   /   Drag to draw   ·   Right-drag to erase".to_owned();
-        if s.over(r) {
+        let mut hint = if cfg!(windows) {
+            "Drag the ruler for ramps and copying".to_owned()
+        } else {
+            "SONG   /   Drag to draw   ·   Right-drag to erase".to_owned()
+        };
+        if s.over(if cfg!(windows) { grid } else { r }) {
             let step = first + (((s.mouse.x - grid.left()) / dx).round() as usize).min(steps - 1);
             let v = (min + (grid.bottom() - s.mouse.y) / grid.height() * (100. - min))
                 .round()
@@ -133,7 +199,7 @@ impl Studio {
             if s.pressed || s.right {
                 self.drag = Some(Drag::Automation {
                     track: self.track,
-                    pan,
+                    target,
                     last: step,
                     value: v,
                     erase: s.right,
@@ -151,7 +217,20 @@ impl Studio {
                 step % 16 + 1
             );
         }
-        let (points, base) = lane(&self.project.tracks[self.track], pan);
+        let Some((points, base)) = target.read(&self.project.tracks[self.track]) else {
+            return;
+        };
+        #[cfg(windows)]
+        if self.transport.song_loop.is_none() {
+            s.text(
+                r.left() + 284.,
+                top + 11.,
+                &format!("{hint}   /   {} points", points.0.len()),
+                12.,
+                DIM,
+            );
+        }
+        #[cfg(not(windows))]
         s.text(
             r.left() + 6.,
             top + 10.,

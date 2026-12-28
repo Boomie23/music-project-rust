@@ -1860,6 +1860,143 @@ fn playlist_wav_drop_split_copy_edit_and_recover_at_both_sizes() {
     std::fs::remove_file(path).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn playlist_automation_edits_insert_mix_and_copies_selected_bars_at_both_sizes() {
+    use ui::AutomationTarget::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.tempo = 240;
+        p.patterns[0].bars = 4;
+        p.arrangement[0][0] = Some(0);
+        p.patterns[0].notes.push(Note::new(0, 16, 60, 2));
+        p.tracks[0].chain.push(EffectSlot::new(Processor::Drive));
+        p.tracks[0].chain[0].mix = 35;
+        p.tracks[0].external.push(ExternalInsert::new(MasterEffect {
+            id: "CLAP/test".into(),
+            name: "Test insert".into(),
+            state: Arc::default(),
+            parameters: Arc::default(),
+            wet: 17,
+            bypass: true,
+        }));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        tap(&mut a, "Automation");
+        a.transport.song_loop = Some((1, 2));
+        tap(&mut a, "FX ›");
+        assert_eq!(a.automation_target, Internal(0));
+        tap(&mut a, "Rise");
+        assert_eq!(a.undo.len(), 1);
+        let lane = &a.project.tracks[0].chain[0].mix_lane;
+        for (step, value) in [(15, 35.), (16, 0.), (22, 40.), (31, 100.), (32, 35.)] {
+            assert_eq!(lane.at(step, 35), value);
+        }
+        tap(&mut a, "Rise");
+        tap(&mut a, "Copy bars");
+        assert_eq!(a.undo.len(), 1);
+        tap(&mut a, "FX ›");
+        assert_eq!(a.automation_target, External(0));
+        a.transport.song_loop = Some((2, 4));
+        tap(&mut a, "Paste bars");
+        assert_eq!(a.undo.len(), 1);
+        a.transport.song_loop = Some((2, 3));
+        tap(&mut a, "Paste bars");
+        assert_eq!(a.undo.len(), 2);
+        let fx = &a.project.tracks[0].external[0];
+        assert!(fx.effect.bypass);
+        assert_eq!(fx.mix.at(38, 17), 40.);
+        assert_eq!(fx.mix.at(48, 17), 17.);
+        let point = |step: f32, amount: f32| {
+            pos2(
+                321. + step * (size[0] - 341.) / 128.,
+                size[1] - 60. - 88. * amount,
+            )
+        };
+        ui.stroke(
+            &mut a,
+            point(42., 0.75),
+            point(38., 0.25),
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        assert_eq!(a.undo.len(), 3);
+        assert_eq!(a.project.tracks[0].external[0].mix.at(40, 17), 50.);
+        tap(&mut a, "Clear bars");
+        assert_eq!(a.project.tracks[0].external[0].mix.at(40, 17), 17.);
+        a.travel(false);
+        assert_eq!(a.project.tracks[0].external[0].mix.at(40, 17), 50.);
+        tap(&mut a, "Pan");
+        tap(&mut a, "Paste bars");
+        assert_eq!(a.undo.len(), 3);
+        tap(&mut a, "Fall");
+        assert_eq!(a.project.tracks[0].pan_lane.at(32, 0), 100.);
+        assert_eq!(a.project.tracks[0].pan_lane.at(47, 0), -100.);
+        tap(&mut a, "Volume");
+        tap(&mut a, "Paste bars");
+        assert_eq!(a.project.tracks[0].level_lane.at(38, 0), 40.);
+        assert_eq!(a.undo.len(), 5);
+        a.project.validate().unwrap();
+        let file = std::env::temp_dir().join(format!("music-curves-{}.music", std::process::id()));
+        a.project.save(&file).unwrap();
+        let loaded = Project::load(&file).unwrap();
+        assert_eq!(loaded, a.project);
+        let wave = file.with_extension("wav");
+        engine::export_song_range(&loaded, (1, 2), &wave, None, None).unwrap();
+        let mut live = engine::Engine::new(engine::RATE, &loaded);
+        let mut reader = hound::WavReader::open(&wave).unwrap();
+        let mut samples = reader.samples::<i16>();
+        let mut audible = false;
+        for frame in 0..engine::RATE * 2 {
+            let mix = live.frame(&loaded, Mode::Song, true);
+            if frame >= engine::RATE {
+                for value in mix {
+                    let expected = (value * 32760.).round() as i16;
+                    audible |= expected != 0;
+                    assert_eq!(samples.next().unwrap().unwrap(), expected);
+                }
+            }
+        }
+        assert!(audible && samples.next().is_none());
+        drop(reader);
+        for path in [file, wave] {
+            std::fs::remove_file(path).unwrap();
+        }
+        tap(&mut a, "‹ FX");
+        assert_eq!(a.automation_target, External(0));
+        a.project.tracks[0].external.clear();
+        ui.send(&mut a, vec![], Modifiers::NONE);
+        assert_eq!(a.automation_target, Volume);
+        a.reset(p, None);
+        assert!(a.automation_copy.is_none());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_automation_range_first_and_final_bars_stay_in_bounds() {
+    let c = Context::default();
+    let mut p = Project::empty();
+    p.arrangement[0][BARS - 1] = Some(0);
+    let mut a = Studio::new(p.clone(), false);
+    a.goto(View::Playlist);
+    a.automation_open = true;
+    let tap = |a: &mut Studio, label| tap_label(a, &c, [1050., 690.], label);
+    a.transport.song_loop = Some((0, BARS));
+    tap(&mut a, "Paste bars");
+    tap(&mut a, "Clear bars");
+    assert!(a.undo.is_empty());
+    tap(&mut a, "Fall");
+    assert_eq!(a.project.tracks[0].level_lane.0.len(), 2);
+    assert_eq!(a.project.tracks[0].level_lane.at(0, 80), 100.);
+    assert_eq!(a.project.tracks[0].level_lane.at(SONG_STEPS - 1, 80), 0.);
+    a.project.validate().unwrap();
+    a.travel(false);
+    assert_eq!(a.project, p);
+}
+
 #[test]
 fn playlist_automation_is_shared_with_mixer_and_one_undo_per_stroke() {
     for size in [[1050., 690.], [1280., 820.]] {

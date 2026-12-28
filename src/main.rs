@@ -68,7 +68,7 @@ enum Drag {
     },
     Automation {
         track: usize,
-        pan: bool,
+        target: ui::AutomationTarget,
         last: usize,
         value: i16,
         erase: bool,
@@ -149,7 +149,9 @@ enum Name {
 struct Studio {
     note_tools: bool,
     automation_open: bool,
-    automation_pan: bool,
+    automation_target: ui::AutomationTarget,
+    #[cfg(windows)]
+    automation_copy: Option<ui::AutomationCopy>,
     audio_drop: Option<(usize, usize)>,
     clip_edit: Option<(usize, AudioClip)>,
     #[cfg(windows)]
@@ -234,7 +236,9 @@ impl Studio {
         let mut a = Self {
             note_tools: false,
             automation_open: false,
-            automation_pan: false,
+            automation_target: ui::AutomationTarget::Volume,
+            #[cfg(windows)]
+            automation_copy: None,
             audio_drop: None,
             clip_edit: None,
             #[cfg(windows)]
@@ -398,6 +402,10 @@ impl Studio {
         }
     }
     fn select(&mut self, i: usize) {
+        #[cfg(windows)]
+        if self.track != i && self.automation_target != ui::AutomationTarget::Pan {
+            self.automation_target = ui::AutomationTarget::Volume;
+        }
         self.roll.reset_selection();
         self.track = i;
         let t = &self.project.tracks[i];
@@ -523,7 +531,11 @@ impl Studio {
         self.project = p;
         self.rename = None;
         self.automation_open = false;
-        self.automation_pan = false;
+        self.automation_target = ui::AutomationTarget::Volume;
+        #[cfg(windows)]
+        {
+            self.automation_copy = None;
+        }
         self.clip_edit = None;
         self.audio_drop = None;
         self.clip_waves = Default::default();

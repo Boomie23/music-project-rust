@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Automate built-in and external insert wet levels in the Windows Playlist. Select bars to draw ramps, copy, paste or clear automation.
+
 - On Windows, double-click a Playlist waveform to stretch it to a chosen number of steps or reverse its audio independently of other placements.
 
 - On Windows, paint repeated notes with Shift-drag and erase them with right-drag. Velocity and slide strokes now fill skipped columns and respect individual notes selected in a chord.
