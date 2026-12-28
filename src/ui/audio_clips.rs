@@ -1,5 +1,17 @@
 use super::*;
 
+#[cfg(windows)]
+#[derive(Default)]
+pub(crate) enum ClipProcess {
+    #[default]
+    Idle,
+    Working {
+        before: Box<Project>,
+        receiver: mpsc::Receiver<Result<Project, String>>,
+    },
+    Error(String),
+}
+
 /// Cached on the editor side. Copies of a clip share a single waveform.
 #[derive(Default)]
 pub(crate) struct ClipWaves(Vec<(Arc<Sample>, Vec<f32>)>);
@@ -40,6 +52,68 @@ impl ClipWaves {
 }
 
 impl Studio {
+    #[cfg(windows)]
+    fn clip_busy(&mut self, ui: &mut egui::Ui) -> bool {
+        let ClipProcess::Working { before, receiver } = &self.clip_process else {
+            return false;
+        };
+        ui.set_width(412.);
+        ui.label("Processing a separate copy of the audio…");
+        if ui.button("Cancel   Esc").clicked() {
+            self.clip_process = ClipProcess::Idle;
+            self.clip_edit = None;
+            return true;
+        }
+        let result = match receiver.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {
+                ui.ctx().request_repaint_after(Duration::from_millis(30));
+                return true;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => Err("Audio processing stopped.".into()),
+            Ok(result) => result,
+        };
+        if self.project != **before {
+            self.clip_edit = None;
+            self.clip_process = ClipProcess::Idle;
+            self.status = "Project changed. Discarded the processed clip.".into();
+            return true;
+        }
+        match result {
+            Ok(project) => {
+                self.clip_process = ClipProcess::Idle;
+                self.clip_edit = None;
+                if project != self.project {
+                    let old = std::mem::replace(&mut self.project, project);
+                    self.remember(old);
+                    self.status = "Processed one WAV placement. Ctrl+Z to undo.".into();
+                } else {
+                    self.status = "Audio already matches this placement.".into();
+                }
+            }
+            Err(error) => self.clip_process = ClipProcess::Error(error),
+        }
+        ui.ctx().request_repaint();
+        true
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn process_clip(
+        &mut self,
+        index: usize,
+        draft: AudioClip,
+        action: engine::ClipTransform,
+    ) {
+        let (sender, receiver) = mpsc::channel();
+        let project = self.project.clone();
+        self.clip_process = ClipProcess::Working {
+            before: Box::new(project.clone()),
+            receiver,
+        };
+        std::thread::spawn(move || {
+            let _ = sender.send(engine::transform_clip(project, index, draft, action));
+        });
+    }
+
     pub(crate) fn drop_audio(&mut self, wav: Track, (lane, start): (usize, usize)) {
         let Some(sample) = wav.sample.as_ref() else {
             return;
@@ -68,6 +142,10 @@ impl Studio {
         let Some((index, mut c)) = self.clip_edit else {
             return;
         };
+        #[cfg(windows)]
+        if self.clip_busy(ui) {
+            return;
+        }
         let Some(&original) = self.project.audio_clips.get(index) else {
             self.clip_edit = None;
             return;
@@ -99,6 +177,17 @@ impl Studio {
                 .suffix("%"),
         );
         ui.add(egui::Slider::new(&mut c.steps, 1..=SONG_STEPS - c.start).text("Length in steps"));
+        #[cfg(windows)]
+        ui.horizontal(|ui| {
+            for (name, steps) in [("½ bar", 8), ("1 bar", 16), ("2 bars", 32), ("4 bars", 64)] {
+                if ui
+                    .add_enabled(steps <= SONG_STEPS - c.start, egui::Button::new(name))
+                    .clicked()
+                {
+                    c.steps = steps;
+                }
+            }
+        });
         ui.add(
             egui::Slider::new(&mut c.offset, 0..=sample.timeline_frames() - 1)
                 .text("Source offset (48 kHz frames)"),
@@ -130,11 +219,56 @@ impl Studio {
         if !fits {
             ui.colored_label(ORANGE, "Shorten the clip to avoid overlap.");
         }
+        #[cfg(windows)]
+        if self.clip_edit != Some((index, c)) {
+            self.clip_process = ClipProcess::Idle;
+        }
         self.clip_edit = Some((index, c));
         ui.separator();
+        #[cfg(windows)]
+        {
+            let start = engine::song_boundary(c.start, engine::RATE, &self.project);
+            let span = |end| engine::song_boundary(end, engine::RATE, &self.project) - start;
+            let frames = span(original.end()).min(u64::from(sample.timeline_frames() - c.offset));
+            let target = span(c.end());
+            ui.label(format!(
+                "Fit {:.3} s into {:.3} s   /   {:.1}%",
+                frames as f64 / engine::RATE as f64,
+                target as f64 / engine::RATE as f64,
+                100. * target as f64 / frames as f64,
+            ));
+            ui.small("Fit stretches the original audio. Reverse uses the chosen length. Both apply these settings to this clip only.");
+            let mut action = None;
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(fits, egui::Button::new("Fit to length"))
+                    .clicked()
+                {
+                    action = Some(engine::ClipTransform::Fit);
+                }
+                if ui
+                    .add_enabled(fits, egui::Button::new("Reverse audio"))
+                    .clicked()
+                {
+                    action = Some(engine::ClipTransform::Reverse);
+                }
+            });
+            if let ClipProcess::Error(error) = &self.clip_process {
+                ui.colored_label(ORANGE, error);
+            }
+            if let Some(action) = action {
+                self.process_clip(index, c, action);
+                return;
+            }
+            ui.separator();
+        }
         ui.horizontal(|ui| {
             if ui.button("Cancel   Esc").clicked() {
                 self.clip_edit = None;
+                #[cfg(windows)]
+                {
+                    self.clip_process = ClipProcess::Idle;
+                }
             }
             if ui
                 .add_enabled(fits, egui::Button::new("Apply clip"))

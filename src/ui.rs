@@ -31,6 +31,8 @@ mod automation;
 #[cfg(windows)]
 mod group;
 mod playlist;
+#[cfg(windows)]
+pub(super) use audio_clips::ClipProcess;
 pub(super) use audio_clips::ClipWaves;
 #[cfg(windows)]
 pub(super) use group::ClipEditor;

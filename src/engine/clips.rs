@@ -1,6 +1,68 @@
 //! Grid placements with independent source clocks. Never allocate in playback.
 use super::*;
 
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq)]
+pub enum ClipTransform {
+    Reverse,
+    Fit,
+}
+
+/// Process an independent placement on a worker. Convert the chosen
+/// source region to the Playlist clock first so split offsets are exact.
+/// Mixer settings, clip gain and fades remain editable and are applied once.
+#[cfg(windows)]
+pub fn transform_clip(
+    mut p: Project,
+    index: usize,
+    draft: AudioClip,
+    transform: ClipTransform,
+) -> Result<Project, String> {
+    p.validate()?;
+    let original = *p.audio_clips.get(index).ok_or("Unknown clip.")?;
+    if original.start != draft.start || original.lane != draft.lane {
+        return Err("Move the clip separately before processing its audio.".into());
+    }
+    p.edit_audio(index, draft, false)?;
+    let source = &p.audio_sources[draft.source].sample;
+    let start = song_boundary(draft.start, RATE, &p);
+    let duration = |end| (song_boundary(end, RATE, &p) - start) as usize;
+    let target = duration(draft.end());
+    let region = match transform {
+        ClipTransform::Fit => duration(original.end()),
+        ClipTransform::Reverse => target,
+    };
+    let length = region.min((source.timeline_frames() - draft.offset) as usize);
+    let offset = draft.offset as usize;
+    let extract = |samples: &[i16]| {
+        if samples.is_empty() {
+            return vec![];
+        }
+        let mut channel = (offset..offset + length)
+            .map(|frame| {
+                let position = frame as f64 * source.rate as f64 / RATE as f64;
+                let i = position as usize;
+                let a = samples[i] as f32;
+                let b = samples.get(i + 1).copied().unwrap_or_default() as f32;
+                (a + (b - a) * position.fract() as f32).round() as i16
+            })
+            .collect::<Vec<_>>();
+        if transform == ClipTransform::Reverse {
+            channel.reverse();
+        }
+        channel
+    };
+    let mut sample = Sample {
+        rate: RATE,
+        pcm: extract(&source.pcm),
+        right: extract(&source.right),
+    };
+    if transform == ClipTransform::Fit {
+        sample = stretch::fit(&sample, target)?;
+    }
+    p.with_clip_sample(index, sample)
+}
+
 /// A newly dropped recording occupies the smallest whole number of steps
 /// containing it, including tempo changes and swing.
 pub fn clip_steps(p: &Project, start: usize, sample: &Sample) -> Result<usize, String> {

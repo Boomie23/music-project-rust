@@ -231,6 +231,10 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 **Export a section on Windows.** Click Loop WAV beside the ruler or press Ctrl+R. The saved WAV starts and ends at the selected bar boundaries. Earlier notes and effect tails carry into the first bar. The file ends exactly at the selection, with no added fade or extra tail. The renderer processes the lead-in and may process the entire song when plug-ins are active. Ctrl+E still exports the whole song in SONG or the current pattern in PAT.
 
+**Fit or reverse a Windows audio clip.** Double-click the waveform, set the source offset and choose a length in steps or bars. **Fit to length** stretches the source from that offset, using up to the original placement length as input. It aims to keep pitch while matching the current song grid, including tempo changes. Use 50–200% with at least 40 ms of input and at most 30 seconds of output. **Reverse audio** reverses the available audio inside the chosen length. **Apply clip** edits placement settings without processing the waveform.
+
+Fit and Reverse commit an independent 48 kHz sample to that placement. They also apply the draft gain, routing and fades, which remain editable. Audio outside the processed region is excluded from that copy. Other placements and the original WAV on disk stay intact. Esc cancels pending work. Ctrl+Z reverses one application. Later tempo changes may require another fit. Extreme stretches can soften attacks or introduce artifacts.
+
 ## Current scope
 
 Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–9 migrate on open. The version 9 insert and its automation move to slot 1. Saves use version 10, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
@@ -242,6 +246,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The Windows clip processing update passed 157 debug tests and strict Clippy. A split stereo WAV fitted the tempo grid across a tempo change and rendered sample for sample with playback after reopening.
 
 The December 28 Piano Roll navigation and painting updates passed 154 Windows debug tests, formatting and strict Clippy. The headless tests exercise both 1050 × 690 and 1280 × 820 layouts. Edited velocity and slide data reopened and rendered sample for sample with playback.
 

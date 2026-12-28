@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, double-click a Playlist waveform to stretch it to a chosen number of steps or reverse its audio independently of other placements.
+
 - On Windows, paint repeated notes with Shift-drag and erase them with right-drag. Velocity and slide strokes now fill skipped columns and respect individual notes selected in a chord.
 
 - On Windows, zoom and pan the Piano Roll with Ctrl+wheel and Shift+wheel, drag the overview strip, or focus on a selection with Alt+Z.

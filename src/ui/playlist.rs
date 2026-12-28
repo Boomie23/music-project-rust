@@ -434,6 +434,10 @@ impl Studio {
                         self.place_clip(index, clip, copy);
                     } else if double_clip {
                         self.clip_edit = Some((index, current));
+                        #[cfg(windows)]
+                        {
+                            self.clip_process = Default::default();
+                        }
                     } else {
                         self.select(clip.track);
                         self.status =

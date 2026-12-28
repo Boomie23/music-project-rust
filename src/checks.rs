@@ -1667,6 +1667,81 @@ fn playlist_block_selection_and_moves_at_both_sizes() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn clip_transform_workers_apply_cancel_and_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.tempo = 240;
+        let mut track = Track::new(Sound::Sample);
+        track.sample = Some(
+            Sample {
+                rate: engine::RATE,
+                pcm: (0..32000).map(|i| (i % 97) * 70).collect(),
+                right: vec![],
+            }
+            .into(),
+        );
+        p.place_audio(track, 1, 0, 0, 11).unwrap();
+        let clip = p.audio_clips[0];
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let wait = |a: &mut Studio| {
+            let start = std::time::Instant::now();
+            while matches!(a.clip_process, ui::ClipProcess::Working { .. }) {
+                frame(a, &c, vec![], size);
+                assert!(start.elapsed() < Duration::from_secs(15));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        a.clip_edit = Some((0, clip));
+        tap_label(&mut a, &c, size, "2 bars");
+        assert_eq!(a.clip_edit.unwrap().1.steps, 32);
+        tap_label(&mut a, &c, size, "Fit to length");
+        wait(&mut a);
+        assert!(matches!(a.clip_process, ui::ClipProcess::Error(_)));
+        assert!(a.project == p && a.undo.is_empty());
+        tap_label(&mut a, &c, size, "1 bar");
+        tap_label(&mut a, &c, size, "Short fades");
+        let bounds = c
+            .memory(|m| m.area_rect(egui::Id::new("Playlist audio")))
+            .unwrap();
+        assert!(bounds.top() >= 0. && bounds.bottom() <= size[1] && bounds.right() <= size[0]);
+        tap_label(&mut a, &c, size, "Fit to length");
+        wait(&mut a);
+        assert!(a.clip_edit.is_none());
+        assert_eq!(a.undo.len(), 1);
+        assert_eq!(a.project.audio_sources[0].sample.pcm.len(), 48000);
+        assert_eq!(a.project.audio_clips[0].fade_in, 10);
+        assert_eq!(a.project.audio_clips[0].steps, 16);
+        a.travel(false);
+        assert!(a.project == p);
+        a.clip_edit = Some((0, clip));
+        tap_label(&mut a, &c, size, "Reverse audio");
+        wait(&mut a);
+        assert!(a.project.audio_sources[0]
+            .sample
+            .pcm
+            .iter()
+            .eq(p.audio_sources[0].sample.pcm.iter().rev()));
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        a.clip_edit = Some((0, clip));
+        a.process_clip(0, clip, engine::ClipTransform::Reverse);
+        press(&mut a, &c, egui::Key::Escape, Modifiers::NONE);
+        assert!(matches!(a.clip_process, ui::ClipProcess::Idle));
+        assert!(a.clip_edit.is_none() && a.project == p && a.undo.is_empty());
+        a.clip_edit = Some((0, clip));
+        a.process_clip(0, clip, engine::ClipTransform::Reverse);
+        a.project.master = 25;
+        wait(&mut a);
+        assert_eq!(a.project.master, 25);
+        assert!(a.project.audio_sources == p.audio_sources);
+        assert!(a.clip_edit.is_none() && a.undo.is_empty());
+    }
+}
+
 #[test]
 fn playlist_wav_drop_split_copy_edit_and_recover_at_both_sizes() {
     let path = std::env::temp_dir().join(format!("music-playlist-{}.wav", std::process::id()));

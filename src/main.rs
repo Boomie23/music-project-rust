@@ -152,6 +152,8 @@ struct Studio {
     automation_pan: bool,
     audio_drop: Option<(usize, usize)>,
     clip_edit: Option<(usize, AudioClip)>,
+    #[cfg(windows)]
+    clip_process: ui::ClipProcess,
     clip_waves: ui::ClipWaves,
     #[cfg(windows)]
     clips: ui::ClipEditor,
@@ -235,6 +237,8 @@ impl Studio {
             automation_pan: false,
             audio_drop: None,
             clip_edit: None,
+            #[cfg(windows)]
+            clip_process: Default::default(),
             clip_waves: Default::default(),
             #[cfg(windows)]
             clips: Default::default(),
@@ -526,6 +530,7 @@ impl Studio {
         #[cfg(windows)]
         {
             self.roll.guide = Default::default();
+            self.clip_process = Default::default();
             self.roll.window = Default::default();
             self.graph = Default::default();
             self.clips = Default::default();
@@ -919,6 +924,10 @@ impl Studio {
         if self.clip_edit.is_some() {
             if key(Escape) {
                 self.clip_edit = None;
+                #[cfg(windows)]
+                {
+                    self.clip_process = Default::default();
+                }
             }
             return;
         }

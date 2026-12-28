@@ -1954,6 +1954,157 @@ fn playlist_stereo_splits_preserve_pcm_tempo_steps_reopen_and_stems() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn clip_transform_fit_matches_exact_tempo_span_and_reopens_with_shared_original() {
+    let mut p = Project::empty();
+    p.tempo = 137;
+    p.swing = 29;
+    p.tempos = vec![Tempo { step: 4, bpm: 111 }];
+    let mut t = Track::new(Sound::Sample);
+    let left = (0..44100)
+        .map(|i| (i % 80 * 200 - 8000) as i16)
+        .collect::<Vec<_>>();
+    let right = left.iter().map(|x| -*x).collect();
+    t.sample = Some(
+        Sample {
+            rate: 44100,
+            pcm: left,
+            right,
+        }
+        .into(),
+    );
+    p.place_audio(t, 0, 1, 2, 8).unwrap();
+    cut_audio(&mut p, 0, 5).unwrap();
+    let original = p.audio_clips[1];
+    let edit = AudioClip {
+        steps: 7,
+        gain: 72,
+        track: 1,
+        fade_in: 2,
+        fade_out: 7,
+        ..original
+    };
+    let result = transform_clip(p.clone(), 1, edit, ClipTransform::Fit).unwrap();
+    assert_eq!(result.audio_clips[0], p.audio_clips[0]);
+    assert_eq!(result.audio_sources.len(), 2);
+    assert!(std::sync::Arc::ptr_eq(
+        &result.audio_sources[0].sample,
+        &p.audio_sources[0].sample
+    ));
+    assert_eq!(
+        result.audio_clips[1],
+        AudioClip {
+            source: 1,
+            offset: 0,
+            ..edit
+        }
+    );
+    let sample = &result.audio_sources[1].sample;
+    assert_eq!(sample.rate, RATE);
+    let exact = song_boundary(edit.end(), RATE, &p) - song_boundary(edit.start, RATE, &p);
+    assert_eq!(sample.pcm.len() as u64, exact);
+    assert_eq!(sample.pcm.len(), sample.right.len());
+    assert!(sample
+        .pcm
+        .iter()
+        .zip(&sample.right)
+        .all(|(a, b)| (a + b).abs() <= 1));
+    // Resampling a 44.1 kHz ramp can spread the reset across two frames.
+    // Count rising zero crossings instead of assuming a one-frame drop.
+    let periods = sample
+        .pcm
+        .windows(2)
+        .filter(|pair| pair[0] < 0 && pair[1] >= 0)
+        .count();
+    let expected = exact * 44100 / (RATE as u64 * 80);
+    assert!(
+        periods.abs_diff(expected as usize) < 8,
+        "got {periods}, expected {expected}"
+    );
+    let file = temp("fitted-clip.music");
+    let wave = temp("fitted-clip.wav");
+    result.save(&file).unwrap();
+    let loaded = Project::load(&file).unwrap();
+    assert!(loaded == result);
+    export(&loaded, Mode::Song, &wave).unwrap();
+    let mut live = Engine::new(RATE, &loaded);
+    let mut reader = hound::WavReader::open(&wave).unwrap();
+    let mut samples = reader.samples::<i16>();
+    let mut audible = false;
+    for frame in 0..song_boundary(16, RATE, &loaded) {
+        for value in live.frame(&loaded, Mode::Song, true) {
+            let expected = (value * 32760.).round() as i16;
+            if frame > song_boundary(edit.start, RATE, &loaded) {
+                audible |= expected != 0;
+            }
+            assert_eq!(samples.next().unwrap().unwrap(), expected);
+        }
+    }
+    assert!(audible && samples.next().is_none());
+    drop(reader);
+    for path in [file, wave] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn clip_transform_reverse_trims_at_offset_and_rejects_bad_drafts() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    let mut t = Track::new(Sound::Sample);
+    t.sample = Some(
+        Sample {
+            rate: RATE,
+            pcm: (0..20000).collect(),
+            right: (0..20000).map(|v| -v).collect(),
+        }
+        .into(),
+    );
+    p.place_audio(t, 0, 1, 0, 3).unwrap();
+    p.arrangement[1][1] = Some(0);
+    let c = AudioClip {
+        offset: 145,
+        steps: 2,
+        ..p.audio_clips[0]
+    };
+    let result = transform_clip(p.clone(), 0, c, ClipTransform::Reverse).unwrap();
+    assert_eq!(result.audio_sources.len(), 1);
+    assert_eq!(result.audio_clips[0].offset, 0);
+    let s = &result.audio_sources[0].sample;
+    assert_eq!(s.pcm.len(), 12000);
+    assert!(s.pcm.iter().copied().eq((145..12145).rev()));
+    assert!(s.right.iter().copied().eq((145..12145).rev().map(|v| -v)));
+    for bad in [
+        AudioClip { offset: 20000, ..c },
+        AudioClip { steps: 0, ..c },
+        AudioClip { steps: 17, ..c },
+        AudioClip { source: 7, ..c },
+        AudioClip { track: 999, ..c },
+    ] {
+        assert!(transform_clip(p.clone(), 0, bad, ClipTransform::Reverse).is_err());
+    }
+    assert!(transform_clip(
+        p.clone(),
+        0,
+        AudioClip { steps: 1, ..c },
+        ClipTransform::Fit
+    )
+    .is_err());
+    assert!(transform_clip(
+        p.clone(),
+        0,
+        AudioClip { steps: 7, ..c },
+        ClipTransform::Fit
+    )
+    .is_err());
+    assert!(transform_clip(p.clone(), 500, c, ClipTransform::Reverse).is_err());
+    assert_eq!(p.audio_sources[0].sample.pcm[0], 0);
+    assert_eq!(p.audio_clips[0].offset, 0);
+    p.validate().unwrap();
+}
+
 #[test]
 fn playlist_audio_bounds_copy_route_fades_and_old_project() {
     let mut p = Project::empty();

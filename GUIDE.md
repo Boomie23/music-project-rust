@@ -178,6 +178,10 @@
 
 **Clip settings** Double-click the waveform to adjust volume, mixer channel, fades, source offset or length. Offset skips audio from the start. The clip plays at the original speed until the audio or the placement ends. Check the end after changing tempo. Use SONG for playback and export.
 
+**Fit to length · Windows** Double-click a waveform. Choose the length in steps or use a bar button. Fit to length stretches the original clip audio from the chosen offset to fill that time at the current tempo. Check the percentage first. The range is 50–200% with at least 40 ms of input and up to 30 seconds of output. Fit again if the tempo changes.
+
+**Reverse audio · Windows** Set the source offset and length, then click Reverse audio. This flips the available sound inside the new length. Fit and Reverse both apply the panel settings immediately and embed a separate 48 kHz copy of just the processed region. Other placements keep the original. Press Esc to cancel processing or Ctrl+Z to undo.
+
 **Playlist automation** Click Automation on the Playlist. Select a channel with the arrows or click an audio clip. Choose Volume or Pan. Drag across the lower lane to draw changes. Right-drag erases points. Undo reverses one stroke. These are the same SONG points as in the Mixer and stay in place when you move a clip.
 
 **Loop or export** A ruler selection repeats a section for rehearsal. Ctrl+E renders the whole arrangement in SONG, including empty bars. In PAT it renders the selected pattern.

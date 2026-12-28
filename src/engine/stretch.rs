@@ -12,6 +12,30 @@ pub fn stretch(source: &Sample, percent: u16) -> Result<Sample, String> {
     }
     let frames = source.pcm.len();
     let target = (frames * percent as usize + 50) / 100;
+    overlap_add(source, target, 100, percent as usize)
+}
+
+/// Fit to an exact sample boundary without rounding to whole percentages.
+#[cfg(windows)]
+pub(super) fn fit(source: &Sample, target: usize) -> Result<Sample, String> {
+    source.validate()?;
+    let frames = source.pcm.len();
+    if target < frames.div_ceil(2) || target > frames * 2 {
+        return Err("Choose a clip length from 50% to 200% of the audible source.".into());
+    }
+    if target == frames {
+        return Ok(source.clone());
+    }
+    overlap_add(source, target, frames, target)
+}
+
+fn overlap_add(
+    source: &Sample,
+    target: usize,
+    numerator: usize,
+    denominator: usize,
+) -> Result<Sample, String> {
+    let frames = source.pcm.len();
     if target > source.rate as usize * 30 {
         return Err("The stretched sample would exceed 30 seconds.".into());
     }
@@ -32,7 +56,8 @@ pub fn stretch(source: &Sample, percent: u16) -> Result<Sample, String> {
     for pos in (0..target).step_by(hop) {
         let count = (target - pos).min(2 * hop);
         let overlap = count.min(hop);
-        let predicted = (pos * 100 / percent as usize).min(frames - count);
+        let predicted =
+            ((pos as u64 * numerator as u64 / denominator as u64) as usize).min(frames - count);
         let mut start = predicted;
         if pos > 0 {
             let lo = predicted.saturating_sub(hop / 3);

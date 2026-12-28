@@ -1257,6 +1257,33 @@ impl Project {
         }
         Ok(())
     }
+    // Called on the processing worker's private copy. Publish the entire
+    // project only after the new source passes the portable save budget.
+    #[cfg(windows)]
+    pub(crate) fn with_clip_sample(mut self, index: usize, sample: Sample) -> Result<Self, String> {
+        sample.validate()?;
+        let source = self.audio_clips.get(index).ok_or("Unknown clip.")?.source;
+        if self
+            .audio_clips
+            .iter()
+            .enumerate()
+            .any(|(i, c)| i != index && c.source == source)
+        {
+            let name = self.audio_sources[source].name.clone();
+            self.audio_clips[index].source = self.audio_sources.len();
+            self.audio_sources.push(AudioSource {
+                name,
+                sample: Arc::new(sample),
+            });
+        } else {
+            self.audio_sources[source].sample = Arc::new(sample);
+        }
+        self.audio_clips[index].offset = 0;
+        self.validate()?;
+        self.check_sample_budget()?;
+        Ok(self)
+    }
+
     // A cut may have removed the last reference to the source. Restore it
     // only once even if the clipboard contains several cuts of the same WAV.
     #[cfg(windows)]

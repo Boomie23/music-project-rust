@@ -10,6 +10,8 @@ pub use channels::LiveChannels;
 use channels::{Events, Inputs, Offline};
 mod fx;
 pub use clips::{clip_steps, cut_audio};
+#[cfg(windows)]
+pub use clips::{transform_clip, ClipTransform};
 mod recording;
 pub use recording::{CapturePlan, TakeEdits, Tape};
 mod stems;
