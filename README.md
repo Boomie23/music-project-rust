@@ -277,6 +277,8 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
+Run `cargo test --release --locked --test production -- --ignored --nocapture --test-threads=1` for the offline timing checks on Windows. The 808 rack test covers 13 channels at 64 and 480 frames. Per-block measurements use elapsed time. The full-pass figures include the PCM comparison and show time spent on the rendering thread alongside elapsed time. These totals cannot identify the cause of an individual late block.
+
 The mixer now clears residual values below 1e-20 in the channel filter, EQ and echo feedback. Tests cover a routed percussion hit returning to exact silence at 44.1, 48 and 96 kHz. The Windows demo WAV matched the 29-sound preview byte for byte. Render deadlines still varied on this machine.
 
 The 29-sound Windows build passed 174 tests in debug, release and Nextest, plus 24 plug-in and four output and timing checks. Both editor sizes passed. The driver supplied 480 frames at 48 kHz on Auto. Silent switching showed no estimated underruns. Offline audio matched at all seven tested block sizes. Some blocks ran late, especially at 64 frames during concurrent export. A repeat run also missed 16 of 1,392 deadlines at 480 frames. The driver returned that same buffer size for every F10 request. Live listening and physical latency still need verification.

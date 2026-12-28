@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Add Windows render-thread CPU timing alongside elapsed time for complete benchmark passes. Exercise all nine 808 sounds and four additional instruments in one 13-channel rack. Keep the timing probes in opt-in production tests, outside the audio callback.
+
 - [x] Add Rhythm fill to the Windows Rack. Set hit density, rotation and accents, listen through a temporary pattern, then fill gaps or replace the active channel in one undo step. Tests cover both window sizes, all 256 hit and rotation settings, note limits, tied notes, cancel, transport restoration, save and reopen, and sample-exact preview to WAV.
 
 - [x] Clear subnormal filter tails on channel and bus EQ, the channel low-pass filter and delay feedback. Two regressions first reproduced residual state on silence. All 177 debug tests and strict Clippy passed after the repair. The Windows demo WAV matched the previous preview byte for byte.

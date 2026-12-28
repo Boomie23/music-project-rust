@@ -1261,10 +1261,42 @@ fn reference_mix(p: &Project, name: &str) -> Vec<i16> {
     reference
 }
 
+// Read the render thread's cumulative kernel and user time only at the
+// edges of a benchmark, outside every timed block and the device callback.
+#[cfg(windows)]
+fn render_thread_seconds() -> f64 {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentThread, GetThreadTimes},
+    };
+    let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: the pseudo handle stays on this thread. All four outputs
+    // point to distinct, initialized FILETIME values for the whole call.
+    let ok = unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(
+        ok,
+        0,
+        "GetThreadTimes failed: {}",
+        std::io::Error::last_os_error()
+    );
+    let ticks = |v: FILETIME| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+    (ticks(kernel) + ticks(user)) as f64 / 10_000_000.
+}
+
 fn time_blocks(p: &Project, reference: &[i16], frames: usize) {
     let mut engine = Engine::new(RATE, p);
     let mut timings = Vec::with_capacity(reference.len().div_ceil(2 * frames));
     let mut block = vec![[0.; 2]; frames];
+    #[cfg(windows)]
+    let start = (std::time::Instant::now(), render_thread_seconds());
     for expected in reference.chunks(frames * 2) {
         let begin = std::time::Instant::now();
         for frame in &mut block {
@@ -1276,11 +1308,23 @@ fn time_blocks(p: &Project, reference: &[i16], frames: usize) {
             assert_eq!((*x * 32760.).round() as i16, *y);
         }
     }
+    // The full pass includes PCM checks. Kernel accounting is coarser
+    // than Instant, so it cannot identify why an individual block was late.
+    #[cfg(windows)]
+    let totals = (
+        start.0.elapsed().as_secs_f64(),
+        render_thread_seconds() - start.1,
+    );
     timings.sort_by(f64::total_cmp);
     let n = timings.len();
     println!("{frames:4} frames    {n:5} blocks    mean {:5.2}%    p99 {:5.2}%    p99.9 {:5.2}%    max {:5.2}%    missed {}    exact PCM",
             timings.iter().sum::<f64>()/n as f64,timings[n*99/100],timings[n*999/1000],timings[n-1],
             timings.iter().filter(|x|**x>100.).count());
+    #[cfg(windows)]
+    println!(
+        "    Full pass including PCM checks    wall {:.3} s    thread CPU {:.3} s",
+        totals.0, totals.1
+    );
 }
 
 #[test]
@@ -1311,6 +1355,45 @@ fn short_block_contention() {
         time_blocks(&p, &reference, 64);
         assert!(reference == worker.join().unwrap());
     });
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Measure a populated Windows 808 rack at 64 frames and the observed 480-frame period"]
+fn windows_instrument_rack_budget() {
+    let mut p = Project::starter_808([true; KIT_808.len()]).unwrap();
+    p.tracks.extend(
+        [
+            Sound::FingerBass,
+            Sound::TinePiano,
+            Sound::MutedGuitar,
+            Sound::PulseLead,
+        ]
+        .map(Track::new),
+    );
+    // Trigger every voice at its own root. Stagger retriggers and hammer
+    // velocities to exercise chokes, envelopes and both stereo returns.
+    for (i, track) in p.tracks.iter_mut().enumerate() {
+        track.insert.eq = [-1, 2, 1];
+        track.insert.sends = [15, 20];
+        let pitched = track.sound.melodic();
+        let interval = if pitched { 4 } else { 2 };
+        for step in (i as u8 % interval..STEPS).step_by(interval as usize) {
+            let mut n = Note::new(i, step, track.root(), interval.min(STEPS - step));
+            n.velocity = if step < 8 { 110 } else { 75 };
+            if pitched {
+                n.slide = if step < 8 { 12 } else { -12 };
+            }
+            p.patterns[0].notes.push(n);
+        }
+    }
+    p.arrangement[0][..4].fill(Some(0));
+    let reference = reference_mix(&p, "windows-rack-budget.wav");
+    assert!(reference.iter().any(|&v| v != 0));
+    for frames in [64, 480] {
+        print!("808 rack ");
+        time_blocks(&p, &reference, frames);
+    }
 }
 
 fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {
