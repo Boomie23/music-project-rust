@@ -113,6 +113,7 @@ impl Studio {
             })
         });
         match key {
+            Some(D) => self.rhythm_panel(),
             Some(K) => self.graph.open = !self.graph.open,
             Some(ArrowLeft) => self.rotate_rack(false),
             Some(ArrowRight) => self.rotate_rack(true),

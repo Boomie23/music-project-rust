@@ -153,6 +153,14 @@ enum Name {
     Track(usize),
     Lane(usize),
 }
+#[cfg(windows)]
+struct RhythmPreview {
+    draft: Project,
+    previous_mode: Mode,
+    previous_step: usize,
+    was_running: bool,
+}
+
 struct Studio {
     note_tools: bool,
     automation_open: bool,
@@ -174,6 +182,8 @@ struct Studio {
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
     picker: Option<ui::Picker>,
+    #[cfg(windows)]
+    rhythm_preview: Option<RhythmPreview>,
     #[cfg(windows)]
     samples: ui::SampleBrowser,
     #[cfg(windows)]
@@ -264,6 +274,8 @@ impl Studio {
             plugins: ui::Plugins::default(),
             fx: None,
             picker: None,
+            #[cfg(windows)]
+            rhythm_preview: None,
             #[cfg(windows)]
             samples: ui::SampleBrowser::default(),
             #[cfg(windows)]
@@ -1204,6 +1216,18 @@ impl Studio {
             }
         }
     }
+    fn playback_project(&self) -> &Project {
+        #[cfg(windows)]
+        if let Some(preview) = &self.rhythm_preview {
+            return &preview.draft;
+        }
+        self.fx
+            .as_ref()
+            .map(|fx| &fx.draft)
+            .or(self.recorder.preview.as_ref())
+            .unwrap_or(&self.project)
+    }
+
     fn tick(&mut self, ctx: &egui::Context) {
         // Allow a panic command while a settings panel has keyboard focus.
         if press_modifiers(ctx, egui::Key::H).is_some_and(|m| m.command && !m.alt && !m.shift) {
@@ -1313,6 +1337,10 @@ impl Studio {
         let last_target = self.drop_target.take();
         let last_audio = self.audio_drop.take();
         self.paint(ctx);
+        #[cfg(windows)]
+        if self.picker.is_none() {
+            self.stop_rhythm_preview();
+        }
         if let Some((path, rack)) =
             channel_drop.filter(|_| !self.live.recording() && !self.recorder.open)
         {
@@ -1358,16 +1386,11 @@ impl Studio {
         self.poll_channels();
         if let Some(device) = &self.device {
             self.transport.track = self.track;
+            let audition = self.preview.take();
             let (position, levels, error) = device.update(
-                self.revision.then_some(
-                    self.fx
-                        .as_ref()
-                        .map(|fx| &fx.draft)
-                        .or(self.recorder.preview.as_ref())
-                        .unwrap_or(&self.project),
-                ),
+                self.revision.then(|| self.playback_project()),
                 self.transport,
-                self.preview.take(),
+                audition,
             );
             self.revision = false;
             if self.transport.running {
@@ -1377,6 +1400,8 @@ impl Studio {
                 *level = meter.max(*level * 0.86)
             }
             if let Some(msg) = error {
+                #[cfg(windows)]
+                self.stop_rhythm_preview();
                 self.end_capture();
                 self.stop_preview();
                 self.recorder.message.clone_from(&msg);

@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Add Rhythm fill to the Windows Rack. Set hit density, rotation and accents, listen through a temporary pattern, then fill gaps or replace the active channel in one undo step. Tests cover both window sizes, all 256 hit and rotation settings, note limits, tied notes, cancel, transport restoration, save and reopen, and sample-exact preview to WAV.
+
 - [x] Clear subnormal filter tails on channel and bus EQ, the channel low-pass filter and delay feedback. Two regressions first reproduced residual state on silence. All 177 debug tests and strict Clippy passed after the repair. The Windows demo WAV matched the previous preview byte for byte.
 
 Timed the same release workload in alternating order with the previous and revised mixers. All PCM checks passed. In the 64-frame sweep the old mixer missed 74 and 133 deadlines and the revised mixer missed 213 and 18 out of 10,435 per run. At 480 frames the counts were 1 and 6 versus 10 and 2 out of 1,392. The silence fix is verified. These runs show no consistent timing improvement.

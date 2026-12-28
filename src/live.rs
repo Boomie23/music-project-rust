@@ -291,6 +291,8 @@ impl Live {
 
 impl Studio {
     pub fn silence_notes(&mut self) {
+        #[cfg(windows)]
+        self.stop_rhythm_preview();
         self.finish_take();
         self.end_capture();
         self.stop_preview();

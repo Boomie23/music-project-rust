@@ -26,6 +26,9 @@ $unexpected = Get-ChildItem -LiteralPath $root -Recurse | Where-Object {
 if ($unexpected) { throw 'Unexpected plug-in, library, preset or project inside the portable build.' }
 foreach ($file in 'User-Guide.html','Shortcuts.html') {
     $html = Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding utf8
+    if (!$html.Contains('Ctrl+D · Windows Rack') -or !$html.Contains('Rhythm fill')) {
+        throw "Missing Rhythm fill shortcut in $file"
+    }
     foreach ($key in 'Ctrl+H','Ctrl+F8','Shift+F8','Ctrl+Alt+S','Ctrl+Shift+O','Ctrl+Shift+N','Ctrl+Shift+L','F11','F2 / F3 / F4','Ctrl+U / Ctrl+G','Ctrl+K','Alt+A','Alt+C','Alt+G','Ctrl+R · Windows','Ctrl+Alt+R','Alt+Z','Ctrl+wheel / Shift+wheel') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }

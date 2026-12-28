@@ -32,6 +32,8 @@
 
 **F5 / F6 / F7 / F9** Playlist / Channel Rack / Piano Roll / Mixer.
 
+**Ctrl+D · Windows Rack** Open Rhythm fill for the selected channel.
+
 **Ctrl+K · Windows Rack** Toggle the step graph. Ctrl+Left and Ctrl+Right rotate this channel by one step within the displayed bar.
 
 **F2 / F3 / F4 · Windows** Rename and color the current pattern / search patterns by name, number or channel / create a new pattern. Enter confirms and Esc cancels.
@@ -107,6 +109,12 @@
 **Ctrl+wheel** Zoom the Playlist. Drag the ruler to loop a range. Shift-click selects a bar. Right-click the ruler to clear the loop.
 
 ## Rack and sounds
+
+**Rhythm fill · Windows** Select 808 Hat in F6 and press Ctrl+D. You can also click … beside Fill every 4. Start with Alternating hats or 3-3-2. Set Hits per bar to spread hits evenly over 16 steps. Click a numbered column to rotate the first hit there. Velocity sets the normal hit strength. Choose how often to accent a hit and set its strength separately.
+
+**Listen in pattern** Hear your changes alongside the other channels. Playback starts at the displayed bar and loops the pattern. Adjust the settings while listening. Stop preview returns to the previous position. Esc cancels the draft. Ctrl+H stops all playback.
+
+**Apply rhythm** This bar changes one page. Whole pattern repeats the rhythm on every page. Fill gaps keeps existing notes and skips the steps they cover. Replace notes clears only the selected channel in the chosen range and refuses to split held or tied notes. Check the removal count, then click Apply rhythm. All linked copies update. Ctrl+Z undoes the entire fill.
 
 **Find an instrument** Press F8 and type part of a name. The bank includes 17 pitched instruments and 12 drums. Preview with the arrow keys, add with Enter or replace the selected sound with Shift+Enter.
 

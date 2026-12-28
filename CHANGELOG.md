@@ -2,6 +2,9 @@
 
 ## 0.3.0 · In development
 
+- Press Ctrl+D in the Windows Channel Rack to space, rotate and accent hits. Preview the rhythm with the rest of the pattern before applying it to one bar or all bars.
+- Let silent mixer filters and echo feedback settle to zero.
+
 - Connect pitches in the Windows Piano Roll with Ctrl+Shift+L. The Slide lane shows each bend across the notes, including when zoomed.
 
 - On Windows, start an 808 rack with Ctrl+Shift+N or use F8 → Load 808 Kit to preview and add several sounds to a project in one undoable edit.

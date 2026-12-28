@@ -1443,12 +1443,19 @@ impl Studio {
                 .notes
                 .retain(|n| n.track != self.track);
         }
-        if s.button(
-            rect(s.w - 307. - shift, y, 109., 31.),
-            "Fill every 4",
-            RAISED,
-            FG,
-        ) {
+        let fill = rect(
+            s.w - 307. - shift,
+            y,
+            if cfg!(windows) { 82. } else { 109. },
+            31.,
+        );
+        #[cfg(windows)]
+        if s.small(rect(fill.right() + 2., y, 25., 31.), "…", false)
+            || (s.over(fill) && s.right && self.drag.is_none())
+        {
+            self.rhythm_panel();
+        }
+        if s.button(fill, "Fill every 4", RAISED, FG) {
             #[cfg(windows)]
             self.rack_fill(4);
             #[cfg(not(windows))]

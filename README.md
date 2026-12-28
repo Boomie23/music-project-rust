@@ -73,6 +73,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+Shift+N | Start with all nine 808 channels on Windows |
 | Ctrl+Shift+L | Windows Piano Roll · Slide to the next pitch |
+| Ctrl+D | Windows Channel Rack · Open Rhythm fill |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
@@ -225,6 +226,10 @@ Click **Snap** to cycle between 1/16, 1/8 and 1/4. Ctrl-drag a box around notes 
 Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then paste with Ctrl+V. Ctrl+B duplicates after the end of the selection. Add bars first if there is too little space. Delete removes selected notes. Escape deselects them.
 
 ## Patterns and arrangement
+
+**Rhythm fill on Windows.** In F6 select a channel and press Ctrl+D, click **…** beside **Fill every 4**, or right-click **Fill every 4**. Start with **Alternating hats**, **Offbeat** or **3-3-2**. Spread 1–16 hits evenly, rotate the first hit by clicking its column and set the velocity and accents. **This bar** limits the change to the current Rack page. **Whole pattern** repeats it on every page.
+
+**Listen in pattern** plays the proposed pattern from the displayed bar through the normal mixer. Changes remain temporary until **Apply rhythm**. Stopping the preview or closing the window restores the previous transport. **Fill gaps** skips occupied steps, including held notes. **Replace notes** removes the selected channel's notes in the chosen range and refuses to break ties or notes crossing the range boundary. Linked clips follow the pattern. Ctrl+Z reverses the batch.
 
 **Channel Rack graph on Windows.** Press F6 and click Graph or press Ctrl+K. Edit the current channel and bar with the Velocity, Pitch, Length or Slide graph. Drag across existing notes, Shift-drag to add missing steps, or right-drag to reset a property. A continuous stroke is one undo step. Pitch moves a chord by its lowest note and preserves its intervals. The other lanes set the same value for all notes starting on a step. Length edits use 1–16 steps and stop at the pattern end. Slide uses ±24 semitones.
 

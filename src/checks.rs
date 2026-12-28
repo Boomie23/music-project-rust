@@ -1676,6 +1676,142 @@ fn rack_graph_draws_reverses_resets_and_reopens_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn rhythm_fill_preview_follows_the_draft_and_restores_transport() {
+    let ui = RollScreen::new([1050., 690.]);
+    let mut p = Project::starter_808([true; KIT_808.len()]).unwrap();
+    p.patterns[0].bars = 2;
+    p.arrangement[0][0] = Some(0);
+    let mut a = Studio::new(p.clone(), false);
+    a.transport.mode = Mode::Song;
+    a.transport.running = true;
+    a.seek(6);
+    a.rack_bar = 1;
+    let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, ui.size, name);
+    let open = |a: &mut Studio| {
+        ui.key(a, egui::Key::D, Modifiers::COMMAND);
+        // Supply the initial preview without opening a physical audio output.
+        a.preview_rhythm(vec![Note::new(0, 16, 35, 1)]);
+        assert!(a.transport.running && a.transport.mode == Mode::Pattern(0));
+        assert_eq!(a.step, 16);
+    };
+    open(&mut a);
+    let generation = a.transport.generation;
+    tap(&mut a, "Offbeat");
+    assert_eq!(a.transport.generation, generation);
+    assert_eq!(a.project, p);
+    assert!(!a.dirty && a.undo.is_empty());
+    let draft = a.playback_project().clone();
+    assert_eq!(
+        draft.patterns[0]
+            .notes
+            .iter()
+            .map(|n| n.step)
+            .collect::<Vec<_>>(),
+        [18, 22, 26, 30]
+    );
+    ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(a.playback_project(), &p);
+    assert!(a.transport.running && a.transport.mode == Mode::Song);
+    assert_eq!(a.step, 6);
+    open(&mut a);
+    ui.key(&mut a, egui::Key::H, Modifiers::COMMAND);
+    assert!(!a.transport.running && a.rhythm_preview.is_none());
+    tap(&mut a, "Cancel   Esc");
+    assert!(!a.transport.running && a.project == p);
+    open(&mut a);
+    tap(&mut a, "Offbeat");
+    tap(&mut a, "Apply rhythm");
+    assert!(a.rhythm_preview.is_none() && !a.transport.running);
+    assert!(a.transport.mode == Mode::Song && a.step == 6);
+    assert_eq!(a.project, draft);
+    assert_eq!(a.undo.len(), 1);
+    let path = std::env::temp_dir().join(format!("rhythm-preview-{}.wav", std::process::id()));
+    let mode = Mode::Pattern(0);
+    engine::export(&a.project, mode, &path).unwrap();
+    let mut engine = engine::Engine::new(engine::RATE, &draft);
+    let mut wav = hound::WavReader::open(&path).unwrap();
+    let mut samples = wav.samples::<i16>();
+    let mut audible = false;
+    for _ in 0..engine::boundary(32, engine::RATE, &draft) {
+        for sample in engine.frame(&draft, mode, true) {
+            let recorded = samples.next().unwrap().unwrap();
+            audible |= recorded != 0;
+            assert_eq!(recorded, (sample * 32760.).round() as i16);
+        }
+    }
+    assert!(samples.next().is_none() && audible);
+    drop(wav);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn rhythm_fill_is_scoped_undoable_and_portable_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::starter_808([true; KIT_808.len()]).unwrap();
+        p.patterns[0].bars = 2;
+        p.patterns[0].notes = vec![
+            Note::new(3, 0, 42, 1),
+            Note::new(3, 16, 43, 4),
+            Note::new(3, 16, 45, 1),
+            Note::new(1, 21, 40, 1),
+        ];
+        let mut a = Studio::new(p.clone(), false);
+        a.select(3);
+        a.rack_bar = 1;
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        let open = |a: &mut Studio| ui.key(a, egui::Key::D, Modifiers::COMMAND);
+        tap(&mut a, "…");
+        tap(&mut a, "Whole pattern");
+        tap(&mut a, "Replace notes");
+        tap(&mut a, "Cancel   Esc");
+        assert!(a.picker.is_none() && !a.dirty && a.undo.is_empty());
+        assert_eq!(a.project, p);
+        open(&mut a);
+        tap(&mut a, "3-3-2");
+        tap(&mut a, "Apply rhythm");
+        assert!(a.picker.is_none() && a.dirty && a.undo.len() == 1);
+        let notes = &a.project.patterns[0].notes;
+        assert_eq!(notes[..4], p.patterns[0].notes);
+        assert_eq!(
+            notes[4..]
+                .iter()
+                .map(|n| (n.step, n.velocity))
+                .collect::<Vec<_>>(),
+            [(22, 72), (24, 108), (27, 72), (30, 72)]
+        );
+        assert!(notes[4..]
+            .iter()
+            .all(|n| n.track == 3 && n.key == 42 && n.len == 1));
+        ui.key(&mut a, egui::Key::Z, Modifiers::COMMAND);
+        assert_eq!(a.project, p);
+        open(&mut a);
+        tap(&mut a, "Offbeat");
+        tap(&mut a, "Replace notes");
+        tap(&mut a, "Whole pattern");
+        tap(&mut a, "Apply rhythm");
+        let after = a.project.clone();
+        assert_eq!(a.undo.len(), 1);
+        let notes = &after.patterns[0].notes;
+        assert_eq!(notes[0], p.patterns[0].notes[3]);
+        assert_eq!(
+            notes[1..].iter().map(|n| n.step).collect::<Vec<_>>(),
+            [2, 6, 10, 14, 18, 22, 26, 30]
+        );
+        let file = std::env::temp_dir().join(format!("rack-rhythm-{}.music", std::process::id()));
+        after.save(&file).unwrap();
+        assert_eq!(Project::load(&file).unwrap(), after);
+        std::fs::remove_file(file).unwrap();
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, after);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn rack_graph_rotates_and_fills_only_the_shown_bar_and_preserves_chords() {
     let c = Context::default();
     let mut p = Project::empty();

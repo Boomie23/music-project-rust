@@ -1,17 +1,23 @@
 use super::*;
 use crate::harmony::{Arp, Direction, Scale, Stamp, SCALES};
+mod rhythm;
 
 const PITCHES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
 pub(super) enum Panel {
+    Rhythm(rhythm::Rhythm),
     Guide(Scale),
     Arpeggio(Arp),
     Stamp(Stamp),
 }
 
 impl Studio {
+    pub(super) fn rhythm_panel(&mut self) {
+        self.picker = Some(Picker::music(Panel::Rhythm(Default::default())));
+    }
+
     pub(crate) fn harmony_keys(&mut self, ctx: &egui::Context) -> bool {
         let shortcut = ctx.input(|i| {
             i.events.iter().find_map(|e| match e {
@@ -86,6 +92,7 @@ impl Panel {
     pub(super) fn show(&mut self, app: &mut Studio, ctx: &egui::Context) -> bool {
         let mut close = false;
         let title = match self {
+            Self::Rhythm(_) => "Rhythm fill",
             Self::Guide(_) => "Scale and ghost notes",
             Self::Arpeggio(_) => "Arpeggiator",
             Self::Stamp(_) => "Chord stamp",
@@ -97,6 +104,7 @@ impl Panel {
             .show(ctx, |ui| {
                 ui.set_width(508.);
                 close = match self {
+                    Self::Rhythm(settings) => settings.show(ui, app),
                     Self::Guide(scale) => Self::guide(ui, app, scale),
                     Self::Arpeggio(settings) => Self::arp(ui, app, settings),
                     Self::Stamp(settings) => Self::stamp(ui, app, settings),
