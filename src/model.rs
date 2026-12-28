@@ -82,8 +82,12 @@ pub enum Sound {
     Hat808,
     Open808,
     Cowbell808,
+    FingerBass,
+    TinePiano,
+    MutedGuitar,
+    PulseLead,
 }
-pub const BANK: [Sound; 25] = [
+pub const BANK: [Sound; 29] = [
     Sound::Kick,
     Sound::Snare,
     Sound::Clap,
@@ -109,6 +113,10 @@ pub const BANK: [Sound; 25] = [
     Sound::Hat808,
     Sound::Open808,
     Sound::Cowbell808,
+    Sound::FingerBass,
+    Sound::TinePiano,
+    Sound::MutedGuitar,
+    Sound::PulseLead,
 ];
 /// Bank indices in rack order. Keep the six percussion rows above the basses.
 pub const KIT_808: [usize; 9] = [19, 20, 21, 22, 23, 24, 16, 17, 18];
@@ -150,6 +158,10 @@ impl Sound {
             Self::Hat808 => "808 Hat",
             Self::Open808 => "808 Open Hat",
             Self::Cowbell808 => "808 Cowbell",
+            Self::FingerBass => "Finger Bass",
+            Self::TinePiano => "Tine Piano",
+            Self::MutedGuitar => "Muted Guitar",
+            Self::PulseLead => "Pulse Lead",
         }
     }
     pub fn root(self) -> u8 {
@@ -161,7 +173,8 @@ impl Sound {
             Self::Hat808 => 42,
             Self::Open808 => 46,
             Self::Cowbell808 => 56,
-            Self::Bass | Self::Kick => 36,
+            Self::Bass | Self::Kick | Self::FingerBass => 36,
+            Self::MutedGuitar => 52,
             Self::Hat => 42,
             Self::OpenHat => 46,
             Self::Clap => 39,
@@ -175,6 +188,10 @@ impl Sound {
         matches!(
             self,
             Self::Bass
+                | Self::FingerBass
+                | Self::TinePiano
+                | Self::MutedGuitar
+                | Self::PulseLead
                 | Self::Sub808
                 | Self::Punch808
                 | Self::Dirt808
@@ -729,6 +746,10 @@ impl Track {
                 Sound::Hat808 | Sound::Open808 | Sound::Cowbell808 => 48,
                 Sound::Clap808 | Sound::Snare808 => 62,
                 Sound::Dirt808 => 66,
+                Sound::FingerBass => 72,
+                Sound::TinePiano => 44,
+                Sound::MutedGuitar => 56,
+                Sound::PulseLead => 45,
                 _ => 78,
             },
             pan: 0,
@@ -738,7 +759,12 @@ impl Track {
             echo: if sound.melodic()
                 && !matches!(
                     sound,
-                    Sound::Bass | Sound::Sub808 | Sound::Punch808 | Sound::Dirt808
+                    Sound::Bass
+                        | Sound::Sub808
+                        | Sound::Punch808
+                        | Sound::Dirt808
+                        | Sound::FingerBass
+                        | Sound::MutedGuitar
                 ) {
                 18
             } else {

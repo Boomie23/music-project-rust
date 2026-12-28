@@ -108,6 +108,12 @@
 
 ## Rack and sounds
 
+**Find an instrument** Press F8 and type part of a name. The bank includes 17 pitched instruments and 12 drums. Preview with the arrow keys, add with Enter or replace the selected sound with Shift+Enter.
+
+**Finger Bass and Muted Guitar** Use Finger Bass for rounded low notes and Muted Guitar for short rhythmic chords. Increase note velocity to bring out the pluck. Both start with Echo off.
+
+**Tine Piano and Pulse Lead** Try Tine Piano for chords with a metallic attack and gentle tremolo. Increase velocity for a brighter strike. Pulse Lead holds its tone for long notes. Try Ctrl+Shift+L in the Windows Piano Roll to connect pitches.
+
 **Load 808 Kit · Windows** Click Load… above the Browser drums, right-click New or use F8 → Load 808 Kit. Click Preview to hear a sound. Choose Drums only, Basses only or tick individual rows. Add to rack keeps your current music. If the selection exceeds the available slots, uncheck a few sounds. Ctrl+Z removes the whole batch. Esc cancels.
 
 **808 Starter** Choose New 808 project in the kit window to start with only the checked sounds. Unsaved changes get a save prompt. The project starts with an empty one-bar pattern at 140 BPM. Click the kick row to add steps, then select a bass and press F7 to draw notes. Save with Ctrl+S.

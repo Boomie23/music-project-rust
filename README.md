@@ -28,7 +28,9 @@ On Windows, **Ctrl+Shift+N** opens a blank **808 Starter** at 140 BPM with six d
 
 To keep your current beat, open **F8 → Load 808 Kit** or click **Load…** above the Browser drums. Preview individual sounds, select a subset and click **Add to rack**. The entire selection must fit within 16 channels. Ctrl+Z removes the batch in one step. **New 808 project** starts fresh with just your selection and offers to save any unsaved changes first.
 
-The Browser has 25 built-in sounds, with 13 pitched voices and 12 drum sounds. Click **808 Kit** above the drums to switch between drum banks and bring the new basses to the top. F8 searches all sounds in either bank. Click a sound to preview, click + to add a channel, or right-click to replace the selected channel's sound. Projects support up to 16 channels. Use the mouse wheel over the rack or mixer to see additional channels.
+The Browser has 29 built-in sounds, with 17 pitched voices and 12 drum sounds. Click **808 Kit** above the drums to switch between drum banks and bring the new basses to the top. F8 searches all sounds in either bank. Click a sound to preview, click + to add a channel, or right-click to replace the selected channel's sound. Projects support up to 16 channels. Use the mouse wheel over the rack or mixer to see additional channels.
+
+Search **F8** for **Finger Bass** for a round plucked low end, **Tine Piano** for ringing chords, **Muted Guitar** for short rhythmic stabs or **Pulse Lead** for a sustained synth melody. These synthesized instruments work with the Piano Roll, Slide to next, project saves and stereo export. Use Save As before using these sounds in a project you also need to open in older builds.
 
 **808 Kit** includes 808 Kick, Snare, Clap, Hat, Open Hat and Cowbell. Play 808 Sub for a smooth sustained low end, 808 Punch for a harder pitch drop or 808 Dirt for a saturated bass. They follow Piano Roll pitch and slides. New bass channels share choke group 8 and the two new hats share group 7. Turn Choke off for overlapping parts. Replacing a sound retains existing mixer settings. The original 808 Bass is unchanged.
 
@@ -186,7 +188,7 @@ Long notes remain editable in pieces of up to eight bars. Contiguous pieces on t
 
 SONG retains controller changes and pitch bends per imported part at their absolute song positions. Playback applies MIDI volume, expression, pan, sustain and melodic pitch bend (±2 semitones). Other CC numbers pass through to MIDI export. The file limit is 32,768 controller messages after splitting parts. Moving a clip leaves its song-level controls and tempo markers in place. PAT excludes song-level events.
 
-Keys, Bass, Pluck, Pad, Saw and Bell use zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Marimba, Tonewheel Organ, Reed Flute and Warm Strings use 12, 16, 73 and 48 respectively. Other imported programs use Keys for playback and keep their original program number for export until you replace the sound. Program changes create separate parts for new notes within each track and MIDI channel. Channel 10 separates percussion by key.
+Keys, Bass, Pluck, Pad, Saw and Bell use zero-based General MIDI programs 0, 38, 45, 89, 81 and 14. Marimba, Tonewheel Organ, Reed Flute and Warm Strings use 12, 16, 73 and 48 respectively. Finger Bass, Tine Piano, Muted Guitar and Pulse Lead use 33, 4, 28 and 80. Unmapped programs use Keys for playback and keep their original program number for export until you replace the sound. Program changes create separate parts for new notes within each track and MIDI channel. Channel 10 separates percussion by key.
 
 The project limits apply after separating parts, including 16 channels, pitches C0–B7, 4,096 notes per pattern and 128 bars. Export reserves channel 10 for percussion, leaving 15 pitched channels. Overlapping copies of the same pitch on one channel can have ambiguous durations in MIDI. The importer pairs them in onset order.
 
@@ -269,6 +271,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The 29-sound Windows build passed 174 tests in debug, release and Nextest, plus 24 plug-in and four output and timing checks. Both editor sizes passed. The driver supplied 480 frames at 48 kHz on Auto. Silent switching showed no estimated underruns. Offline audio matched at all seven tested block sizes. Some blocks ran late, especially at 64 frames during concurrent export. A repeat run also missed 16 of 1,392 deadlines at 480 frames. The driver returned that same buffer size for every F10 request. Live listening and physical latency still need verification.
 
 The 808 Kit build passed 167 tests in debug, release and Nextest, 24 plug-in checks, four timing and silent device checks, formatting and strict Clippy. All 25 voices worked through the preview engine. The new sounds reopened and matched offline WAV output. One block ran late during simultaneous export at 64 frames. Use Auto on this PC. Audible playback and physical latency still need verification.
 

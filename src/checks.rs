@@ -1350,6 +1350,19 @@ fn instrument_pages_and_picker_reach_the_entire_bank() {
         assert_eq!(a.project, original);
         tap(&mut a, pos2(145., 180. + row * 6.));
         assert_eq!(a.instrument_scroll, 0);
+        for kit in [false, true] {
+            if kit {
+                tap_label(&mut a, &ctx, size, "808 Kit");
+            }
+            for _ in 0..3 {
+                tap(&mut a, pos2(178., 180. + row * 6.));
+            }
+            assert_eq!(a.instrument_scroll, 11);
+            tap(&mut a, pos2(175., 196. + row * 11.5));
+            assert_eq!(a.project.tracks.last().unwrap().sound, Sound::PulseLead);
+            a.travel(false);
+            assert_eq!(a.project, original);
+        }
         for sound in &BANK[12..] {
             press(&mut a, &ctx, egui::Key::F8, Modifiers::NONE);
             frame(&mut a, &ctx, vec![Event::Text(sound.name().into())], size);

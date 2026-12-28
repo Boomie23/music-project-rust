@@ -34,6 +34,10 @@ fn program_changes_apply_at_note_on_and_round_trip() {
         Sound::Organ,
         Sound::Flute,
         Sound::Strings,
+        Sound::FingerBass,
+        Sound::TinePiano,
+        Sound::MutedGuitar,
+        Sound::PulseLead,
     ] {
         let track = p.tracks.len();
         p.tracks.push(Track::new(sound));

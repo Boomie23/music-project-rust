@@ -238,6 +238,10 @@ impl Voice {
             Sound::Sub808 => 0.32,
             Sound::Punch808 => 0.14,
             Sound::Dirt808 => 0.23,
+            Sound::FingerBass => 0.14,
+            Sound::TinePiano => 0.37,
+            Sound::MutedGuitar => 0.078,
+            Sound::PulseLead => 0.11,
             Sound::Sample => t.source(zone).map_or(0., |s| {
                 (region.stop(s.pcm.len()) - region.start as usize) as f32 / s.rate as f32 / pitch
             }),
@@ -350,6 +354,38 @@ impl Voice {
                     let b = a + 0.75 * (1. - (-100. * time).exp());
                     (1.47 * b.sin() + 0.26 * (b * 2.).sin() + 0.13 * (b * 3.).sin()).tanh()
                         * (-0.63 * time).exp()
+                }
+                Sound::FingerBass => {
+                    // A rounded fundamental under a much shorter string attack.
+                    let body = 0.72 * partial(1.) + 0.17 * partial(2.001);
+                    let pluck =
+                        0.22 * partial(3.003) + 0.13 * partial(4.01) + 0.085 * partial(6.018);
+                    body * (-1.6 * time).exp() + self.gain * pluck * (-15. * time).exp()
+                }
+                Sound::TinePiano => {
+                    // A harder hammer strike excites the inharmonic tine modes.
+                    let tine = 0.62 * partial(1.) + 0.13 * partial(1.002);
+                    let strike = 0.21 * partial(2.) + 0.19 * partial(4.08) + 0.12 * partial(6.91);
+                    let tremolo = 0.94 + 0.06 * (TAU * 4.3 * time).sin();
+                    (tine * (-1.1 * time).exp() + self.gain * strike * (-8.8 * time).exp())
+                        * tremolo
+                }
+                Sound::MutedGuitar => {
+                    let string = 0.55 * partial(1.) + 0.3 * partial(2.002) + 0.19 * partial(3.006)
+                        - 0.11 * partial(5.024);
+                    let pick = 0.24 * partial(7.05) + 0.16 * partial(10.13);
+                    string * (-11. * time).exp() + self.gain * pick * (-74. * time).exp()
+                }
+                Sound::PulseLead => {
+                    // Odd harmonics carry the square tone. Slowly introduce
+                    // even harmonics to vary its timbre without bending pitch.
+                    let pulse = partial(1.)
+                        + partial(3.) / 3.
+                        + partial(5.) / 5.
+                        + partial(7.) / 7.
+                        + partial(9.) / 9.;
+                    let motion = 0.12 + 0.16 * (TAU * 1.7 * time).sin();
+                    0.68 * pulse + motion * (partial(2.) - 0.45 * partial(4.))
                 }
                 Sound::Keys => {
                     (0.62 * (a + 0.8 * (-4.8 * time).exp() * (2.001 * a).sin()).sin()

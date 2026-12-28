@@ -4,13 +4,15 @@ The first target is a native Windows beat studio that can turn an idea into a sa
 
 ## Version control
 
+The active repository is [Boomie23/music-project-rust](https://github.com/Boomie23/music-project-rust) on the `rust` remote. Its main branch is public. The 12 commits through `47da775` passed the [Windows build](https://github.com/Boomie23/music-project-rust/actions/runs/52364862204) and [Linux preview build](https://github.com/Boomie23/music-project-rust/actions/runs/52364862268). Local Windows previews carry their own commit IDs.
+
 The local baseline tag `v0.2.1` points to `541839e`. Before the 0.3 work, local and remote main matched at `a39065c`. A separate checkout rebuilt offline and passed 76 regular release tests. F1 and the Windows package identify the version and commit. See [rollback instructions](README.md#version-control-and-rollback).
 
 ## Feature priorities beyond the original milestones
 
 Use the FL Studio workflow as the feature target and LYNX as the upstream rewrite reference. The percentages below cover only the initial milestones. Track broader coverage by working user tasks and their tests.
 
-1. Instruments and sampling. The bank now includes 13 pitched voices and 12 drum sounds. Sampler playback now supports non-destructive trim, root notes, reverse, one shot, gate, loop and ping-pong. Both editor sizes passed trim, cancel, apply and undo tests. Equal slicing maps up to 16 regions to consecutive notes on one channel. A stereo slice test verified project reopening and exact playback-to-WAV agreement. Detect hits and draggable boundaries support uneven slices. Detection uses amplitude rises and can miss overlapping attacks. A base WAV and up to 15 extra WAVs can share one channel with key ranges, velocity layers and independent playback settings. Tests cover multi-file drops, undo, both editor sizes, zone priority, portable presets and exact export playback.
+1. Instruments and sampling. The bank now includes 17 pitched voices and 12 drum sounds. Sampler playback supports non-destructive trim, root notes, reverse, one shot, gate, loop and ping-pong. Both editor sizes passed trim, cancel, apply and undo tests. Equal slicing maps up to 16 regions to consecutive notes on one channel. A stereo slice test verified project reopening and exact playback-to-WAV agreement. Detect hits and draggable boundaries support uneven slices. Detection uses amplitude rises and can miss overlapping attacks. A base WAV and up to 15 extra WAVs can share one channel with key ranges, velocity layers and independent playback settings. Tests cover multi-file drops, undo, both editor sizes, zone priority, portable presets and exact export playback.
 2. Arrangement. Playlist lanes accept WAV drops, moves, copies, splits and clip settings for fades, gain, offset, length and mixer routing. A 44.1 kHz file split across a tempo change matched the unsplit mix at the 48 kHz export rate. The Playlist and Mixer share SONG volume and pan lanes. Headless checks at both editor sizes cover drawing, erasing and one undo per stroke.
 3. Mixing and plug-ins. Each mixer channel has ten reorderable internal effect slots with bypass, wet blend and per-slot SONG automation. F11 adds one external instrument and up to ten source effects per channel, plus the master processor. Channels can feed other channels for nested groups. The output menu rejects cycles and the final bus stem includes routed sources once. Channel plug-ins use separate workers and delay compensation for live and offline audio.
 4. Production workflow. Piano Roll Tools adds quantize, legato, chop, timing and pitch reflection, eight chord shapes and two strum directions. Windows now has sample browsing, project history, numbered saves and deferred recovery. Verify each feature through playback, save, reopen and export.
@@ -25,11 +27,17 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+The 29-sound build passed formatting, strict Clippy, 174 tests in debug, release and Nextest, the release build and 28 separate host, device and timing checks. Both editor sizes reached all instruments. Project reopening, stereo export, MIDI programs and pitch slides passed. Three silent routes used 480 frames at 48 kHz with no estimated underruns.
+
+All seven offline block sizes matched the reference PCM. The first run missed 24, 2, 8 and 4 deadlines at 64, 128, 256 and 512 frames respectively. It missed none at 480, 1024 or 2048. A separate 64-frame comparison missed 13 of 10,435 blocks alone and 54 during concurrent export. On repeat, the seven block sizes missed 29, 1, 5, 16, 6, 2 and 0 deadlines in ascending order. The 64-frame comparison missed 28 alone and 90 with WAV export. Timing at the driver's 480 frames also varied. Keep driver and physical loopback checks open.
+
+- [x] Add Finger Bass, Tine Piano, Muted Guitar and Pulse Lead with velocity response, pitch slides and General MIDI program mappings. Keep the 16-channel project limit separate from the 29 Browser sounds.
+
 - [x] Add Slide to next for Windows Piano Roll bass lines and other pitched built-ins. Connect selected notes to the next channel start, show pitch changes on the grid and keep the result editable as ordinary lengths and slides. Keep the destination attack and reject ambiguous targets or out-of-range bends in one operation.
 
 - [x] Start a blank 808 rack or preview and add a custom subset to the current project. Both editor sizes passed cancel, undo, redo, channel capacity and unsaved project checks. Reopening the starter and rendering all nine voices matched the original stereo playback sample for sample.
 
-- [x] Add an original synthesized 808 bank with Sub, Punch and Dirt basses plus six drum voices. Keep the existing Bass sound. Prepare independent previews before the audio callback to support more than 16 sounds without changing the project's 16-channel limit. The current bank has 13 pitched voices and 12 drums.
+- [x] Add an original synthesized 808 bank with Sub, Punch and Dirt basses plus six drum voices. Keep the existing Bass sound. Prepare independent previews before the audio callback to support more than 16 sounds without changing the project's 16-channel limit.
 
 The Windows 808 build passed formatting, strict Clippy, 167 tests in debug, release and Nextest, the release build, 24 plug-in checks and four device and timing checks. Both editor sizes passed. Preview tests exercised all 25 bank entries. Bass tests covered octave tuning and slides. New voices matched playback after reopening and export. Silent switching showed no estimated underruns. All seven render sizes matched the reference without missed deadlines. Concurrent export missed 1 of 10,435 deadlines at 64 frames. Listening tests remain open.
 
@@ -57,7 +65,7 @@ Silent output and switching between two Windows endpoints reported 480 frames at
 
 ## Windows development · December 27, 2026
 
-Feature development has resumed exclusively on Windows. The private Rust repository is the active upstream for this checkout. The previous Windows and Linux builds of e4cff2e passed on GitHub.
+Feature development has resumed exclusively on Windows. The previous Windows and Linux builds of e4cff2e passed on GitHub.
 
 - [x] Add a local WAV browser with pinned folders, search, dry preview, waveform, background loading and one-step add or replace. Headless checks at 1050 × 690 and 1280 × 820 cover cancellation, invalid files, a full rack and undo. A stereo sample reopened and rendered after removing the source. Check audible previews on a physical output.
 - [x] Place WAVs from the browser directly on the Playlist with Ctrl+Enter. Shift-click shares the embedded audio across placements and adjusts the clip length for local tempo. Each placement takes one undo step.
@@ -184,4 +192,4 @@ One stereo CLAP or VST3 master processor runs in an isolated worker with bounded
 
 The third Windows preview passed formatting, strict Clippy, 124 debug and 124 release tests, Nextest, 23 separate release hosting tests and four release timing and device checks. See the Linux preview checkpoint above for the latest cross-platform regression totals. The demo WAV measured 48 kHz stereo, 13.913 seconds and a peak of 30,128 on the 16-bit scale. The development executable and WAV are in the ignored target directory.
 
-Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing. Keep the repository private until its owner chooses to publish it.
+Before a wider release, test the Windows package on a clean machine, verify keyboard access and display scaling, audit third-party notices and add signing.

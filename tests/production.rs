@@ -1611,6 +1611,68 @@ fn kit_808_pitch_octaves_slides_and_choke_defaults() {
 }
 
 #[test]
+fn new_pitched_voices_follow_octaves_dynamics_and_decay() {
+    let voices = [
+        Sound::FingerBass,
+        Sound::TinePiano,
+        Sound::MutedGuitar,
+        Sound::PulseLead,
+    ];
+    for sound in voices {
+        let mut p = Project::empty();
+        let mut track = Track::new(sound);
+        track.echo = 0;
+        p.tracks = vec![track];
+        let render = |key, velocity, slide, rate| {
+            let mut e = Engine::new(rate, &p);
+            e.trigger(
+                &p,
+                Note {
+                    velocity,
+                    slide,
+                    ..Note::new(0, 0, key, if slide == 0 { 16 } else { 3 })
+                },
+            );
+            (0..rate / 2)
+                .map(|_| {
+                    let stereo = e.frame(&p, Mode::Pattern(0), false);
+                    assert!(stereo.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+                    stereo[0]
+                })
+                .collect::<Vec<_>>()
+        };
+        let rms =
+            |data: &[f32]| (data.iter().map(|x| x * x).sum::<f32>() / data.len() as f32).sqrt();
+        for (key, hz) in [(69, 440.), (81, 880.)] {
+            let wave = render(key, 120, 0, RATE);
+            let energy = |frequency: f32| {
+                let mut re = 0.;
+                let mut im = 0.;
+                for (i, &v) in wave[..RATE as usize / 10].iter().enumerate() {
+                    let phase = std::f32::consts::TAU * frequency * i as f32 / RATE as f32;
+                    re += v * phase.cos();
+                    im += v * phase.sin();
+                }
+                re * re + im * im
+            };
+            assert!(energy(hz) > 25. * energy(hz * 0.75), "{sound:?} at {hz} Hz");
+            let attack = rms(&wave[..2400]);
+            assert!(attack > 0.01 && attack > 2. * rms(&render(key, 40, 0, RATE)[..2400]));
+            let tail = rms(&wave[21600..]);
+            match sound {
+                Sound::MutedGuitar => assert!(tail < 0.04 * attack),
+                Sound::PulseLead => assert!(tail > 0.8 * attack),
+                _ => assert!(tail > 0.25 * attack && tail < 0.85 * attack),
+            }
+        }
+        // The highest key bent up two octaves crosses partial cutoffs.
+        for rate in [44100, 96000] {
+            render(107, 127, 24, rate);
+        }
+    }
+}
+
+#[test]
 fn expanded_instruments_keep_their_voice_on_reopen_and_render() {
     let path = temp("voices.music");
     let wav = temp("voices.wav");
