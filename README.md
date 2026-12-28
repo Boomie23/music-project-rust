@@ -66,6 +66,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. Use Detect hits or drag individual slice boundaries. |
 | Ctrl+R on Windows | Export the Playlist ruler selection to a stereo WAV. Shift-click the ruler for a single bar. |
+| Ctrl+Alt+R on Windows | Resample the pattern or selected song bars to a new sampler channel. Right-click Export WAV for the same action. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
@@ -235,6 +236,10 @@ In the Playlist, paint on empty space, drag a clip to move it, or double-click t
 
 **Export a section on Windows.** Click Loop WAV beside the ruler or press Ctrl+R. The saved WAV starts and ends at the selected bar boundaries. Earlier notes and effect tails carry into the first bar. The file ends exactly at the selection, with no added fade or extra tail. The renderer processes the lead-in and may process the entire song when plug-ins are active. Ctrl+E still exports the whole song in SONG or the current pattern in PAT.
 
+**Resample to the Channel Rack.** On Windows, press Ctrl+Alt+R or right-click Export WAV. PAT captures the current pattern. In SONG, first select bars on the Playlist ruler. You can also click Resample beside the loop range. The new one-shot sampler contains the exported stereo mix at 48 kHz, including active effects. No trigger notes are added. Playback stops when the sampler opens. Use Sound to trim or slice the result. Playing it through the mixer applies effects again. Solo settings still apply.
+
+Resampling needs a free channel and up to 30 seconds of non-silent audio. Esc cancels the worker and Ctrl+Z removes the added channel. The sampler is embedded in the project. Its size counts toward the portable project limit.
+
 **Fit or reverse a Windows audio clip.** Double-click the waveform, set the source offset and choose a length in steps or bars. **Fit to length** stretches the source from that offset, using up to the original placement length as input. It aims to keep pitch while matching the current song grid, including tempo changes. Use 50–200% with at least 40 ms of input and at most 30 seconds of output. **Reverse audio** reverses the available audio inside the chosen length. **Apply clip** edits placement settings without processing the waveform.
 
 Fit and Reverse commit an independent 48 kHz sample to that placement. They also apply the draft gain, routing and fades, which remain editable. Audio outside the processed region is excluded from that copy. Other placements and the original WAV on disk stay intact. Esc cancels pending work. Ctrl+Z reverses one application. Later tempo changes may require another fit. Extreme stretches can soften attacks or introduce artifacts.
@@ -250,6 +255,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The Windows resampling update passed 162 tests in debug and release, formatting, strict Clippy and 18 local host checks. Captures match exported audio including the VST3 test instrument and CLAP channel and master effects.
 
 Windows Playlist effect automation passed 159 debug tests, formatting and strict Clippy. The range tests include mismatched paste lengths, removed plug-ins and the full 128-bar timeline.
 

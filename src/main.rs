@@ -156,6 +156,8 @@ struct Studio {
     clip_edit: Option<(usize, AudioClip)>,
     #[cfg(windows)]
     clip_process: ui::ClipProcess,
+    #[cfg(windows)]
+    resampling: Option<ui::Resampling>,
     clip_waves: ui::ClipWaves,
     #[cfg(windows)]
     clips: ui::ClipEditor,
@@ -243,6 +245,8 @@ impl Studio {
             clip_edit: None,
             #[cfg(windows)]
             clip_process: Default::default(),
+            #[cfg(windows)]
+            resampling: None,
             clip_waves: Default::default(),
             #[cfg(windows)]
             clips: Default::default(),
@@ -542,6 +546,7 @@ impl Studio {
         #[cfg(windows)]
         {
             self.roll.guide = Default::default();
+            self.resampling = None;
             self.clip_process = Default::default();
             self.roll.window = Default::default();
             self.graph = Default::default();
@@ -569,6 +574,16 @@ impl Studio {
         #[cfg(windows)]
         {
             self.projects.open
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+    fn is_resampling(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.resampling.is_some()
         }
         #[cfg(not(windows))]
         {
@@ -905,6 +920,13 @@ impl Studio {
         let cmd = ctx.input(|i| i.modifiers.command);
         let key = |k| ctx.input(|i| i.key_pressed(k));
         #[cfg(windows)]
+        if self.resampling.is_some() {
+            if key(Escape) {
+                self.cancel_resample();
+            }
+            return;
+        }
+        #[cfg(windows)]
         if self.projects.open {
             if key(Escape) {
                 self.projects.open = false;
@@ -1039,6 +1061,8 @@ impl Studio {
                     }
                 }
                 O => self.act(Action::Load),
+                #[cfg(windows)]
+                R if m.alt && !m.shift && self.drag.is_none() => self.resample(),
                 #[cfg(windows)]
                 R if !m.alt && !m.shift && self.drag.is_none() => self.export_loop(),
                 E => self.act(if m.alt {
@@ -1184,6 +1208,7 @@ impl Studio {
             #[cfg(windows)]
             {
                 self.projects.open = false;
+                self.cancel_resample();
             }
             self.live.dialog = false;
             self.audio.open = false;
@@ -1214,6 +1239,7 @@ impl Studio {
         let mut channel_drop = None;
         if self.confirm.is_none()
             && !self.history_open()
+            && !self.is_resampling()
             && !self.recorder.open
             && !self.audio.open
             && self.picker.is_none()

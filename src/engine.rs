@@ -1270,24 +1270,7 @@ fn write_mix_wav(
     channels: Option<crate::host::Channels>,
     bars: Option<(usize, usize)>,
 ) -> Result<(), String> {
-    let total = render_frames(p, mode)?;
-    let (first, end) = if let Some((a, b)) = bars {
-        if a >= b || b > p.bars() {
-            return Err("Select one or more bars inside the Playlist.".into());
-        }
-        let at = |bar| song_boundary(bar * STEPS as usize, RATE, p);
-        (at(a), at(b))
-    } else {
-        (0, total)
-    };
-    // Keep the full input available to hosted processors with lookahead,
-    // including the rest of the block that straddles the selection's end.
-    let frames = if channels.is_some() || p.active_effect().is_some() {
-        total
-    } else {
-        end
-    };
-    let mut sources = Offline::new(p, frames, channels)?;
+    let plan = MixPlan::new(p, mode, bars)?;
     atomic_write(path, |out| {
         let spec = hound::WavSpec {
             channels: 2,
@@ -1296,29 +1279,135 @@ fn write_mix_wav(
             sample_format: hound::SampleFormat::Int,
         };
         let mut writer = hound::WavWriter::new(out, spec).map_err(err)?;
-        let mut engine = Engine::new(RATE, p);
-        let mut frame = 0;
-        render_mix(
+        plan.render(
             p,
-            frames,
             session,
-            |_| Ok(engine.mix_frame(p, mode, true, None, Offline::next(&mut sources, p, mode)?)),
-            |output| {
-                let keep = (first..end).contains(&frame);
-                frame += 1;
-                if !keep {
-                    return Ok(());
-                }
-                for value in output {
-                    writer
-                        .write_sample((value * 32760.).round() as i16)
-                        .map_err(err)?
+            channels,
+            |_| true,
+            |frame| {
+                for value in frame {
+                    writer.write_sample(value).map_err(err)?;
                 }
                 Ok(())
             },
         )?;
         writer.finalize().map_err(err)
     })
+}
+
+/// Identical mixing, clock, compensation and conversion for files and
+/// resampling. The worker emits only the requested section of the mix.
+struct MixPlan {
+    mode: Mode,
+    first: u64,
+    end: u64,
+    total: u64,
+}
+
+impl MixPlan {
+    fn new(p: &Project, mode: Mode, bars: Option<(usize, usize)>) -> Result<Self, String> {
+        let total = render_frames(p, mode)?;
+        let (first, end) = if let Some((a, b)) = bars {
+            if mode != Mode::Song || a >= b || b > p.bars() {
+                return Err("Select one or more bars inside the Playlist.".into());
+            }
+            let at = |bar| song_boundary(bar * STEPS as usize, RATE, p);
+            (at(a), at(b))
+        } else {
+            (0, total)
+        };
+        Ok(Self {
+            mode,
+            first,
+            end,
+            total,
+        })
+    }
+
+    fn render(
+        self,
+        p: &Project,
+        session: Option<Session>,
+        channels: Option<crate::host::Channels>,
+        mut progress: impl FnMut(u8) -> bool,
+        mut emit: impl FnMut([i16; 2]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Self {
+            mode,
+            first,
+            end,
+            total,
+        } = self;
+        // Process the full input for plug-ins with lookahead, including the
+        // rest of the block that straddles the selection's end.
+        let frames = if channels.is_some() || p.active_effect().is_some() {
+            total
+        } else {
+            end
+        };
+        let mut sources = Offline::new(p, frames, channels)?;
+        let mut engine = Engine::new(RATE, p);
+        let mut frame = 0;
+        render_mix(
+            p,
+            frames,
+            session,
+            |at| {
+                if at.is_multiple_of(4096) && !progress((at * 100 / frames) as u8) {
+                    return Err("Resampling cancelled.".into());
+                }
+                Ok(engine.mix_frame(p, mode, true, None, Offline::next(&mut sources, p, mode)?))
+            },
+            |output| {
+                let keep = (first..end).contains(&frame);
+                frame += 1;
+                if !keep {
+                    return Ok(());
+                }
+                emit(output.map(|value| (value * 32760.).round() as i16))
+            },
+        )?;
+        if !progress(100) {
+            return Err("Resampling cancelled.".into());
+        }
+        Ok(())
+    }
+}
+
+/// Render directly into a portable stereo sample. No temporary file or
+/// triggering note is created. The caller publishes only a completed result.
+#[cfg(windows)]
+pub fn resample_mix(
+    p: &Project,
+    mode: Mode,
+    bars: Option<(usize, usize)>,
+    session: Option<Session>,
+    channels: Option<crate::host::Channels>,
+    progress: impl FnMut(u8) -> bool,
+) -> Result<Sample, String> {
+    if mode == Mode::Song && bars.is_none() {
+        return Err("Select bars on the Playlist ruler to resample.".into());
+    }
+    let plan = MixPlan::new(p, mode, bars)?;
+    let length = (plan.end - plan.first) as usize;
+    if length > RATE as usize * 30 {
+        return Err("Resample up to 30 seconds. Choose a shorter section.".into());
+    }
+    let mut sample = Sample {
+        rate: RATE,
+        pcm: Vec::with_capacity(length),
+        right: Vec::with_capacity(length),
+    };
+    plan.render(p, session, channels, progress, |[l, r]| {
+        sample.pcm.push(l);
+        sample.right.push(r);
+        Ok(())
+    })?;
+    if !sample.pcm.iter().chain(&sample.right).any(|&v| v != 0) {
+        return Err("This mix is silent. Check the selection, mutes and levels.".into());
+    }
+    sample.validate()?;
+    Ok(sample)
 }
 
 #[test]

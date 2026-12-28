@@ -200,6 +200,64 @@ fn press(a: &mut Studio, c: &Context, key: egui::Key, modifiers: Modifiers) {
 
 #[cfg(windows)]
 #[test]
+fn resample_to_rack_supports_pattern_selection_cancel_and_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.tempo = 240;
+        p.arrangement[0][0] = Some(0);
+        p.arrangement[0][1] = Some(0);
+        p.patterns[0].notes.push(Note::new(0, 2, 60, 1));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let shortcut =
+            |a: &mut Studio| ui.key(a, egui::Key::R, Modifiers::COMMAND | Modifiers::ALT);
+        let wait = |a: &mut Studio| {
+            let start = std::time::Instant::now();
+            while a.is_resampling() {
+                ui.send(a, vec![], Modifiers::NONE);
+                assert!(start.elapsed() < Duration::from_secs(15));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        shortcut(&mut a);
+        assert!(!a.is_resampling() && a.status.contains("ruler"));
+        a.transport.song_loop = Some((1, 2));
+        tap_label(&mut a, &ui.ctx, size, "Resample");
+        wait(&mut a);
+        assert!(a.view == View::Rack);
+        assert_eq!(a.track, p.tracks.len());
+        assert_eq!(a.undo.len(), 1);
+        assert_eq!(
+            a.project.tracks[a.track].sample.as_ref().unwrap().pcm.len(),
+            48000
+        );
+        assert_eq!(a.project.patterns, p.patterns);
+        a.travel(false);
+        assert!(a.project == p);
+        a.goto(View::Piano);
+        shortcut(&mut a);
+        wait(&mut a);
+        assert_eq!(a.project.tracks.len(), p.tracks.len() + 1);
+        a.travel(false);
+        a.resample();
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert!(!a.is_resampling() && a.project == p && a.undo.is_empty());
+        a.resample();
+        a.project.master = 15;
+        wait(&mut a);
+        assert_eq!(a.project.master, 15);
+        assert_eq!(a.project.tracks.len(), p.tracks.len());
+        a.project
+            .tracks
+            .resize_with(MAX_TRACKS, || Track::new(Sound::Keys));
+        shortcut(&mut a);
+        assert!(!a.is_resampling() && a.undo.is_empty() && a.status.contains("free channel"));
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_loop_wav_shortcut_button_and_worker_at_both_sizes() {
     for size in [[1050., 690.], [1280., 820.]] {
         let c = Context::default();

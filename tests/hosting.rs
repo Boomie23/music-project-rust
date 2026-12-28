@@ -401,6 +401,11 @@ fn playlist_loop_wav_trims_after_channel_and_master_compensation() {
     let at = |step| engine::song_boundary(step, RATE, &p) as usize * 2;
     assert!(selected.iter().any(|&v| v != 0));
     assert!(selected == full[at(16)..at(32)]);
+    let captured =
+        engine::resample_mix(&p, Mode::Song, Some((1, 2)), master(), hosts(), |_| true).unwrap();
+    assert!(captured.pcm.iter().eq(selected.iter().step_by(2)));
+    assert!(captured.right.iter().eq(selected.iter().skip(1).step_by(2)));
+    assert!(engine::resample_mix(&p, Mode::Song, Some((1, 2)), None, hosts(), |_| true).is_err());
     assert!(engine::export_song_range(&p, (1, 2), &file, None, hosts()).is_err());
     assert!(pcm() == selected);
     assert!(engine::export_song_range(&p, (1, 2), &file, master(), None).is_err());

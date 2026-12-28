@@ -13,7 +13,11 @@ mod music_tools;
 mod patterns;
 mod piano;
 #[cfg(windows)]
+mod resample;
+#[cfg(windows)]
 pub(super) use graph::RackGraph;
+#[cfg(windows)]
+pub(crate) use resample::Resampling;
 mod picker;
 pub(super) use picker::Picker;
 #[cfg(windows)]
@@ -299,6 +303,7 @@ impl Studio {
                     ui,
                     self.confirm.is_some()
                         || self.history_open()
+                        || self.is_resampling()
                         || self.help
                         || self.live.dialog
                         || self.audio.open
@@ -518,6 +523,11 @@ impl Studio {
     }
 
     fn modal(&mut self, ctx: &egui::Context) {
+        #[cfg(windows)]
+        if self.resampling.is_some() {
+            self.resample_panel(ctx);
+            return;
+        }
         #[cfg(windows)]
         if self.projects.open {
             self.project_history_panel(ctx);
@@ -907,6 +917,10 @@ impl Studio {
                 true,
             ) {
                 self.act(Action::Export)
+            }
+            #[cfg(windows)]
+            if s.right && s.over(rect(w - 120., 18., 104., 36.)) && self.drag.is_none() {
+                self.resample();
             }
         }
         s.line(0., HEADER - 1., w, HEADER - 1., EDGE, 1.);

@@ -1030,6 +1030,27 @@ impl Project {
         Ok(())
     }
 
+    /// Add a mix as an untriggered sampler. An existing arrangement must
+    /// keep playing only the original sources until the user adds a note.
+    #[cfg(windows)]
+    pub fn add_resample(&mut self, sample: Sample) -> Result<usize, String> {
+        let index = self.tracks.len();
+        if index >= MAX_TRACKS {
+            return Err("Resampling needs a free channel. All 16 are in use.".into());
+        }
+        sample.validate()?;
+        let mut track = Track::new(Sound::Sample);
+        track.name = format!("Resample {}", index + 1);
+        track.custom_name = true;
+        track.sample = Some(Arc::new(sample));
+        self.tracks.push(track);
+        if let Err(e) = self.validate().and_then(|_| self.check_sample_budget()) {
+            self.tracks.pop();
+            return Err(e);
+        }
+        Ok(index)
+    }
+
     /// An embedded sample and one trigger share timing across linked clips,
     /// recovery and offline renders.
     pub fn add_recording(&mut self, pattern: usize, sample: Sample) -> Result<usize, String> {

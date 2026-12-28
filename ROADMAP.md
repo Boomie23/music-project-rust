@@ -29,6 +29,7 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 - [x] Paint and erase Piano Roll notes with continuous strokes, preserve same-key sustains and apply scale lock. Interpolate velocity and slide changes on selected notes in either direction. Verify one undo per stroke and compare playback with an exported WAV after reopening.
 - [x] Fit a WAV placement to the current tempo map or reverse a trimmed region on a worker. Separate shared sources only for the processed placement. Verify exact boundaries after a split, stereo alignment, rejected edits, cancellation, undo, reopening and export. Refit manually after changing tempo.
 - [x] Edit built-in and external insert wet curves in the Windows Playlist. Ramp, copy, paste and clear selected bars. Cover the first and last step, incompatible paste, a removed insert, project changes, undo, save, reopen and sample-exact loop export.
+- [x] Resample PAT or selected SONG bars directly to a new sampler channel. Use WAV export processing, retain stereo, check the project size budget and leave existing notes alone. Limit captures to 30 seconds. Test cancellation, silence, invalid ranges, missing hosts and a full rack.
 
 Windows navigation passed formatting, strict Clippy and 152 debug tests. The editor tests zoomed into step 128, placed a note, undid the edit and focused on a selection.
 
@@ -37,6 +38,8 @@ Painting brought the Windows debug suite to 154 passing tests. Reverse strokes k
 The clip processing update passed formatting, strict Clippy and 157 Windows debug tests. A split 44.1 kHz stereo ramp fitted the exact song frame count. A first pitch check missed ramp resets spread over two frames during resampling. Counting rising zero crossings verified the expected period. Both editor sizes passed cancellation, stale result rejection, retry and undo checks.
 
 Playlist effect automation passed formatting, strict Clippy and 159 debug tests. The editor tests included a bypassed external insert and a built-in effect. The saved project rendered the selected bars identically to playback.
+
+Resampling passed 162 Windows tests in debug and release, formatting, strict Clippy, a release build and 18 host checks. A VST3 instrument through CLAP insert and master processors matched Loop WAV sample for sample. The original arrangement rendered identically after adding a sampler and reopening.
 
 ## Windows development · December 27, 2026
 

@@ -62,6 +62,8 @@
 
 **Ctrl+R · Windows** Export the Playlist loop to a stereo WAV. Drag the ruler to choose bars or Shift-click for one bar.
 
+**Ctrl+Alt+R · Windows** Resample to the Channel Rack. Capture the whole pattern in PAT, or select bars on the Playlist ruler first in SONG. Right-click Export WAV for the same action.
+
 **Ctrl+Shift+I / Ctrl+Shift+E** Open a MIDI file / Export MIDI.
 
 **Ctrl+Alt+E** Export stems and a separate listening reference.
@@ -191,6 +193,8 @@
 **Loop or export** A ruler selection repeats a section for rehearsal. Ctrl+E renders the whole arrangement in SONG, including empty bars. In PAT it renders the selected pattern.
 
 **Export a section · Windows** Drag across the Playlist ruler, then click Loop WAV beside the ruler or press Ctrl+R. This exports the song mix within those bars. It keeps notes and effects ringing from earlier bars and ends exactly at the selection. Include another bar for a longer tail. Plug-ins can make a short selection take as long to render as the whole song.
+
+**Resample · Windows** Use Ctrl+Alt+R to turn up to 30 seconds of the stereo mix into a playable one-shot sampler. Leave one channel free. Rendering includes active effects. Esc cancels. Once finished, playback stops and the new channel opens in the Rack. Press Z to audition at the root pitch or open Sound to trim, reverse or slice. Add notes when you want it to play. Ctrl+Z undoes the new channel.
 
 ## Mixer and effects
 

@@ -731,6 +731,102 @@ fn tempo_map_tracks_song_clock_across_loops_and_wav() {
 
 #[cfg(windows)]
 #[test]
+fn resample_pattern_and_loop_are_identical_to_export_and_portable() {
+    let mut p = Project::empty();
+    p.tempo = 240;
+    p.arrangement[0][0] = Some(0);
+    p.arrangement[0][1] = Some(0);
+    p.tempos.push(Tempo { step: 17, bpm: 217 });
+    p.patterns[0].notes.push(Note::new(0, 3, 60, 2));
+    p.tracks[0].chain.push(EffectSlot::new(Processor::Drive));
+    p.tracks[0].pan_lane.edit(17, Some(-70));
+    let wave = temp("resample-ref.wav");
+    let file = temp("resampled.music");
+    for (mode, bars) in [(Mode::Pattern(0), None), (Mode::Song, Some((1, 2)))] {
+        if let Some(range) = bars {
+            export_song_range(&p, range, &wave, None, None).unwrap();
+        } else {
+            export(&p, mode, &wave).unwrap();
+        }
+        let progress = &mut Vec::new();
+        let sample = resample_mix(&p, mode, bars, None, None, |pc| {
+            progress.push(pc);
+            true
+        })
+        .unwrap();
+        assert_eq!(progress.first(), Some(&0));
+        assert_eq!(progress.last(), Some(&100));
+        assert!(progress.windows(2).all(|pair| pair[0] <= pair[1]));
+        let reference = hound::WavReader::open(&wave)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        assert!(sample.pcm.iter().eq(reference.iter().step_by(2)));
+        assert!(sample.right.iter().eq(reference.iter().skip(1).step_by(2)));
+        let mut next = p.clone();
+        let added = next.add_resample(sample).unwrap();
+        assert_eq!(added, p.tracks.len());
+        assert_eq!(next.patterns, p.patterns);
+        assert_eq!(next.arrangement, p.arrangement);
+        next.save(&file).unwrap();
+        let reopened = Project::load(&file).unwrap();
+        assert!(reopened == next);
+        let mut old = Engine::new(RATE, &p);
+        let mut new = Engine::new(RATE, &reopened);
+        for _ in 0..song_boundary(32, RATE, &p) {
+            assert_eq!(
+                old.frame(&p, Mode::Song, true),
+                new.frame(&reopened, Mode::Song, true)
+            );
+        }
+        let mut test = reopened;
+        test.patterns[0].notes = vec![Note::new(added, 0, test.tracks[added].root(), 16)];
+        let mut player = Engine::new(RATE, &test);
+        assert!((0..RATE).any(|_| player.frame(&test, Mode::Pattern(0), true) != [0., 0.]));
+    }
+    for path in [file, wave] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn resample_refuses_silence_overlength_bad_selections_and_cancellation() {
+    let mut p = Project::empty();
+    p.tempo = 120;
+    p.arrangement[0][0] = Some(0);
+    p.arrangement[0][15] = Some(0);
+    assert!(
+        resample_mix(&p, Mode::Pattern(0), None, None, None, |_| true)
+            .unwrap_err()
+            .contains("silent")
+    );
+    p.patterns[0].notes.push(Note::new(0, 0, 60, 1));
+    let capture = |mode, bars| resample_mix(&p, mode, bars, None, None, |_| true);
+    assert!(capture(Mode::Song, Some((0, 16)))
+        .unwrap_err()
+        .contains("30 seconds"));
+    assert!(capture(Mode::Song, None).is_err());
+    assert!(capture(Mode::Song, Some((1, 0))).is_err());
+    assert!(capture(Mode::Pattern(0), Some((0, 1))).is_err());
+    assert!(capture(Mode::Pattern(90), None).is_err());
+    for stop in [0, 26, 100] {
+        let error =
+            resample_mix(&p, Mode::Song, Some((15, 16)), None, None, |pc| pc < stop).unwrap_err();
+        assert!(error.contains("cancelled"));
+    }
+    let mut bank = p.clone();
+    bank.tracks
+        .resize_with(MAX_TRACKS, || Track::new(Sound::Keys));
+    let sample = capture(Mode::Pattern(0), None).unwrap();
+    assert!(bank.add_resample(sample).is_err());
+    assert_eq!(bank.tracks.len(), MAX_TRACKS);
+    bank.validate().unwrap();
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_loop_wav_keeps_leading_sustain_and_exact_tempo_boundaries() {
     let mut p = Project::empty();
     p.tempo = 171;

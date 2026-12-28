@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- On Windows, press Ctrl+Alt+R to resample a pattern or selected Playlist bars directly to a new stereo sampler channel.
+
 - Automate built-in and external insert wet levels in the Windows Playlist. Select bars to draw ramps, copy, paste or clear automation.
 
 - On Windows, double-click a Playlist waveform to stretch it to a chosen number of steps or reverse its audio independently of other placements.

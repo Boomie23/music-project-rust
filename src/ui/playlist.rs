@@ -88,8 +88,13 @@ impl Studio {
                     GREEN,
                 );
             } else if let Some((a, b)) = self.transport.song_loop {
+                #[cfg(windows)]
+                if s.small(rect(LEFT + 276., y, 98., 29.), "Resample", false) {
+                    self.resample();
+                }
+                let width = if cfg!(windows) { 135. } else { 165. };
                 if s.button(
-                    rect(LEFT + 135., y, 165., 29.),
+                    rect(LEFT + 135., y, width, 29.),
                     &format!("Loop  {} – {}    ×", a + 1, b),
                     GREEN,
                     DARK,

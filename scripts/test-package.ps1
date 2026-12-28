@@ -26,7 +26,7 @@ $unexpected = Get-ChildItem -LiteralPath $root -Recurse | Where-Object {
 if ($unexpected) { throw 'Unexpected plug-in, library, preset or project inside the portable build.' }
 foreach ($file in 'User-Guide.html','Shortcuts.html') {
     $html = Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding utf8
-    foreach ($key in 'Ctrl+H','Ctrl+F8','Shift+F8','Ctrl+Alt+S','Ctrl+Shift+O','F11','F2 / F3 / F4','Ctrl+U / Ctrl+G','Ctrl+K','Alt+A','Alt+G','Ctrl+R · Windows','Alt+Z','Ctrl+wheel / Shift+wheel') {
+    foreach ($key in 'Ctrl+H','Ctrl+F8','Shift+F8','Ctrl+Alt+S','Ctrl+Shift+O','F11','F2 / F3 / F4','Ctrl+U / Ctrl+G','Ctrl+K','Alt+A','Alt+G','Ctrl+R · Windows','Ctrl+Alt+R','Alt+Z','Ctrl+wheel / Shift+wheel') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
     if ($file -eq 'User-Guide.html') {
