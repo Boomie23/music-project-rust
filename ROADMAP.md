@@ -27,6 +27,12 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 28, 2026
 
+- [x] Show the applied request, delivered frame count and completed callback total in F10. A local clipboard report includes build and output timing readings and omits device and project names.
+
+The Windows Rhythm fill and F10 preview passed formatting, strict Clippy, 182 tests in debug, release and Nextest, 24 host checks, three device checks and three timing checks. Copy stats reported the applied Auto setting while 64 was pending and omitted names on both editor sizes. A 64-frame request and one output switch each flagged one possible underrun. The isolated rerun flagged none. Every request delivered 480 frames at 48 kHz.
+
+The 13-channel rack met all deadlines at 64 and 480 frames and matched PCM. The demo stress sweep missed 32, 5, 1, 0, 1, 0 and 0 deadlines at 64, 128, 256, 480, 512, 1024 and 2048 frames. The 64-frame pair missed 11 alone and zero with export. All PCM checks passed. These results vary with scheduling and leave physical latency unverified.
+
 - [x] Add Windows render-thread CPU timing alongside elapsed time for complete benchmark passes. Exercise all nine 808 sounds and four additional instruments in one 13-channel rack. Keep the timing probes in opt-in production tests, outside the audio callback.
 
 - [x] Add Rhythm fill to the Windows Rack. Set hit density, rotation and accents, listen through a temporary pattern, then fill gaps or replace the active channel in one undo step. Tests cover both window sizes, all 256 hit and rotation settings, note limits, tied notes, cancel, transport restoration, save and reopen, and sample-exact preview to WAV.

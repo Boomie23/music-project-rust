@@ -107,6 +107,8 @@ impl Settings {
 #[derive(Default)]
 pub struct Stats {
     pub frames: AtomicUsize,
+    #[cfg(windows)]
+    pub callbacks: AtomicUsize,
     pub load: AtomicUsize,
     pub peak_load: AtomicUsize,
     pub over_budget: AtomicUsize,
@@ -126,6 +128,8 @@ impl Stats {
         }
         let fraction = elapsed.as_secs_f64() * rate as f64 / frames as f64;
         let load = (fraction * 1000.).round() as usize;
+        #[cfg(windows)]
+        self.callbacks.fetch_add(1, Relaxed);
         self.load.store(load, Relaxed);
         self.peak_load.fetch_max(load, Relaxed);
         if fraction > 1. {
@@ -133,6 +137,8 @@ impl Stats {
         }
     }
     pub fn reset(&self) {
+        #[cfg(windows)]
+        self.callbacks.store(0, Relaxed);
         self.peak_load.store(0, Relaxed);
         self.over_budget.store(0, Relaxed);
         self.underruns.store(0, Relaxed);
@@ -362,7 +368,11 @@ mod tests {
         assert_eq!(stats.load.load(Relaxed), 600);
         assert_eq!(stats.peak_load.load(Relaxed), 1200);
         assert_eq!(stats.over_budget.load(Relaxed), 1);
+        #[cfg(windows)]
+        assert_eq!(stats.callbacks.load(Relaxed), 2);
         stats.reset();
+        #[cfg(windows)]
+        assert_eq!(stats.callbacks.load(Relaxed), 0);
         assert_eq!(stats.peak_load.load(Relaxed), 0);
         assert_eq!(stats.over_budget.load(Relaxed), 0);
     }

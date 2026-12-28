@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- In F10 on Windows, compare the active buffer request with the size supplied by the device and copy the callback readings without device or project names.
+
 - Press Ctrl+D in the Windows Channel Rack to space, rotate and accent hits. Preview the rhythm with the rest of the pattern before applying it to one bar or all bars.
 - Let silent mixer filters and echo feedback settle to zero.
 

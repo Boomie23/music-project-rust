@@ -142,6 +142,8 @@ Each audible channel feeding Master with notes, Playlist audio or grouped inputs
 
 ## Audio devices
 
+On Windows, **F10** shows the applied buffer request and the latest delivered callback size side by side. Orange highlights a size change. **Over budget** counts late callbacks out of all completed callbacks since the last reset. Click **Copy stats** to copy the build ID and output measurements without device names or project details. Settings you have yet to apply remain separate from this report.
+
 Press **F10** or click **Audio** at bottom left. Choose the output and request **Auto** or 64–2,048 frames. Choose **Apply devices** to stop playback and start the new streams. If opening a device fails, the previous streams stay active. Refresh rescans the hardware. Close discards unapplied choices. Settings last for this session.
 
 **Load** and **Peak** show current and maximum time spent in the output callback as percentages of the delivered buffer duration. This includes scheduling delays. **Over budget** counts callbacks longer than that duration. Reset counts also clears this count and peak load.
@@ -276,6 +278,8 @@ The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphic
 On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra plug-in and control checks passed. The desktop opened at 1280 × 820 and resized to 1050 × 690. A saved Windows VST3 gain test project reopened and rendered identically on Linux. Virtual ALSA playback, output switching and sequencer tests passed. These checks do not establish physical device behavior or sustained low latency. The [Linux workflow](.github/workflows/linux.yml) builds, tests and packages a private preview. See [the roadmap](ROADMAP.md) for open checks.
 
 ## Windows preview verification
+
+The Windows Rhythm fill and F10 preview passed formatting, strict Clippy, 182 tests in debug, release and Nextest, plus 30 separate plug-in, output and timing checks. Both editor sizes passed. The driver returned 480 frames at 48 kHz on every request. Two estimated gaps appeared in the first silent checks and none on repeat. The 13-channel rack matched its WAV at 64 and 480 frames with no missed deadlines. The demo stress test still showed intermittent late blocks. Physical latency and listening checks remain open.
 
 Run `cargo test --release --locked --test production -- --ignored --nocapture --test-threads=1` for the offline timing checks on Windows. The 808 rack test covers 13 channels at 64 and 480 frames. Per-block measurements use elapsed time. The full-pass figures include the PCM comparison and show time spent on the rendering thread alongside elapsed time. These totals cannot identify the cause of an individual late block.
 

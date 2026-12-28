@@ -2,6 +2,69 @@ use super::*;
 use device::{Endpoint, Settings};
 use std::sync::atomic::Ordering::Relaxed;
 
+#[cfg(all(test, windows))]
+mod report_tests;
+
+#[cfg(windows)]
+#[derive(Default)]
+struct OutputReport {
+    rate: u32,
+    channels: u16,
+    requested: Option<u32>,
+    delivered: usize,
+    callbacks: usize,
+    late: usize,
+    underruns: usize,
+    load: usize,
+    peak: usize,
+}
+
+#[cfg(windows)]
+impl OutputReport {
+    fn summary(&self) -> String {
+        let requested = self
+            .requested
+            .map_or_else(|| "Auto".to_string(), |v| v.to_string());
+        let actual = if self.delivered == 0 || self.rate == 0 {
+            "waiting for audio".into()
+        } else {
+            format!(
+                "{} frames ({:.2} ms)",
+                self.delivered,
+                1000. * self.delivered as f64 / f64::from(self.rate)
+            )
+        };
+        format!(
+            "{} Hz  •  {} ch  •  {requested} → {actual}",
+            self.rate, self.channels
+        )
+    }
+
+    fn adjusted(&self) -> bool {
+        self.delivered != 0 && self.requested.is_some_and(|n| n as usize != self.delivered)
+    }
+
+    fn load_line(&self) -> String {
+        if self.callbacks == 0 {
+            return "Waiting for a completed callback".into();
+        }
+        format!(
+            "Load {:.1}%   Peak {:.1}%   Over budget {} / {}",
+            self.load as f64 / 10.,
+            self.peak as f64 / 10.,
+            self.late,
+            self.callbacks
+        )
+    }
+
+    // The clipboard gets numeric readings only. Device names, paths and
+    // the user's project are deliberately absent from the report type.
+    fn copy_text(&self) -> String {
+        format!("{}\nWindows output • request → latest callback\n{}\n{}\nEstimated underruns {}\nThe displayed duration covers one callback period. Round-trip latency requires a loopback test.",
+            BUILD, self.summary(), self.load_line(), self.underruns)
+    }
+}
+
 #[derive(Default)]
 pub struct AudioPanel {
     pub open: bool,
@@ -141,6 +204,22 @@ impl Studio {
             let frames = stats.frames.load(Relaxed);
             ui.colored_label(GREEN, "ACTIVE OUTPUT");
             ui.label(&device.output);
+            #[cfg(windows)]
+            let report = OutputReport {
+                rate: device.rate,
+                channels: device.channels,
+                requested: panel.active.frames,
+                delivered: frames,
+                callbacks: stats.callbacks.load(Relaxed),
+                late: stats.over_budget.load(Relaxed),
+                underruns: stats.underruns.load(Relaxed),
+                load: stats.load.load(Relaxed),
+                peak: stats.peak_load.load(Relaxed),
+            };
+            #[cfg(windows)]
+            ui.colored_label(if report.adjusted() { ORANGE } else { FG }, report.summary())
+                .on_hover_text("Applied request → latest callback from the driver. Orange indicates a different size. The duration is one callback period.");
+            #[cfg(not(windows))]
             ui.monospace(format!(
                 "{} Hz   •   {} ch   •   {} frames ({:.1} ms)",
                 device.rate,
@@ -148,6 +227,10 @@ impl Studio {
                 frames,
                 1000. * frames as f32 / device.rate as f32
             ));
+            #[cfg(windows)]
+            ui.label(report.load_line())
+                .on_hover_text("Elapsed time as a percentage of one callback period, including scheduling delays. Over budget counts late callbacks since reset.");
+            #[cfg(not(windows))]
             ui.monospace(format!("Load {:.1}%   •   Peak {:.1}%   •   Over budget {}",
                 stats.load.load(Relaxed) as f32*0.1,stats.peak_load.load(Relaxed) as f32*0.1,
                 stats.over_budget.load(Relaxed)))
@@ -156,6 +239,10 @@ impl Studio {
                 ui.label(format!("Estimated underruns    {}", stats.underruns.load(Relaxed)))
                     .on_hover_text("Counts long output callback gaps. Driver buffering and scheduling can affect this estimate.");
                 if ui.small_button("Reset counts").clicked() { stats.reset(); }
+                #[cfg(windows)]
+                if ui.small_button("Copy stats").on_hover_text("Copy build and output timing readings without device names or project details.").clicked() {
+                    ui.ctx().copy_text(report.copy_text());
+                }
             });
             if let Some((source, rate, channels)) = &device.io.source {
                 ui.add_space(6.);

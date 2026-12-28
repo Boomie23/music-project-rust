@@ -1440,10 +1440,14 @@ fn sampler_trim_apply_cancel_undo() {
 }
 
 fn tap_label(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) {
+    tap_label_output(a, c, size, label);
+}
+
+fn tap_label_output(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) -> egui::FullOutput {
     for _ in 0..3 {
         frame(a, c, vec![], size);
     }
-    let out = frame(a, c, vec![], size);
+    let mut out = frame(a, c, vec![], size);
     let pos = out
         .shapes
         .iter()
@@ -1457,7 +1461,7 @@ fn tap_label(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) {
         .unwrap_or_else(|| panic!("Missing label {label}"));
     assert!(Rect::from_min_size(Pos2::ZERO, size.into()).contains(pos));
     for pressed in [true, false] {
-        frame(
+        out = frame(
             a,
             c,
             vec![
@@ -1471,6 +1475,46 @@ fn tap_label(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) {
             ],
             size,
         );
+    }
+    out
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Starts the default Windows output silently and checks F10 at both sizes"]
+fn windows_output_smoke_copies_active_stats_without_project_details() {
+    let mut original = Project::empty();
+    original.title = "Private project title".into();
+    let mut a = Studio::new(original.clone(), true);
+    let device = a.device.as_ref().expect("Windows audio output is required");
+    for _ in 0..100 {
+        if device.io.stats.callbacks.load(Relaxed) > 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(device.io.stats.callbacks.load(Relaxed) > 0);
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        a.audio.show();
+        a.audio.draft.frames = Some(64);
+        let result = tap_label_output(&mut a, &c, size, "Copy stats");
+        let text = result
+            .platform_output
+            .commands
+            .into_iter()
+            .find_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text),
+                _ => None,
+            })
+            .expect("F10 should issue a clipboard command");
+        assert!(text.contains("Auto →") && text.contains("Over budget"));
+        assert!(!text.contains(&original.title));
+        assert!(!text.contains(&a.device.as_ref().unwrap().output));
+        tap_label(&mut a, &c, size, "Reset counts");
+        tap_label(&mut a, &c, size, "Close");
+        assert!(!a.audio.open && !a.dirty && a.undo.is_empty());
+        assert_eq!(a.project, original);
     }
 }
 

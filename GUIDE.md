@@ -288,6 +288,8 @@
 
 **Audio · F10** Choose the output and use Apply devices. Start with Auto. Smaller buffers can reduce delay but leave less time for processing. Your audio driver may adjust the request. Applying stops playback and mutes monitoring.
 
+**Copy stats · Windows** In F10, the arrow points from your applied buffer request to the latest callback size. Orange means the sizes differ. Reset counts, play the busy section of your song, then use Copy stats to copy the output readings and build ID. Device and project names are omitted. Over budget shows late callbacks out of the total completed. The time in milliseconds covers one callback period. Measuring round-trip latency requires a loopback test.
+
 **Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.
 
 **Input / Monitor** Choose a microphone or line input and channel, then apply. Check the meter. Use headphones and raise Monitor gradually. Mute silences monitoring. Choose Off and apply to close the input.
