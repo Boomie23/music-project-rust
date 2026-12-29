@@ -647,7 +647,7 @@ impl Studio {
                         for name in &report.unsupported {ui.monospace(short(name,54));}
                     });
                 }
-                ui.label("Only whole-bar pattern clips on the first eight lanes are placed. Save the imported copy as .music.");
+                ui.label(format!("Only whole-bar pattern clips on the first {LANES} lanes are placed. Save the imported copy as .music."));
                 ui.separator();
                 ui.horizontal(|ui|{
                     cancel=ui.button("Cancel   Esc").clicked();

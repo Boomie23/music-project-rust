@@ -331,12 +331,15 @@ impl Studio {
         let grid = engine::timeline_grid(&self.project);
         let x = |step: usize| area.left() + (step as f32 - (first * 16) as f32) * dx;
         for c in &self.project.audio_clips {
+            if !(self.first_lane..self.first_lane + playlist::VISIBLE_LANES).contains(&c.lane) {
+                continue;
+            }
             let l = x(c.start).max(area.left());
             let r = x(c.end()).min(area.right());
             if r <= l {
                 continue;
             }
-            let y = area.top() + h * c.lane as f32;
+            let y = area.top() + h * (c.lane - self.first_lane) as f32;
             let bounds = rect(l, y, (r - l - 1.).max(1.), h - 2.);
             let accent = color(c.track);
             s.fill(bounds, tint(DARK, accent, 0.22), 2.);

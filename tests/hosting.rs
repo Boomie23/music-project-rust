@@ -414,6 +414,52 @@ fn playlist_loop_wav_trims_after_channel_and_master_compensation() {
 }
 
 #[test]
+#[cfg(windows)]
+#[ignore = "Use scripts/test-host.ps1"]
+fn timed_rolls_on_last_lane_reach_vst3_and_clap_at_exact_frames() {
+    use music_project::engine::{self, Mode, RATE};
+    for module in ["notes.vst3", "notes.clap"] {
+        let (mut p, paths) = channel_project(module);
+        p.arrangement.swap(0, LANES - 1);
+        let note = &mut p.patterns[0].notes[0];
+        note.hits = 3;
+        note.delay_ticks = 2;
+        let file = fixture("timed-host.wav");
+        let hosts = Channels::open(app(), &p, &paths, RATE).unwrap();
+        engine::export_with_channels(&p, Mode::Song, &file, None, Some(hosts)).unwrap();
+        // The probe holds its velocity and channel on L/R. With 3000 frames
+        // per step the first hit starts 250 frames late. A wrong off/on
+        // order at either retrigger would silence the rest of the gate.
+        let mut reference = Project::empty();
+        reference.tempo = p.tempo;
+        let mut wav = Track::new(Sound::Sample);
+        let held = |level| {
+            let mut pcm = vec![level; 6000];
+            pcm[..250].fill(0);
+            pcm
+        };
+        wav.sample = Some(
+            Sample {
+                rate: RATE,
+                pcm: held(20480),
+                right: held(10240),
+            }
+            .into(),
+        );
+        reference.place_audio(wav, 0, 0, 1, 2).unwrap();
+        let expected = fixture("timed-reference.wav");
+        engine::export(&reference, Mode::Song, &expected).unwrap();
+        let data = std::fs::read(&file).unwrap();
+        let other = std::fs::read(&expected).unwrap();
+        assert!(
+            data == other,
+            "{module} first mismatch at {:?}",
+            data.iter().zip(other).position(|(a, b)| *a != b)
+        );
+    }
+}
+
+#[test]
 #[ignore = "Use scripts/test-host.ps1 or scripts/test-linux.sh"]
 fn channel_instrument_to_group_automation_stems_and_safe_reopen() {
     use music_project::engine::{self, Mode, RATE};

@@ -2303,6 +2303,90 @@ fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_scrolls_edits_and_follows_moves_across_pages_at_both_sizes() {
+    use egui::Key::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.arrangement[7][0] = Some(0);
+        let mut wav = Track::new(Sound::Sample);
+        wav.sample = Some(Arc::new(Sample {
+            rate: 48000,
+            pcm: vec![1000; 12000],
+            right: vec![],
+        }));
+        p.place_audio(wav, 3, 31, 4, 2).unwrap();
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        let key = |a: &mut Studio, k| ui.key(a, k, Modifiers::NONE);
+        let click =
+            |a: &mut Studio, pos| ui.stroke(a, pos, pos, PointerButton::Primary, Modifiers::NONE);
+        let point = |row: usize, step: usize| {
+            pos2(
+                321. + (step as f32 + 0.4) * (size[0] - 341.) / 128.,
+                212. + (row as f32 + 0.5) * (size[1] - 262.) / 8.,
+            )
+        };
+        ui.send(&mut a, vec![], Modifiers::NONE);
+        click(&mut a, point(7, 1));
+        key(&mut a, ArrowDown);
+        assert_eq!(a.project.clip_at(8, 0), Some((0, 0)));
+        assert_eq!(a.first_lane, 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        key(&mut a, PageUp);
+        assert_eq!(a.first_lane, 0);
+        click(&mut a, pos2(308., 194.));
+        assert_eq!(a.first_lane, 8);
+        for _ in 0..3 {
+            key(&mut a, PageDown);
+        }
+        assert_eq!(a.first_lane, 24);
+        assert!(a.undo.is_empty());
+        ui.send(
+            &mut a,
+            vec![Event::PointerMoved(point(7, 4))],
+            Modifiers::NONE,
+        );
+        assert_eq!(a.audio_drop, Some((31, 4)));
+        ui.stroke(
+            &mut a,
+            point(7, 4),
+            point(6, 7),
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        assert_eq!(a.project.audio_at(30, 7), Some(0));
+        a.travel(false);
+        click(&mut a, point(7, 18));
+        assert_eq!(a.project.clip_at(31, 1), Some((1, 0)));
+        assert!(a.project.clip_at(7, 1).is_none());
+        a.project.validate().unwrap();
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.transport.song_loop = Some((0, 1));
+        ui.send(
+            &mut a,
+            vec![
+                Event::PointerMoved(pos2(255., 260.)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., 32.),
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            Modifiers::NONE,
+        );
+        assert_eq!(a.first_lane, 23);
+        assert_eq!(a.first_bar, 0);
+        assert_eq!(a.transport.song_loop, Some((0, 1)));
+        a.reset(Project::empty(), None);
+        assert_eq!(a.first_lane, 0);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_block_selection_and_moves_at_both_sizes() {
     use egui::Key::*;
     let ctrl = Modifiers::COMMAND;

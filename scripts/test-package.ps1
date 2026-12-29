@@ -32,6 +32,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
     if (!$html.Contains('Alt+H · Windows Piano Roll') -or !$html.Contains('Humanize')) {
         throw "Missing Humanize shortcut in $file"
     }
+    if (!$html.Contains('Page Up / Page Down · Windows Playlist') -or !$html.Contains('Page Up / Page Down · Windows pattern list')) {
+        throw "Missing lane or pattern navigation in $file"
+    }
     foreach ($key in 'Ctrl+H','Ctrl+F8','Shift+F8','Ctrl+Alt+S','Ctrl+Shift+O','Ctrl+Shift+N','Ctrl+Shift+L','Alt+R · Windows Piano Roll','F11','F2 / F3 / F4','Ctrl+U / Ctrl+G','Ctrl+K','Alt+A','Alt+C','Alt+G','Ctrl+R · Windows','Ctrl+Alt+R','Alt+Z','Ctrl+wheel / Shift+wheel') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }

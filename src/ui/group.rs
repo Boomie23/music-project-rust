@@ -1,4 +1,5 @@
 //! Selection, clipboard and drag overlay for the Windows Playlist.
+use super::playlist::VISIBLE_LANES;
 use super::*;
 use music_project::arrange::{Block, Span};
 
@@ -76,6 +77,15 @@ impl Studio {
                 let first = selected.start() / BAR;
                 if !(self.first_bar..self.first_bar + self.visible_bars).contains(&first) {
                     self.first_bar = first.min(BARS - self.visible_bars);
+                }
+                // Follow a moved selection across the edge of the visible rows.
+                // Keep the entire selection when it fits in one page.
+                let top = selected.spans().map(|s| s.lane).min().unwrap_or(0);
+                let end = selected.spans().map(|s| s.lane + 1).max().unwrap_or(top);
+                if end - top <= VISIBLE_LANES {
+                    self.first_lane = self
+                        .first_lane
+                        .clamp(end.saturating_sub(VISIBLE_LANES), top);
                 }
                 self.select_block(selected);
             }
@@ -161,7 +171,14 @@ impl Studio {
                     && !m.shift
                     && matches!(
                         key,
-                        Delete | Backspace | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                        Delete
+                            | Backspace
+                            | ArrowLeft
+                            | ArrowRight
+                            | ArrowUp
+                            | ArrowDown
+                            | PageUp
+                            | PageDown
                     ) =>
                 {
                     Some(*key)
@@ -171,6 +188,8 @@ impl Studio {
         });
         let Some(key) = action else { return false };
         match key {
+            PageUp => self.scroll_lanes(-(VISIBLE_LANES as isize)),
+            PageDown => self.scroll_lanes(VISIBLE_LANES as isize),
             A => self.select_block(Block::region(
                 &self.project,
                 (0, 0),
@@ -305,10 +324,11 @@ impl Studio {
         first: usize,
         at: (usize, usize),
     ) {
-        let h = area.height() / LANES as f32;
+        let h = area.height() / VISIBLE_LANES as f32;
         let dx = area.width() / (self.visible_bars * BAR) as f32;
         let x = |step: usize| area.left() + (step as f32 - (first * BAR) as f32) * dx;
-        let y = |lane: usize| area.top() + lane as f32 * h;
+        let first_lane = self.first_lane;
+        let y = |lane: usize| area.top() + (lane as f32 - first_lane as f32) * h;
         let bounds = |span: Span| {
             Rect::from_min_max(
                 pos2(x(span.start), y(span.lane)),

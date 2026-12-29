@@ -2,6 +2,14 @@ use music_project::{engine::*, model::*};
 fn temp(id: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("music-{}-{}", std::process::id(), id))
 }
+
+fn legacy_layout(file: &mut serde_json::Value, version: u8) {
+    file["version"] = version.into();
+    for field in ["lane_names", "arrangement"] {
+        file[field].as_array_mut().unwrap().truncate(8);
+    }
+}
+
 #[test]
 fn exact_long_transport_and_swing() {
     let mut p = Project::demo();
@@ -73,7 +81,7 @@ fn timing_roll_migrates_v10_rejects_bad_fields_and_exports_exactly() {
     p.patterns[0].notes.push(Note::new(3, 1, 42, 1));
     p.arrangement[0][0] = Some(0);
     let mut legacy = serde_json::to_value(&p).unwrap();
-    legacy["version"] = 10.into();
+    legacy_layout(&mut legacy, 10);
     let old = legacy["patterns"][0]["notes"][0].as_object_mut().unwrap();
     old.remove("hits");
     old.remove("delay_ticks");
@@ -235,7 +243,7 @@ fn portable_sample_and_project_roundtrip() {
     std::fs::remove_file(wav).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
     let mut legacy = serde_json::to_value(&p).unwrap();
-    legacy["version"] = 3.into();
+    legacy_layout(&mut legacy, 3);
     let data = serde_json::to_vec(&legacy).unwrap();
     std::fs::write(&file, &data).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
@@ -316,7 +324,7 @@ fn remove_channel_keeps_instruments_aligned() {
 fn old_files_migrate_and_bad_layouts_are_rejected() {
     let path = temp("v1.music");
     let mut legacy = serde_json::to_value(Project::demo()).unwrap();
-    legacy["version"] = 1.into();
+    legacy_layout(&mut legacy, 1);
     legacy.as_object_mut().unwrap().remove("lane_names");
     for track in legacy["tracks"].as_array_mut().unwrap() {
         for field in ["choke", "custom_name"] {
@@ -785,7 +793,7 @@ fn version_two_migrates_and_malformed_automation_cannot_replace_it() {
     let file = temp("v2.music");
     let p = Project::demo();
     let mut legacy = serde_json::to_value(&p).unwrap();
-    legacy["version"] = 2.into();
+    legacy_layout(&mut legacy, 2);
     std::fs::write(&file, legacy.to_string()).unwrap();
     let mut loaded = Project::load(&file).unwrap();
     assert_eq!(loaded, p);
@@ -1471,6 +1479,10 @@ fn windows_instrument_rack_budget() {
 }
 
 fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {
+    flp_fixture_lane(version, stride, 2)
+}
+
+fn flp_fixture_lane(version: u8, stride: usize, lane: u16) -> Vec<u8> {
     fn event(bytes: &mut Vec<u8>, id: u8, data: &[u8]) {
         bytes.push(id);
         if id >= 192 {
@@ -1509,7 +1521,7 @@ fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {
     clip[4..6].copy_from_slice(&20480u16.to_le_bytes());
     clip[6..8].copy_from_slice(&20489u16.to_le_bytes());
     clip[8..12].copy_from_slice(&384u32.to_le_bytes());
-    clip[12..14].copy_from_slice(&497u16.to_le_bytes());
+    clip[12..14].copy_from_slice(&(499u16 - lane).to_le_bytes());
     let mut playlist = clip.clone();
     clip[6..8].fill(0);
     playlist.extend(&clip);
@@ -1524,6 +1536,16 @@ fn flp_fixture(version: u8, stride: usize) -> Vec<u8> {
     file.extend((body.len() as u32).to_le_bytes());
     file.extend(body);
     file
+}
+
+#[test]
+fn extended_playlist_flp_import_keeps_lane_32_and_reports_lane_33() {
+    use music_project::flp;
+    let last = flp::parse(&flp_fixture_lane(21, 60, 31)).unwrap();
+    assert_eq!(last.project.clip_at(31, 1), Some((1, 0)));
+    let past = flp::parse(&flp_fixture_lane(21, 60, 32)).unwrap();
+    assert_eq!(past.clips, 0);
+    assert_eq!(past.omitted_clips, last.omitted_clips + 1);
 }
 
 #[test]
@@ -2150,7 +2172,7 @@ fn zone_limits_invalid_ranges_old_versions_and_priority() {
     p.load_preset(0, &sound).unwrap();
     assert!(p.tracks[0].zones.is_empty());
     let mut old = serde_json::to_value(&p).unwrap();
-    old["version"] = 4.into();
+    legacy_layout(&mut old, 4);
     let data = serde_json::to_vec(&old).unwrap();
     std::fs::write(&file, &data).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
@@ -2264,6 +2286,8 @@ fn last_pattern_slot_reopens_and_renders_in_pat_and_song_with_capacity_checks() 
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     let mut old = Project::empty();
     old.version = 10;
+    old.lane_names.truncate(8);
+    old.arrangement.truncate(8);
     old.patterns.resize(32, Pattern::default());
     std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!(Project::load(&path).unwrap().patterns.len(), 32);
@@ -2283,10 +2307,10 @@ fn pattern_labels_are_optional_in_old_saves_and_reject_invalid_values() {
     let mut json = serde_json::to_value(&p).unwrap();
     let part = &json["patterns"][0];
     assert!(part.get("name").is_none() && part.get("color").is_none());
-    json["version"] = 1.into();
+    legacy_layout(&mut json, 1);
     std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
-    json["version"] = VERSION.into();
+    json = serde_json::to_value(&p).unwrap();
     for (field, val) in [
         ("name", serde_json::json!("two\nlines")),
         ("name", serde_json::json!("a".repeat(49))),
@@ -2367,7 +2391,7 @@ fn playlist_group_bounds_conflicts_and_non_aligned_audio_are_atomic() {
         (0, 32, true),
         (0, 32, false),
         (-1, 0, false),
-        (7, 0, false),
+        (LANES as isize - 1, 0, false),
         (0, 1, false),
         (0, -16, false),
         (0, SONG_STEPS as isize, true),
@@ -2377,6 +2401,10 @@ fn playlist_group_bounds_conflicts_and_non_aligned_audio_are_atomic() {
         assert!(group.placed(&p, lane, step, copy).is_err());
     }
     assert_eq!(p, before);
+    let (last, _) = group.placed(&p, LANES as isize - 2, 0, false).unwrap();
+    assert_eq!(last.clip_at(30, 2), Some((1, 0)));
+    assert_eq!(last.audio_at(31, 11), Some(0));
+    last.validate().unwrap();
     let (moved, _) = group.placed(&p, 0, 16, false).unwrap();
     assert_eq!(moved.clip_at(0, 3), Some((2, 0)));
     assert_eq!(moved.audio_at(1, 27), Some(0));
@@ -2392,6 +2420,80 @@ fn playlist_group_bounds_conflicts_and_non_aligned_audio_are_atomic() {
         "A"
     );
     restored.validate().unwrap();
+}
+
+#[test]
+fn extended_playlist_all_audio_lanes_mix_simultaneously() {
+    let mut p = Project::empty();
+    let mut reference = p.clone();
+    reference
+        .place_audio(zone_sample("Sum", 16384, -8192, 4000), 0, 0, 0, 1)
+        .unwrap();
+    for lane in 0..LANES {
+        p.place_audio(zone_sample("Part", 512, -256, 4000), 0, lane, 0, 1)
+            .unwrap();
+    }
+    p.validate().unwrap();
+    for rate in [44100, RATE, 96000] {
+        let mut engine = Engine::new(rate, &p);
+        let mut expected = Engine::new(rate, &reference);
+        for _ in 0..boundary(2, rate, &p) {
+            assert_eq!(
+                engine.frame(&p, Mode::Song, true),
+                expected.frame(&reference, Mode::Song, true)
+            );
+        }
+    }
+}
+
+#[test]
+fn extended_playlist_migrates_eight_lanes_and_preserves_mix_and_rejects_bad_rows() {
+    let file = temp("lanes.music");
+    let reference = temp("lanes-before.wav");
+    let wave = temp("lanes-after.wav");
+    let mut p = Project::empty();
+    p.lane_names[6] = "Percussion".into();
+    p.patterns[0].notes.push(Note {
+        delay_ticks: 2,
+        hits: 3,
+        ..Note::new(3, 0, 42, 1)
+    });
+    p.arrangement[6][0] = Some(0);
+    p.place_audio(zone_sample("Wave", 1200, -1300, 4000), 2, 7, 0, 2)
+        .unwrap();
+    export(&p, Mode::Song, &reference).unwrap();
+    let mut old = serde_json::to_value(&p).unwrap();
+    legacy_layout(&mut old, 11);
+    let bytes = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    for field in ["lane_names", "arrangement", "audio_clips", "version"] {
+        let mut bad = old.clone();
+        match field {
+            "audio_clips" => bad[field][0]["lane"] = 8.into(),
+            "version" => bad[field] = VERSION.into(),
+            _ => {
+                bad[field].as_array_mut().unwrap().pop();
+            }
+        }
+        std::fs::write(&file, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&file).is_err(), "{field}");
+    }
+    p.arrangement.swap(6, 30);
+    p.lane_names.swap(6, 30);
+    p.audio_clips[0].lane = 31;
+    p.save(&file).unwrap();
+    let reopened = Project::load(&file).unwrap();
+    assert_eq!(p, reopened);
+    export(&reopened, Mode::Song, &wave).unwrap();
+    assert_eq!(
+        std::fs::read(&wave).unwrap(),
+        std::fs::read(&reference).unwrap()
+    );
+    for path in [file, wave, reference] {
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 #[test]
@@ -2699,7 +2801,7 @@ fn playlist_audio_bounds_copy_route_fades_and_old_project() {
     assert_eq!(p.bars(), 1);
     assert!(p.audio_sources.is_empty());
     let mut old = serde_json::to_value(&p).unwrap();
-    old["version"] = 5.into();
+    legacy_layout(&mut old, 5);
     std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!(Project::load(&file).unwrap(), p);
     std::fs::remove_file(file).unwrap();
@@ -2768,7 +2870,7 @@ fn channel_effect_limits_and_version_six_migration() {
         .unwrap();
     let file = temp("version-six.music");
     let mut legacy = serde_json::to_value(&p).unwrap();
-    legacy["version"] = 6.into();
+    legacy_layout(&mut legacy, 6);
     std::fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
     assert_eq!(p, Project::load(&file).unwrap());
     let saved = p.clone();
@@ -2854,7 +2956,7 @@ fn routed_groups_are_order_independent_solo_safe_and_export_only_final_stems() {
     assert!(p.tracks[0].output.is_none() && p.tracks[1].output.is_none());
     p.validate().unwrap();
     let mut old = serde_json::to_value(&p).unwrap();
-    old["version"] = 7.into();
+    legacy_layout(&mut old, 7);
     std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!(p, Project::load(&file).unwrap());
     std::fs::remove_file(file).unwrap();
@@ -2865,7 +2967,7 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
     let path = temp("channels-v9.music");
     let wave = temp("channels-v9.wav");
     let mut legacy = serde_json::to_value(Project::empty()).unwrap();
-    legacy["version"] = 8.into();
+    legacy_layout(&mut legacy, 8);
     legacy.as_object_mut().unwrap().remove("midi_routes");
     for t in legacy["tracks"].as_array_mut().unwrap() {
         t.as_object_mut().unwrap().remove("note_channel");
@@ -2913,7 +3015,7 @@ fn version_nine_channel_state_routes_and_disconnected_exports() {
         .samples::<i16>()
         .any(|s| s.unwrap() != 0));
     let mut old = serde_json::to_value(p).unwrap();
-    old["version"] = 8.into();
+    legacy_layout(&mut old, 8);
     std::fs::write(&path, old.to_string()).unwrap();
     assert!(Project::load(&path).is_err());
     std::fs::remove_file(path).unwrap();
@@ -2925,7 +3027,7 @@ fn version_nine_insert_migrates_with_its_lane_and_never_uses_ambiguous_chains() 
     let path = temp("migrate-external.music");
     let mut baseline = Project::empty();
     let mut old = serde_json::to_value(&baseline).unwrap();
-    old["version"] = 9.into();
+    legacy_layout(&mut old, 9);
     let fx = MasterEffect {
         id: "CLAP/legacy".into(),
         name: "Legacy".into(),
@@ -2984,7 +3086,7 @@ fn midi_layer_targets_validate_migrate_and_follow_track_removals() {
     let mut p = Project::empty();
     p.midi_routes[0] = Some(5);
     let mut old = serde_json::to_value(&p).unwrap();
-    old["version"] = 9.into();
+    legacy_layout(&mut old, 9);
     old.as_object_mut().unwrap().remove("midi_layers");
     std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!(Project::load(&path).unwrap(), p);

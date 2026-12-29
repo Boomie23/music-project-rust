@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Raise Playlist capacity to 32 lanes in project version 12. Older projects retain their eight lanes. Page through eight rows or scroll the names one lane at a time. Tests cover editor moves and WAV drops at both sizes, legacy saves, corrupt rows, synthetic FLP import, simultaneous playback on all lanes, and the same mix on the first and last pages. Formatting, strict Clippy, 196 debug tests and 19 local host checks passed, including frame-accurate delayed rolls sent to both CLAP and VST3 on lane 32.
+
 - [x] Raise the project limit from 32 to 128 patterns. Search placed, unplaced and empty patterns in F3 and jump eight results with Page Up and Page Down. Both editor sizes passed. The 128th pattern reopened and produced identical PAT and SONG WAVs. An attempted 129th pattern left the save intact. Formatting, strict Clippy and 192 debug tests passed.
 
 - [x] Add Alt+H Humanize. Change velocity and delay independently, with an option to keep chords together and a repeatable preview. Tests cover 128 variations, separately accented hits, ties, selection, cancel, undo, redo and reopen at both editor sizes. Formatting, strict Clippy and 190 debug tests passed.

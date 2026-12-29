@@ -179,7 +179,7 @@ By default all MIDI channels play the selected instrument. In Ctrl+F8 assign eac
 
 Use **Open** or drop a .flp file to review its contents. **Cancel** leaves the current project in place. **Import muted tracks** creates an unsaved project. Replace each placeholder instrument in the Rack and unmute the channel. Use **Save** for a new .music file. The importer never modifies the source or follows media paths.
 
-This prototype reads whole BPM tempo, quantized pattern notes and whole-bar pattern clips on the first eight lanes of the first Playlist. It targets 24-byte note records and 32, 60, 80 or 88-byte Playlist items in FL Studio 20, 21 and 24–26. Only independently built test fixtures have been verified. Patterns end at the last note rounded up to a bar. A longer placement repeats the pattern when its length is an exact multiple.
+This prototype reads whole BPM tempo, quantized pattern notes and whole-bar pattern clips on the first 32 lanes of the first Playlist. It targets 24-byte note records and 32, 60, 80 or 88-byte Playlist items in FL Studio 20, 21 and 24–26. Only independently built test fixtures have been verified. Patterns end at the last note rounded up to a bar. A longer placement repeats the pattern when its length is an exact multiple.
 
 The review shows skipped counts and up to 64 plug-in names. All channels use muted Keys placeholders. Instrument states, samples, effects, automation, slides, mixer settings, non-pattern clips and cropped starts do not transfer. Files over 32 MB and projects beyond the editor's pattern and channel limits are rejected.
 
@@ -237,6 +237,8 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 ## Patterns and arrangement
 
+**Navigate the Playlist on Windows.** Eight of 32 lanes are visible. Use the arrows above the lane names or Page Up and Page Down to move eight lanes. Scroll over the names to move one lane. When looping, the arrows give way to Loop WAV and the keyboard and wheel still work. Manual lane navigation clears the clip selection. Moving selected clips with the arrow keys follows them across pages. Ctrl+A selects clips across all 32 lanes. All lanes play and export together.
+
 **Rhythm fill on Windows.** In F6 select a channel and press Ctrl+D, click **…** beside **Fill every 4**, or right-click **Fill every 4**. Start with **Alternating hats**, **Offbeat** or **3-3-2**. Spread 1–16 hits evenly, rotate the first hit by clicking its column and set the velocity and accents. **This bar** limits the change to the current Rack page. **Whole pattern** repeats it on every page.
 
 **Listen in pattern** plays the proposed pattern from the displayed bar through the normal mixer. Changes remain temporary until **Apply rhythm**. Stopping the preview or closing the window restores the previous transport. **Fill gaps** skips occupied steps, including held notes. **Replace notes** removes the selected channel's notes in the chosen range and refuses to break ties or notes crossing the range boundary. Linked clips follow the pattern. Ctrl+Z reverses the batch.
@@ -277,7 +279,7 @@ Fit and Reverse commit an independent 48 kHz sample to that placement. They also
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–10 migrate on open. The version 9 insert and its automation move to slot 1. Older notes start on the grid with one hit. Saves use version 11, so use Save As to keep a copy for older builds. Up to 16 channels, 128 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–11 migrate on open. The version 9 insert and its automation move to slot 1. Notes from versions 1–10 start on the grid with one hit. The original eight Playlist lanes retain their names and placements. Saves use version 12, so use Save As to keep a copy for older builds. Up to 16 channels, 128 patterns and 32 Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
 
 The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

@@ -1,6 +1,26 @@
 use super::*;
 
+pub(super) const VISIBLE_LANES: usize = 8;
+
 impl Studio {
+    pub(super) fn scroll_lanes(&mut self, delta: isize) {
+        let next = self
+            .first_lane
+            .saturating_add_signed(delta)
+            .min(LANES - VISIBLE_LANES);
+        if next != self.first_lane && self.drag.is_none() {
+            self.first_lane = next;
+            self.audio_drop = None;
+            #[cfg(windows)]
+            self.clips.clear_selection();
+            self.status = format!(
+                "Playlist lanes {} – {} of {LANES}",
+                next + 1,
+                next + VISIBLE_LANES
+            );
+        }
+    }
+
     fn paint_clips(&mut self, lane: usize, bar: usize) {
         let Some(Drag::PaintClips {
             erase,
@@ -53,8 +73,35 @@ impl Studio {
             self.automation_open = !self.automation_open;
         }
         let reserve = if self.automation_open { 132. } else { 0. };
-        let h = (bottom - top - 20. - reserve) / LANES as f32;
-        let area = rect(x, top, width, h * LANES as f32);
+        let h = (bottom - top - 20. - reserve) / VISIBLE_LANES as f32;
+        let area = rect(x, top, width, h * VISIBLE_LANES as f32);
+        let labels = rect(LEFT, top, 95., area.height());
+        if s.over(labels) && s.wheel != 0. {
+            self.scroll_lanes(if s.wheel > 0. { -1 } else { 1 });
+        }
+        if cfg!(windows) && self.transport.song_loop.is_some() {
+            #[cfg(windows)]
+            if s.small(rect(LEFT, top - 30., 92., 26.), "Loop WAV", false) && self.drag.is_none() {
+                self.export_loop();
+            }
+        } else {
+            if s.small(rect(LEFT, top - 30., 22., 26.), "↑", false) {
+                self.scroll_lanes(-(VISIBLE_LANES as isize));
+            }
+            if s.small(rect(LEFT + 73., top - 30., 22., 26.), "↓", false) {
+                self.scroll_lanes(VISIBLE_LANES as isize);
+            }
+            s.center(
+                rect(LEFT + 22., top - 30., 51., 26.),
+                &format!(
+                    "{}–{}",
+                    self.first_lane + 1,
+                    self.first_lane + VISIBLE_LANES
+                ),
+                12.,
+                FG,
+            );
+        }
         let curves = rect(x, area.bottom() + 10., width, 118.);
         let ruler = rect(x, top - 30., width, 28.);
         #[cfg(windows)]
@@ -184,7 +231,8 @@ impl Studio {
         let cw = width / count as f32;
         let px = |b: usize| x + (b as f32 - first as f32) * cw;
         let bar = first + ((s.mouse.x - x) / cw).floor().clamp(0., (count - 1) as f32) as usize;
-        let lane = (((s.mouse.y - top) / h) as usize).min(LANES - 1);
+        let local_row = (((s.mouse.y - top) / h) as usize).min(VISIBLE_LANES - 1);
+        let lane = self.first_lane + local_row;
         let over = s.over(area);
         let dx = cw / STEPS as f32;
         let step = first * 16 + (((s.mouse.x - x) / dx) as usize).min(count * 16 - 1);
@@ -312,14 +360,6 @@ impl Studio {
                 }
             }
         }
-        if cfg!(windows) && self.transport.song_loop.is_some() {
-            #[cfg(windows)]
-            if s.small(rect(LEFT, top - 30., 92., 26.), "Loop WAV", false) && self.drag.is_none() {
-                self.export_loop();
-            }
-        } else {
-            s.text(LEFT, top - 17., "TRACKS", 12., DIM);
-        }
         for b in first..end {
             let r = rect(px(b), top - 30., cw, 26.);
             let looping = self
@@ -344,8 +384,9 @@ impl Studio {
                 );
             }
         }
-        for row in 0..LANES {
-            let y = top + row as f32 * h;
+        for offset in 0..VISIBLE_LANES {
+            let row = self.first_lane + offset;
+            let y = top + offset as f32 * h;
             let label = rect(LEFT, y, 95., h - 2.);
             s.fill(label, RAISED, 3.);
             s.center(label, &short(&self.project.lane_names[row], 11), 14., FG);
@@ -460,7 +501,7 @@ impl Studio {
         if let Some((clip, fits)) = audio_ghost {
             let l = (x + (clip.start as f32 - first as f32 * 16.) * dx).max(x);
             let r = (x + (clip.end() as f32 - first as f32 * 16.) * dx).min(area.right());
-            let bounds = rect(l, top + lane as f32 * h, (r - l).max(1.), h - 2.);
+            let bounds = rect(l, top + local_row as f32 * h, (r - l).max(1.), h - 2.);
             let col = if fits { GREEN } else { hex(0xff586c) };
             s.fill(bounds, col.gamma_multiply(0.35), 3.);
             s.edge(bounds, col);
@@ -473,7 +514,7 @@ impl Studio {
                 ghost.unwrap_or_else(|| (bar, id, self.project.can_place(lane, bar, id, None)));
             let start = px(b.max(first));
             let w = px((b + self.project.patterns[pid].bars as usize).min(end)) - start;
-            let r = rect(start, top + lane as f32 * h, w - 1., h - 2.);
+            let r = rect(start, top + local_row as f32 * h, w - 1., h - 2.);
             let c = if !fits {
                 hex(0xff586c)
             } else {

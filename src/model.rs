@@ -4,12 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub const MAX_TRACKS: usize = 16;
-pub const LANES: usize = 8;
+pub const LANES: usize = 32;
 pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 11;
+pub const VERSION: u8 = 12;
 /// Timing resolution inside one sixteenth note (96 ticks per quarter).
 pub const TICKS_PER_STEP: u8 = 24;
 pub const HIT_COUNTS: [u8; 6] = [1, 2, 3, 4, 6, 8];
@@ -1894,6 +1894,22 @@ impl Project {
         }
         let bytes = std::fs::read(path).map_err(err)?;
         let mut p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        if (1..=11).contains(&p.version) {
+            const OLD_LANES: usize = 8;
+            if p.arrangement.len() != OLD_LANES
+                || p.audio_clips.iter().any(|clip| clip.lane >= OLD_LANES)
+            {
+                return Err("Older projects require eight Playlist lanes.".into());
+            }
+            p.arrangement.resize_with(LANES, || vec![None; BARS]);
+            // Files without lane names already received the full default list.
+            if p.lane_names.len() == OLD_LANES {
+                p.lane_names
+                    .extend(default_lanes().into_iter().skip(OLD_LANES));
+            } else if p.lane_names != default_lanes() {
+                return Err("Invalid lane names in older project.".into());
+            }
+        }
         if p.version < 11 && p.patterns.len() > 32 {
             return Err("More than 32 patterns require project version 11.".into());
         }
@@ -1905,7 +1921,7 @@ impl Project {
         {
             return Err("Note delays and rolls require project version 11.".into());
         }
-        if p.version == 10 {
+        if matches!(p.version, 10 | 11) {
             p.version = VERSION;
         }
         if p.version == 1 {

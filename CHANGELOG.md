@@ -2,11 +2,13 @@
 
 ## 0.3.0 · In development
 
+- Arrange on 32 Playlist lanes. Use Page Up and Page Down on Windows or scroll over the lane names. New .music files use version 12. Use Save As to keep a copy for older builds.
+
 - Work with up to 128 patterns. Use F3 on Windows to find unused ideas, patterns in the Playlist or empty patterns. Page Up and Page Down jump eight results.
 
 - Press Alt+H in the Windows Piano Roll to audition variations in velocity and timing. Keep chords together, preserve rolls and apply the result in one undo step.
 
-- Press Alt+R in the Windows Piano Roll to delay attacks and preview rolls up to eight hits per step. MIDI now imports fine note starts and recognizes matching rolls. New .music files use version 11. Use Save As to keep a copy for older builds.
+- Press Alt+R in the Windows Piano Roll to delay attacks and preview rolls up to eight hits per step. MIDI now imports fine note starts and recognizes matching rolls.
 
 - In F10 on Windows, compare the active buffer request with the size supplied by the device and copy the callback readings without device or project names.
 

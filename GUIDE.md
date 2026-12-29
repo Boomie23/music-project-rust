@@ -40,6 +40,8 @@
 
 **Page Up / Page Down · Windows pattern list** Jump eight search results at a time in F3.
 
+**Page Up / Page Down · Windows Playlist** Move up or down eight lanes. Scroll over lane names to move one lane.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -186,6 +188,8 @@
 
 ## Notes and clips
 
+**Playlist lanes · Windows** Use the arrows above the names to see eight lanes at a time. When Loop WAV is showing, use Page Up or Page Down. Manual scrolling between lanes clears the clip selection. Use the arrow keys to move a selected clip across pages. Ctrl+A selects all clips across all 32 lanes. Offscreen clips still play and export.
+
 **Make a hi-hat roll · Windows** Draw a hat note in F7. Select it and press Alt+R. Choose ×3 for a triplet or ×4 for four quick hits, then click Listen in pattern. Delay moves all the hits a little later. Each sixteenth has 24 ticks. The last hit lasts until the note ends. Apply timing keeps the edit. Esc cancels and Ctrl+Z undoes a batch.
 
 **Reset timing** With no notes selected Alt+R affects the whole current channel in this pattern. On grid resets the delay and returns to a single hit. Ctrl+Q keeps the repeats while snapping the start. Exclude tied notes and reset timing before using Slide to next.
@@ -316,7 +320,7 @@
 
 ## Files and recovery
 
-**.music** Save the editable project with embedded samples, mix and automation. This build opens versions 1–11 and saves version 11. Use Save As to keep a copy for older builds. External plug-in binaries stay on your computer.
+**.music** Save the editable project with embedded samples, mix and automation. This build opens versions 1–12 and saves version 12. Use Save As to keep a copy for older builds. External plug-in binaries stay on your computer.
 
 **.wav** Export a stereo 48 kHz, 16-bit listening copy. The render ends at the final bar, so allow room in your arrangement for effects to fade.
 

@@ -204,6 +204,7 @@ struct Studio {
     scroll: usize,
     visible_bars: usize,
     first_bar: usize,
+    first_lane: usize,
     rack_bar: u8,
     #[cfg(windows)]
     graph: ui::RackGraph,
@@ -296,6 +297,7 @@ impl Studio {
             scroll: 0,
             visible_bars: 8,
             first_bar: 0,
+            first_lane: 0,
             rack_bar: 0,
             #[cfg(windows)]
             graph: Default::default(),
@@ -594,6 +596,7 @@ impl Studio {
         self.choose(0);
         self.scroll = 0;
         self.first_bar = 0;
+        self.first_lane = 0;
         self.transport.song_loop = None;
         self.drag = None;
         self.dirty = false;
