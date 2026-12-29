@@ -1568,12 +1568,12 @@ fn instrument_pages_and_picker_reach_the_entire_bank() {
             if kit {
                 tap_label(&mut a, &ctx, size, "808 Kit");
             }
-            for _ in 0..3 {
+            for _ in 0..5 {
                 tap(&mut a, pos2(178., 180. + row * 6.));
             }
-            assert_eq!(a.instrument_scroll, 11);
+            assert_eq!(a.instrument_scroll, 17);
             tap(&mut a, pos2(175., 196. + row * 11.5));
-            assert_eq!(a.project.tracks.last().unwrap().sound, Sound::PulseLead);
+            assert_eq!(a.project.tracks.last().unwrap().sound, Sound::ReeseBass);
             a.travel(false);
             assert_eq!(a.project, original);
         }

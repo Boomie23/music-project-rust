@@ -89,8 +89,14 @@ pub enum Sound {
     TinePiano,
     MutedGuitar,
     PulseLead,
+    BrightPiano,
+    Harp,
+    Vibraphone,
+    Clarinet,
+    SoftBrass,
+    ReeseBass,
 }
-pub const BANK: [Sound; 29] = [
+pub const BANK: [Sound; 35] = [
     Sound::Kick,
     Sound::Snare,
     Sound::Clap,
@@ -120,6 +126,12 @@ pub const BANK: [Sound; 29] = [
     Sound::TinePiano,
     Sound::MutedGuitar,
     Sound::PulseLead,
+    Sound::BrightPiano,
+    Sound::Harp,
+    Sound::Vibraphone,
+    Sound::Clarinet,
+    Sound::SoftBrass,
+    Sound::ReeseBass,
 ];
 /// Bank indices in rack order. Keep the six percussion rows above the basses.
 pub const KIT_808: [usize; 9] = [19, 20, 21, 22, 23, 24, 16, 17, 18];
@@ -165,6 +177,12 @@ impl Sound {
             Self::TinePiano => "Tine Piano",
             Self::MutedGuitar => "Muted Guitar",
             Self::PulseLead => "Pulse Lead",
+            Self::BrightPiano => "Bright Piano",
+            Self::Harp => "Harp",
+            Self::Vibraphone => "Vibraphone",
+            Self::Clarinet => "Clarinet",
+            Self::SoftBrass => "Soft Brass",
+            Self::ReeseBass => "Reese Bass",
         }
     }
     pub fn root(self) -> u8 {
@@ -176,7 +194,9 @@ impl Sound {
             Self::Hat808 => 42,
             Self::Open808 => 46,
             Self::Cowbell808 => 56,
-            Self::Bass | Self::Kick | Self::FingerBass => 36,
+            Self::Bass | Self::Kick | Self::FingerBass | Self::ReeseBass => 36,
+            Self::SoftBrass => 53,
+            Self::Harp | Self::Vibraphone => 67,
             Self::MutedGuitar => 52,
             Self::Hat => 42,
             Self::OpenHat => 46,
@@ -195,6 +215,12 @@ impl Sound {
                 | Self::TinePiano
                 | Self::MutedGuitar
                 | Self::PulseLead
+                | Self::BrightPiano
+                | Self::Harp
+                | Self::Vibraphone
+                | Self::Clarinet
+                | Self::SoftBrass
+                | Self::ReeseBass
                 | Self::Sub808
                 | Self::Punch808
                 | Self::Dirt808
@@ -753,6 +779,10 @@ impl Track {
                 Sound::TinePiano => 44,
                 Sound::MutedGuitar => 56,
                 Sound::PulseLead => 45,
+                Sound::BrightPiano | Sound::Vibraphone => 48,
+                Sound::Clarinet | Sound::SoftBrass => 43,
+                Sound::Harp => 54,
+                Sound::ReeseBass => 63,
                 _ => 78,
             },
             pan: 0,
@@ -767,6 +797,7 @@ impl Track {
                         | Sound::Punch808
                         | Sound::Dirt808
                         | Sound::FingerBass
+                        | Sound::ReeseBass
                         | Sound::MutedGuitar
                 ) {
                 18

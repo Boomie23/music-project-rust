@@ -124,7 +124,13 @@
 
 **Apply rhythm** This bar changes one page. Whole pattern repeats the rhythm on every page. Fill gaps keeps existing notes and skips the steps they cover. Replace notes clears only the selected channel in the chosen range and refuses to split held or tied notes. Check the removal count, then click Apply rhythm. All linked copies update. Ctrl+Z undoes the entire fill.
 
-**Find an instrument** Press F8 and type part of a name. The bank includes 17 pitched instruments and 12 drums. Preview with the arrow keys, add with Enter or replace the selected sound with Shift+Enter.
+**Find an instrument** Press F8 and type part of a name. The bank includes 23 pitched instruments and 12 drums. Preview with the arrow keys, add with Enter or replace the selected sound with Shift+Enter.
+
+**Bright Piano, Harp and Vibraphone** Try Bright Piano for a chord and use the velocity lane to change how hard the hammer strikes. Harp works well with Alt+A in the Windows Piano Roll. Vibraphone has a ringing attack and a gentle pulse that becomes clearer on longer notes.
+
+**Clarinet and Soft Brass** Try Clarinet for a single melody. Hold a few Soft Brass notes together and listen to the brighter harmonics rise after the initial attack.
+
+**Reese Bass** Start around C2. Hold the note to hear the upper tones drift over the bass. Try Ctrl+Shift+L on two pitches for a slide. Use one note at a time for a clear low end.
 
 **Finger Bass and Muted Guitar** Use Finger Bass for rounded low notes and Muted Guitar for short rhythmic chords. Increase note velocity to bring out the pluck. Both start with Echo off.
 

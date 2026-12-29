@@ -1826,6 +1826,12 @@ fn new_pitched_voices_follow_octaves_dynamics_and_decay() {
         Sound::TinePiano,
         Sound::MutedGuitar,
         Sound::PulseLead,
+        Sound::BrightPiano,
+        Sound::Harp,
+        Sound::Vibraphone,
+        Sound::Clarinet,
+        Sound::SoftBrass,
+        Sound::ReeseBass,
     ];
     for sound in voices {
         let mut p = Project::empty();
@@ -1870,8 +1876,14 @@ fn new_pitched_voices_follow_octaves_dynamics_and_decay() {
             let tail = rms(&wave[21600..]);
             match sound {
                 Sound::MutedGuitar => assert!(tail < 0.04 * attack),
-                Sound::PulseLead => assert!(tail > 0.8 * attack),
-                _ => assert!(tail > 0.25 * attack && tail < 0.85 * attack),
+                Sound::PulseLead | Sound::Clarinet | Sound::SoftBrass | Sound::ReeseBass => {
+                    assert!(tail > 0.8 * attack, "{sound:?} at {hz} Hz");
+                }
+                _ => assert!(
+                    tail > 0.25 * attack && tail < 0.85 * attack,
+                    "{sound:?} at {hz} Hz, tail/attack = {}",
+                    tail / attack
+                ),
             }
         }
         // The highest key bent up two octaves crosses partial cutoffs.
@@ -1883,6 +1895,8 @@ fn new_pitched_voices_follow_octaves_dynamics_and_decay() {
 
 #[test]
 fn expanded_instruments_keep_their_voice_on_reopen_and_render() {
+    assert_eq!(BANK.iter().filter(|s| s.melodic()).count(), 23);
+    assert_eq!(BANK.len(), 35);
     let path = temp("voices.music");
     let wav = temp("voices.wav");
     let mut peaks = Vec::new();

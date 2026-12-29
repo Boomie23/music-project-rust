@@ -254,6 +254,12 @@ impl Voice {
             Sound::TinePiano => 0.37,
             Sound::MutedGuitar => 0.078,
             Sound::PulseLead => 0.11,
+            Sound::BrightPiano => 0.24,
+            Sound::Harp => 0.58,
+            Sound::Vibraphone => 0.42,
+            Sound::Clarinet => 0.09,
+            Sound::SoftBrass => 0.18,
+            Sound::ReeseBass => 0.105,
             Sound::Sample => t.source(zone).map_or(0., |s| {
                 (region.stop(s.pcm.len()) - region.start as usize) as f32 / s.rate as f32 / pitch
             }),
@@ -398,6 +404,65 @@ impl Voice {
                         + partial(9.) / 9.;
                     let motion = 0.12 + 0.16 * (TAU * 1.7 * time).sin();
                     0.68 * pulse + motion * (partial(2.) - 0.45 * partial(4.))
+                }
+                Sound::BrightPiano => {
+                    // Nearly unison strings beat slowly after the hammer
+                    // transient. Higher modes stretch and decay faster.
+                    let body = 0.40 * partial(1.) + 0.12 * partial(1.0014) + 0.15 * partial(2.001);
+                    let hammer = 0.20 * partial(3.005)
+                        + 0.14 * partial(4.012)
+                        + 0.09 * partial(6.042)
+                        + 0.055 * partial(8.095);
+                    let damp = 0.89 + (frequency / 1800.).min(2.);
+                    body * (-damp * time).exp() + self.gain * hammer * (-7.6 * time).exp()
+                }
+                Sound::Harp => {
+                    // Plucking near a third of the string suppresses the
+                    // third and sixth modes, leaving the octave prominent.
+                    let body = 0.61 * partial(1.) + 0.25 * partial(2.0007);
+                    let nail = -0.13 * partial(4.005) - 0.08 * partial(5.01)
+                        + 0.065 * partial(7.03)
+                        + 0.035 * partial(8.05);
+                    body * (-2.45 * time).exp() + self.gain * nail * (-24. * time).exp()
+                }
+                Sound::Vibraphone => {
+                    // A tuned metal bar over a rotating resonator.
+                    let bar = 0.78 * partial(1.) * (-1.28 * time).exp();
+                    let strike = 0.26 * partial(4.) + 0.11 * partial(9.68);
+                    let rotor = 0.88 + 0.12 * (TAU * 5.2 * time).sin();
+                    rotor * (bar + self.gain * strike * (-11. * time).exp())
+                }
+                Sound::Clarinet => {
+                    let air = 1. - (-80. * time).exp();
+                    let reed = 0.68 * partial(1.)
+                        + 0.21 * partial(3.)
+                        + 0.11 * partial(5.)
+                        + 0.065 * partial(7.);
+                    let edge = 0.11 * partial(2.) + 0.05 * partial(4.);
+                    let breath = 0.96 + 0.04 * (TAU * 4.9 * time).sin();
+                    air * breath * (reed + edge * self.gain * air)
+                }
+                Sound::SoftBrass => {
+                    // The upper harmonics bloom after the fundamental.
+                    let air = 1. - (-42. * time).exp();
+                    let bell = 0.49 * partial(1.) + 0.15 * partial(0.998);
+                    let buzz = 0.28 * partial(2.)
+                        + 0.17 * partial(3.)
+                        + 0.10 * partial(4.)
+                        + 0.065 * partial(5.);
+                    air * (bell + self.gain * (1. - (-14. * time).exp()) * buzz)
+                }
+                Sound::ReeseBass => {
+                    // Keep the fundamental centered while two detuned upper
+                    // stacks drift through one another on long notes.
+                    let stack = |ratio: f32| {
+                        0.135 * partial(2. * ratio)
+                            + 0.09 * partial(3. * ratio)
+                            + 0.064 * partial(4. * ratio)
+                            + 0.042 * partial(6. * ratio)
+                            + 0.03 * partial(8. * ratio)
+                    };
+                    0.64 * partial(1.) + (0.6 + 0.4 * self.gain) * (stack(0.993) + stack(1.007))
                 }
                 Sound::Keys => {
                     (0.62 * (a + 0.8 * (-4.8 * time).exp() * (2.001 * a).sin()).sin()

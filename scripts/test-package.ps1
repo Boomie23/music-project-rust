@@ -39,6 +39,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
     if ($file -eq 'User-Guide.html') {
+        foreach ($voice in 'Bright Piano','Harp','Vibraphone','Clarinet','Soft Brass','Reese Bass') {
+            if (!$html.Contains($voice)) { throw "Missing instrument help for $voice." }
+        }
         if (!$html.Contains('Copy stats')) { throw 'Missing Windows audio report help.' }
         foreach ($topic in 'Automate wet','Copy chain','Save rack','Route typing keys','Single / Layer / Split','Review matching file','Pin folder','Paint notes · Windows','Fit to length','Reverse audio','Automation bars · Windows','808 Kit','808 Sub','808 Punch','808 Dirt','Finger Bass','Muted Guitar','Tine Piano','Pulse Lead','Slide to next') {
             if (!$html.Contains($topic)) { throw "Missing help for $topic." }

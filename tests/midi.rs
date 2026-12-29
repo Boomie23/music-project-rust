@@ -127,6 +127,37 @@ fn program_changes_apply_at_note_on_and_round_trip() {
 }
 
 #[test]
+fn expanded_bank_uses_distinct_midi_programs_and_preserves_timing() {
+    let file = path("expanded-bank");
+    let voices = [
+        (Sound::BrightPiano, 1),
+        (Sound::Harp, 46),
+        (Sound::Vibraphone, 11),
+        (Sound::Clarinet, 71),
+        (Sound::SoftBrass, 61),
+        (Sound::ReeseBass, 87),
+    ];
+    let mut p = Project::empty();
+    p.tracks = voices.iter().map(|(sound, _)| Track::new(*sound)).collect();
+    for (i, t) in p.tracks.iter().enumerate() {
+        p.patterns[0].notes.push(Note {
+            delay_ticks: i as u8,
+            hits: 3,
+            ..Note::new(i, 2, t.root(), 4)
+        });
+    }
+    midi::export(&p, Mode::Pattern(0), &file).unwrap();
+    let reopened = midi::import(&file).unwrap();
+    assert_eq!(reopened.patterns[0].notes, p.patterns[0].notes);
+    assert_eq!(reopened.tracks.len(), voices.len());
+    for (track, (sound, program)) in reopened.tracks.iter().zip(voices) {
+        assert_eq!(track.sound, sound);
+        assert_eq!(track.midi_program, Some(program));
+    }
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn import_running_status_velocity_zero_and_ignored_events() {
     let file = path("running");
     fs::write(
