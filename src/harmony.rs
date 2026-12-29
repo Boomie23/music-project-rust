@@ -3,6 +3,77 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Humanize {
+    pub velocity: u8,
+    pub delay: u8,
+    pub together: bool,
+    pub variation: u32,
+}
+
+impl Default for Humanize {
+    fn default() -> Self {
+        Self {
+            velocity: 9,
+            delay: 2,
+            together: true,
+            variation: 1,
+        }
+    }
+}
+
+impl Humanize {
+    /// Make the same variation repeatable while auditioning. Separate
+    /// streams keep velocities fixed when only the timing amount changes.
+    fn draw(self, stream: u32, max: u8) -> u8 {
+        let mut x = self.variation.wrapping_mul(0x9e37_79b9) ^ stream.wrapping_mul(0x85eb_ca6b);
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        (x % (u32::from(max) + 1)) as u8
+    }
+
+    pub fn edit(self, notes: &mut [Note], track: usize, selected: &BTreeSet<usize>) {
+        const SIZE: usize = STEPS as usize * MAX_BARS as usize;
+        let mut room = [self.delay; SIZE];
+        let mut keys = [0u128; SIZE];
+        let mut repeated = [0u128; SIZE];
+        let include = |i: usize, n: &Note| {
+            n.track == track && n.tie.is_none() && (selected.is_empty() || selected.contains(&i))
+        };
+        let remaining = |n: &Note| TICKS_PER_STEP / n.hits - 1 - n.delay_ticks;
+        for (i, n) in notes.iter().enumerate().filter(|(_, n)| n.track == track) {
+            let step = n.step as usize;
+            let key = 1u128 << n.key;
+            // Imported, separately accented hits can share a key and step.
+            // Do not collapse those attacks or move past an unselected hit.
+            repeated[step] |= keys[step] & key;
+            keys[step] |= key;
+            if include(i, n) {
+                room[step] = room[step].min(remaining(n));
+            }
+        }
+        for (i, n) in notes.iter_mut().enumerate() {
+            if !include(i, n) {
+                continue;
+            }
+            let step = n.step as usize;
+            let low = n.velocity.saturating_sub(self.velocity).max(1);
+            let high = n.velocity.saturating_add(self.velocity).min(127);
+            n.velocity = low + self.draw(i as u32 * 2, high - low);
+            let same_key = 1u128 << n.key;
+            let delay = if repeated[step] & same_key != 0 {
+                0
+            } else if self.together {
+                self.draw(step as u32 * 2 + 1, room[step])
+            } else {
+                self.draw(i as u32 * 2 + 1, self.delay.min(remaining(n)))
+            };
+            n.delay_ticks += delay;
+        }
+    }
+}
+
 /// Read destinations from the unedited pattern, including unselected notes.
 /// A failed edit never leaves a half-connected phrase behind.
 pub(crate) fn slide_to_next(

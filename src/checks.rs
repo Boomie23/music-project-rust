@@ -901,6 +901,124 @@ fn sound_editor_and_selected_note_slides_are_undoable() {
 
 #[cfg(windows)]
 #[test]
+fn humanize_preserves_timing_bounds_chords_and_separate_accents() {
+    let source = vec![
+        Note {
+            velocity: 1,
+            ..Note::new(0, 0, 36, 1)
+        },
+        Note {
+            velocity: 127,
+            hits: 4,
+            ..Note::new(0, 0, 40, 1)
+        },
+        Note {
+            delay_ticks: 2,
+            hits: 8,
+            ..Note::new(0, 2, 42, 1)
+        },
+        Note::new(0, 3, 42, 1),
+        Note {
+            delay_ticks: 6,
+            ..Note::new(0, 3, 42, 1)
+        },
+        Note {
+            tie: Some(7),
+            ..Note::new(0, 15, 42, 1)
+        },
+        Note::new(1, 0, 36, 1),
+    ];
+    let mut different = false;
+    for variation in 1..=128 {
+        let mut settings = harmony::Humanize {
+            velocity: 48,
+            delay: 12,
+            together: true,
+            variation,
+        };
+        let mut notes = source.clone();
+        settings.edit(&mut notes, 0, &Default::default());
+        assert_eq!(notes[0].delay_ticks, notes[1].delay_ticks);
+        assert_eq!(notes[2].delay_ticks, 2);
+        assert_eq!((notes[3].delay_ticks, notes[4].delay_ticks), (0, 6));
+        assert_eq!(notes[5..], source[5..]);
+        assert!(notes.iter().zip(&source).all(|(n, old)| n.valid_timing()
+            && n.hits == old.hits
+            && (1..=127).contains(&n.velocity)
+            && n.velocity.abs_diff(old.velocity) <= settings.velocity));
+        settings.together = false;
+        let mut loose = source.clone();
+        settings.edit(&mut loose, 0, &Default::default());
+        different |= loose[0].delay_ticks != loose[1].delay_ticks;
+        assert!(notes
+            .iter()
+            .zip(loose)
+            .all(|(n, m)| n.velocity == m.velocity && m.valid_timing()));
+    }
+    assert!(different);
+}
+
+#[cfg(windows)]
+#[test]
+fn humanize_previews_from_original_and_applies_one_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns[0].notes = (0..16).map(|step| Note::new(3, step, 42, 1)).collect();
+        p.patterns[0].notes[0].tie = Some(2);
+        p.patterns[0].notes[5].hits = 3;
+        p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+        p.arrangement[0][0] = Some(0);
+        let mut a = Studio::new(p.clone(), false);
+        a.select(3);
+        a.goto(View::Piano);
+        a.transport.mode = Mode::Song;
+        a.seek(6);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        a.roll.selected.extend(0..10);
+        ui.key(&mut a, egui::Key::H, Modifiers::ALT);
+        a.preview_pattern_notes(p.patterns[0].notes.clone(), 1);
+        tap(&mut a, "New variation");
+        let draft = a.playback_project().clone();
+        let notes = &draft.patterns[0].notes;
+        assert_ne!(draft, p);
+        assert_eq!(notes[0], p.patterns[0].notes[0]);
+        assert_eq!(notes[5].hits, 3);
+        assert_eq!(notes[10..], p.patterns[0].notes[10..]);
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty() && !a.dirty);
+        tap(&mut a, "Keep velocities");
+        assert!(a.playback_project().patterns[0]
+            .notes
+            .iter()
+            .all(|n| n.velocity == 100));
+        tap(&mut a, "Keep timing");
+        assert_eq!(a.playback_project(), &p);
+        tap(&mut a, "Apply variation");
+        assert!(a.picker.is_some() && a.undo.is_empty());
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.rhythm_preview.is_none() && !a.transport.running && a.step == 6);
+        assert_eq!(a.project, p);
+        ui.key(&mut a, egui::Key::T, Modifiers::COMMAND);
+        tap(&mut a, "Humanize   Alt+H");
+        tap(&mut a, "New variation");
+        tap(&mut a, "Apply variation");
+        assert_eq!(a.project, draft);
+        assert_eq!(a.undo.len(), 1);
+        assert_eq!(a.roll.selected.len(), 10);
+        let path = std::env::temp_dir().join(format!("humanized-{}.music", std::process::id()));
+        a.project.save(&path).unwrap();
+        assert_eq!(Project::load(&path).unwrap(), draft);
+        std::fs::remove_file(path).unwrap();
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, draft);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn timing_roll_dialog_respects_selection_undo_and_ties_at_both_sizes() {
     for size in [[1050., 690.], [1280., 820.]] {
         let ui = RollScreen::new(size);

@@ -74,6 +74,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Shift+N | Start with all nine 808 channels on Windows |
 | Ctrl+Shift+L | Windows Piano Roll · Slide to the next pitch |
 | Alt+R | Windows Piano Roll · Delay notes and make rolls |
+| Alt+H | Windows Piano Roll · Humanize velocity and timing |
 | Ctrl+D | Windows Channel Rack · Open Rhythm fill |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
@@ -215,6 +216,8 @@ In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixe
 ## Piano Roll editing
 
 **Timing and rolls on Windows.** Select notes in the Piano Roll or clear the selection for the whole channel. Press **Alt+R**. Choose 1, 2, 3, 4, 6 or 8 hits in the first sixteenth. Delay shifts the attacks within that step in increments of 1/24 of its swung length. The last hit holds to the original end. Use **Listen in pattern** to audition, **Apply timing** to keep one undoable edit or **Esc** to cancel. **On grid** resets both settings. Quantize clears the delay and keeps the roll. Exclude notes tied across patterns.
+
+**Humanize on Windows.** Press **Alt+H** in the Piano Roll to vary the velocity and add up to 12 ticks of delay to selected notes or the current channel. **New variation** starts from the original performance each time. **Keep chord hits together** adds the same delay to notes starting in one step, preserving their offsets. Rolls stay within their step. Repeated notes on the same key in one step keep their timing. Ties are skipped. **Apply variation** writes the preview to the notes once. Playback, save and export reuse those values.
 
 **Slide to next on Windows.** Draw a single-note bass line on 808 Sub or another pitched built-in instrument. Select the notes you want to bend, or leave the selection empty for the whole channel. Press **Ctrl+Shift+L** or choose **Tools → Slide to next**. Each source note ends at the next start on this channel and bends to that pitch. The target can be unselected and still triggers its own attack. The last note stays unchanged. Use the Slide lane to see and adjust each bend. Ctrl+Z reverses the batch. Chords, delays, rolls, cross-pattern ties or jumps over 24 semitones stop the edit. WAV preserves the bends. MIDI export omits them.
 

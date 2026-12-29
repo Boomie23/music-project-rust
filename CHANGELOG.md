@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Press Alt+H in the Windows Piano Roll to audition variations in velocity and timing. Keep chords together, preserve rolls and apply the result in one undo step.
+
 - Press Alt+R in the Windows Piano Roll to delay attacks and preview rolls up to eight hits per step. MIDI now imports fine note starts and recognizes matching rolls. New .music files use version 11. Use Save As to keep a copy for older builds.
 
 - In F10 on Windows, compare the active buffer request with the size supplied by the device and copy the callback readings without device or project names.

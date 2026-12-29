@@ -640,6 +640,9 @@ impl Studio {
             if ui.button("Timing and rolls   Alt+R").clicked() {
                 self.timing_panel();
             }
+            if ui.button("Humanize   Alt+H").clicked() {
+                self.humanize_panel();
+            }
         });
         for (tool, name, help) in [
             (

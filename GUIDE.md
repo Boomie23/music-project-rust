@@ -78,6 +78,8 @@
 
 **Alt+R · Windows Piano Roll** Delay notes or turn a single note into a roll.
 
+**Alt+H · Windows Piano Roll** Humanize timing and velocity. Listen before committing a variation.
+
 **Ctrl+K · Windows Piano Roll** Choose a root and scale. Highlight scale tones or snap new notes. Fit selection or Fit channel changes existing notes in one undo step.
 
 **Alt+G / Alt+click · Windows Piano Roll** Show or hide ghost notes / switch to a ghost note’s channel.
@@ -185,6 +187,8 @@
 **Make a hi-hat roll · Windows** Draw a hat note in F7. Select it and press Alt+R. Choose ×3 for a triplet or ×4 for four quick hits, then click Listen in pattern. Delay moves all the hits a little later. Each sixteenth has 24 ticks. The last hit lasts until the note ends. Apply timing keeps the edit. Esc cancels and Ctrl+Z undoes a batch.
 
 **Reset timing** With no notes selected Alt+R affects the whole current channel in this pattern. On grid resets the delay and returns to a single hit. Ctrl+Q keeps the repeats while snapping the start. Exclude tied notes and reset timing before using Slide to next.
+
+**Humanize · Windows** Select a row of hats or a few chords, then press Alt+H. Try a velocity range of ±9 and two ticks of extra delay. Listen in pattern and try New variation a few times. Each pass starts fresh from the same notes. Keep timing changes only the velocities. Keep velocities changes only the timing. Tied notes stay unchanged. Apply variation keeps exactly what you previewed. Esc cancels and Ctrl+Z undoes one pass.
 
 **Tools** Select notes first, or leave the selection empty for the entire channel. Quantize moves starts onto the current snap grid. Legato reaches the next start. Chop divides notes at the snap interval. Reverse time mirrors the phrase and Flip pitch swaps high and low notes. Each edit has one undo step.
 
