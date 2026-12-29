@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- F10 on Windows now pairs the longest interval between audio requests with the time spent rendering at its start. Peak work reports the longest render separately.
+
 - Copy and paste built-in mixer effects on Windows. Save them as .chain files and review the order, bypass and wet automation before replacing or appending to another channel.
 
 - Add Soft clipper, Auto pan and Phaser to the built-in mixer chain. Find them in F8 and automate each wet mix in SONG.

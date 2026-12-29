@@ -109,6 +109,12 @@ pub struct Stats {
     pub frames: AtomicUsize,
     #[cfg(windows)]
     pub callbacks: AtomicUsize,
+    #[cfg(windows)]
+    pub peak_work_us: AtomicU32,
+    // Keep the longest start-to-start interval and the preceding render
+    // together, even if the UI reads while a new peak arrives.
+    #[cfg(windows)]
+    longest_pair: std::sync::atomic::AtomicU64,
     pub load: AtomicUsize,
     pub peak_load: AtomicUsize,
     pub over_budget: AtomicUsize,
@@ -120,6 +126,39 @@ pub struct Stats {
     pub failure: AtomicU32,
 }
 impl Stats {
+    #[cfg(windows)]
+    fn micros(elapsed: std::time::Duration) -> u32 {
+        elapsed.as_micros().min(u128::from(u32::MAX)) as u32
+    }
+
+    #[cfg(windows)]
+    pub fn longest_interval(&self) -> (u32, u32) {
+        let pair = self.longest_pair.load(Relaxed);
+        ((pair >> 32) as u32, pair as u32)
+    }
+
+    pub fn interval(
+        &self,
+        elapsed: std::time::Duration,
+        frames: usize,
+        rate: u32,
+        _prior_work: std::time::Duration,
+    ) {
+        #[cfg(windows)]
+        {
+            // A reset between two callbacks discards the straddling interval.
+            if self.callbacks.load(Relaxed) == 0 || frames == 0 {
+                return;
+            }
+            let pair =
+                (u64::from(Self::micros(elapsed)) << 32) | u64::from(Self::micros(_prior_work));
+            self.longest_pair.fetch_max(pair, Relaxed);
+        }
+        if late(elapsed, frames, rate) {
+            self.underruns.fetch_add(1, Relaxed);
+        }
+    }
+
     // Per mille of the available block time. Includes all callback work
     // plus any time the OS descheduled us inside this block.
     pub fn report(&self, elapsed: std::time::Duration, frames: usize, rate: u32) {
@@ -129,7 +168,10 @@ impl Stats {
         let fraction = elapsed.as_secs_f64() * rate as f64 / frames as f64;
         let load = (fraction * 1000.).round() as usize;
         #[cfg(windows)]
-        self.callbacks.fetch_add(1, Relaxed);
+        {
+            self.peak_work_us.fetch_max(Self::micros(elapsed), Relaxed);
+            self.callbacks.fetch_add(1, Relaxed);
+        }
         self.load.store(load, Relaxed);
         self.peak_load.fetch_max(load, Relaxed);
         if fraction > 1. {
@@ -138,7 +180,11 @@ impl Stats {
     }
     pub fn reset(&self) {
         #[cfg(windows)]
-        self.callbacks.store(0, Relaxed);
+        {
+            self.callbacks.store(0, Relaxed);
+            self.peak_work_us.store(0, Relaxed);
+            self.longest_pair.store(0, Relaxed);
+        }
         self.peak_load.store(0, Relaxed);
         self.over_budget.store(0, Relaxed);
         self.underruns.store(0, Relaxed);
@@ -375,6 +421,29 @@ mod tests {
         assert_eq!(stats.callbacks.load(Relaxed), 0);
         assert_eq!(stats.peak_load.load(Relaxed), 0);
         assert_eq!(stats.over_budget.load(Relaxed), 0);
+    }
+    #[test]
+    #[cfg(windows)]
+    fn longest_interval_retains_its_own_work_and_ignores_the_gap_before_reset() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let stats = Stats::default();
+        stats.report(ms(3), 480, 48000);
+        stats.interval(ms(21), 480, 48000, ms(3));
+        stats.report(ms(11), 480, 48000);
+        stats.interval(ms(12), 480, 48000, ms(11));
+        assert_eq!(stats.longest_interval(), (21000, 3000));
+        assert_eq!(stats.peak_work_us.load(Relaxed), 11000);
+        assert_eq!(stats.underruns.load(Relaxed), 1);
+        assert_eq!(stats.over_budget.load(Relaxed), 1);
+        stats.reset();
+        stats.interval(ms(90), 480, 48000, ms(11));
+        assert_eq!(stats.longest_interval(), (0, 0));
+        assert_eq!(stats.peak_work_us.load(Relaxed), 0);
+        stats.report(ms(2), 480, 48000);
+        stats.interval(ms(10), 480, 48000, ms(2));
+        assert_eq!(stats.longest_interval(), (10000, 2000));
+        assert_eq!(stats.underruns.load(Relaxed), 0);
     }
     #[test]
     fn estimated_underruns_tolerate_callback_jitter() {

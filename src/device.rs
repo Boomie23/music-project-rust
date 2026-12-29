@@ -194,7 +194,7 @@ where
     let tape = io.tape.clone();
     let mut time = 0usize;
     let mut reader = io::Reader::default();
-    let mut previous: Option<(cpal::StreamInstant, usize)> = None;
+    let mut previous: Option<(cpal::StreamInstant, usize, std::time::Duration)> = None;
     let rate = config.sample_rate.0;
     let channels = config.channels as usize;
     let mut p = Arc::new(initial.clone());
@@ -216,11 +216,9 @@ where
                 let begin = std::time::Instant::now();
                 let frames = output.len() / channels;
                 let now = info.timestamp().callback;
-                if let Some((then, prior)) = previous.replace((now, frames)) {
+                if let Some((then, prior, work)) = previous {
                     if let Some(elapsed) = now.duration_since(&then) {
-                        if late(elapsed, prior.max(frames), rate) {
-                            stats.underruns.fetch_add(1, Relaxed);
-                        }
+                        stats.interval(elapsed, prior.max(frames), rate, work);
                     }
                 }
                 stats.frames.store(frames, Relaxed);
@@ -356,7 +354,9 @@ where
                         tape.publish(time);
                     }
                 }
-                stats.report(begin.elapsed(), frames, rate);
+                let elapsed = begin.elapsed();
+                previous = Some((now, frames, elapsed));
+                stats.report(elapsed, frames, rate);
             },
             move |_| errors.failure.store(1, Relaxed),
             None,

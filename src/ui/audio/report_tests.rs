@@ -16,6 +16,8 @@ fn reported_buffer_distinguishes_auto_adjustments_and_reset() {
     report.underruns = 1;
     report.load = 275;
     report.peak = 1200;
+    report.peak_work_us = 12000;
+    report.longest = (21340, 3510);
     assert!(report.adjusted());
     let text = report.copy_text();
     for expected in [
@@ -25,6 +27,9 @@ fn reported_buffer_distinguishes_auto_adjustments_and_reset() {
         "120.0%",
         "Over budget 2 / 100",
         "Estimated underruns 1",
+        "Peak work 12.00 ms",
+        "Longest interval 21.34 ms",
+        "Prior work 3.51 ms",
     ] {
         assert!(text.contains(expected), "{text}");
     }
@@ -36,4 +41,5 @@ fn reported_buffer_distinguishes_auto_adjustments_and_reset() {
     report.callbacks = 0;
     report.late = 0;
     assert!(!report.copy_text().contains("120.0%"));
+    assert!(!report.copy_text().contains("21.34 ms"));
 }

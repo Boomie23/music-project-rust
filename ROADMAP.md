@@ -33,7 +33,8 @@ Next Windows checks
 
 - [ ] Measure microphone and MIDI alignment using a real controller, sustain pedal and physical loopback. Compare the measured offset with the F10 callback period and separately reported plug-in latency.
 - [ ] Check the native Save As and mixer chain dialogs at both window sizes. Test overwrite cancellation, then reopen the project and verify the external modules remain connected.
-- [ ] Repeat the 808 rack timing and output switch checks during sustained editing and compare any audible gaps to the F10 readings.
+- [x] Run a silent 13-channel rack on the default output, an alternate output and the default again while editing velocity, delay, pan and clipper mix in the editor. Report the longest callback interval, preceding work and peak work in F10. The first 24-second pass completed 727 updates with all 13 channel meters active and the master at zero. Windows supplied 480 frames at 48 kHz. The three runs had 1, 1 and 0 late callbacks and 3, 0 and 0 estimated gaps. The longest interval was 21.65 ms, with 21.64 ms spent inside the preceding callback. This time includes any scheduling pauses. Formatting, strict Clippy, 204 debug tests and three Windows output checks passed.
+- [ ] Compare audible glitches during sustained editing with the F10 readings. The automated test mutes the master and cannot establish whether a gap was audible.
 
 - [x] Copy built-in effect chains in the Windows mixer and save portable .chain presets. Review dropped files, replace or append in the draft and commit with one undo step. Test all ten slots with full wet-mix automation, invalid files, overflow, bypass, selection, cancel and undo. Formatting, strict Clippy and 203 debug tests passed at this milestone.
 

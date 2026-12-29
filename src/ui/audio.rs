@@ -17,6 +17,8 @@ struct OutputReport {
     underruns: usize,
     load: usize,
     peak: usize,
+    peak_work_us: u32,
+    longest: (u32, u32),
 }
 
 #[cfg(windows)]
@@ -57,11 +59,24 @@ impl OutputReport {
         )
     }
 
+    fn timing_line(&self) -> String {
+        if self.callbacks < 2 || self.longest.0 == 0 {
+            return "Waiting for two output callbacks".into();
+        }
+        let ms = |us: u32| f64::from(us) / 1000.;
+        format!(
+            "Peak work {:.2} ms   Longest interval {:.2} ms   Prior work {:.2} ms",
+            ms(self.peak_work_us),
+            ms(self.longest.0),
+            ms(self.longest.1)
+        )
+    }
+
     // The clipboard gets numeric readings only. Device names, paths and
     // the user's project are deliberately absent from the report type.
     fn copy_text(&self) -> String {
-        format!("{}\nWindows output • request → latest callback\n{}\n{}\nEstimated underruns {}\nThe displayed duration covers one callback period. Round-trip latency requires a loopback test.",
-            BUILD, self.summary(), self.load_line(), self.underruns)
+        format!("{}\nWindows output • request → latest callback\n{}\n{}\n{}\nEstimated underruns {}\nInterval is the time between callback starts. Prior work is the render at the start of that interval. Round-trip latency requires a loopback test.",
+            BUILD, self.summary(), self.load_line(), self.timing_line(), self.underruns)
     }
 }
 
@@ -215,6 +230,8 @@ impl Studio {
                 underruns: stats.underruns.load(Relaxed),
                 load: stats.load.load(Relaxed),
                 peak: stats.peak_load.load(Relaxed),
+                peak_work_us: stats.peak_work_us.load(Relaxed),
+                longest: stats.longest_interval(),
             };
             #[cfg(windows)]
             ui.colored_label(if report.adjusted() { ORANGE } else { FG }, report.summary())
@@ -230,6 +247,9 @@ impl Studio {
             #[cfg(windows)]
             ui.label(report.load_line())
                 .on_hover_text("Elapsed time as a percentage of one callback period, including scheduling delays. Over budget counts late callbacks since reset.");
+            #[cfg(windows)]
+            ui.small(report.timing_line())
+                .on_hover_text("Longest time between callback starts and the work measured at its beginning. Peak work is the longest single render since reset. Includes scheduling delays.");
             #[cfg(not(windows))]
             ui.monospace(format!("Load {:.1}%   •   Peak {:.1}%   •   Over budget {}",
                 stats.load.load(Relaxed) as f32*0.1,stats.peak_load.load(Relaxed) as f32*0.1,

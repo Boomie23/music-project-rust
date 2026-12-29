@@ -324,6 +324,8 @@
 
 **Load and Peak** These show how much of each buffer’s time the engine uses now and at its busiest. Over budget counts missed deadlines. Estimated underruns count long gaps between callbacks. Reset counts starts a fresh measurement.
 
+**Longest interval · Windows** Press F10 and Reset counts, then play the problem section. Longest interval measures the longest time between two requests from the device. Prior work shows how long the first of those two requests took. Peak work is the longest single render anywhere in the test. Copy stats captures all three. These numbers include scheduling delays and cannot measure microphone latency.
+
 **Input / Monitor** Choose a microphone or line input and channel, then apply. Check the meter. Use headphones and raise Monitor gradually. Mute silences monitoring. Choose Off and apply to close the input.
 
 **MIDI or keyboard notes** Select the sound and pattern. Choose a MIDI device with Ctrl+F8 or use the typing keys. Set Snap in the Piano Roll. Press R to record and Space to keep the take. Ctrl+Z removes the whole take.

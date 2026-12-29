@@ -1695,20 +1695,129 @@ fn tap_label_output(a: &mut Studio, c: &Context, size: [f32; 2], label: &str) ->
 
 #[cfg(windows)]
 #[test]
+#[ignore = "Silent 808 editing on the default and alternate Windows outputs, about 25 seconds"]
+fn windows_output_smoke_sustained_808_edits_across_routes() {
+    use device::Endpoint;
+    use std::time::{Duration, Instant};
+    let mut p = Project::starter_808([true; KIT_808.len()]).unwrap();
+    p.master = 0;
+    p.tracks.extend(
+        [
+            Sound::FingerBass,
+            Sound::TinePiano,
+            Sound::MutedGuitar,
+            Sound::PulseLead,
+        ]
+        .map(Track::new),
+    );
+    for (i, track) in p.tracks.iter_mut().enumerate() {
+        track.insert.eq = [-1, 2, 1];
+        track.insert.sends = [15, 20];
+        let interval = if track.sound.melodic() { 4 } else { 2 };
+        for step in (i as u8 % interval..STEPS).step_by(interval as usize) {
+            let mut n = Note::new(i, step, track.root(), interval.min(STEPS - step));
+            if track.sound.melodic() {
+                n.slide = if step < 8 { 12 } else { -12 };
+            } else if track.sound == Sound::Hat808 {
+                n.hits = 3;
+            }
+            p.patterns[0].notes.push(n);
+        }
+    }
+    p.tracks[0].chain.push(EffectSlot::new(Processor::SoftClip));
+    p.arrangement[LANES - 1][..4].fill(Some(0));
+    p.validate().unwrap();
+    let mut a = Studio::new(p, true);
+    let default = &a.device.as_ref().expect("Windows output required").output;
+    let choices = device::enumerate(false).unwrap();
+    let second = choices
+        .into_iter()
+        .find(|e| matches!(e, Endpoint::Named(name,_) if name != default));
+    let distinct = second.is_some();
+    let mut previous = None;
+    for (route, output) in [
+        Endpoint::Default,
+        second.unwrap_or(Endpoint::Default),
+        Endpoint::Default,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if route > 0 {
+            a.audio.draft.output = output;
+            a.apply_audio();
+            assert!(a.audio.error.is_empty(), "{}", a.audio.error);
+            assert!(!a.transport.running);
+        }
+        let d = a.device.as_ref().unwrap();
+        assert_ne!(previous, Some(d.instance));
+        previous = Some(d.instance);
+        assert!(d.io.stream.is_none());
+        d.io.stats.reset();
+        a.transport.mode = Mode::Song;
+        a.seek(0);
+        a.transport.running = true;
+        let ctx = Context::default();
+        let size = if route == 1 {
+            [1050., 690.]
+        } else {
+            [1280., 820.]
+        };
+        let start = Instant::now();
+        let mut edits = 0usize;
+        let mut farthest = 0;
+        let mut heard = [false; MAX_TRACKS];
+        while start.elapsed() < Duration::from_secs(8) {
+            // Exercise the same project handoff as a held editor gesture.
+            let notes = &mut a.project.patterns[0].notes;
+            let index = edits % notes.len();
+            notes[index].velocity = 70 + (edits % 58) as u8;
+            notes[index].delay_ticks = (edits % 6) as u8;
+            a.project.tracks[0].chain[0].mix = (edits % 101) as u8;
+            a.project.tracks[3].pan = (edits % 101) as i8 - 50;
+            a.revision = true;
+            frame(&mut a, &ctx, vec![], size);
+            assert!(a.device.is_some() && a.transport.running, "{}", a.status);
+            assert_eq!(a.levels[MAX_TRACKS], 0.);
+            for (hit, &level) in heard.iter_mut().zip(&a.levels) {
+                *hit |= level > 0.;
+            }
+            farthest = farthest.max(a.step);
+            edits += 1;
+            std::thread::sleep(Duration::from_millis(32));
+        }
+        a.project.validate().unwrap();
+        assert!(farthest >= 16 && edits >= 32);
+        assert!(
+            heard[..a.project.tracks.len()].iter().all(|&yes| yes),
+            "{heard:?}"
+        );
+        let d = a.device.as_ref().unwrap();
+        let stats = &d.io.stats;
+        let (interval, work) = stats.longest_interval();
+        assert!(interval > 0 && stats.callbacks.load(Relaxed) > 20);
+        println!("808 route {route}, distinct alternate {distinct}, {edits} updates, {} Hz, {} frames, {} callbacks, {} late, {} estimated gaps, longest {interval} us, prior work {work} us, peak work {} us",
+            d.rate,stats.frames.load(Relaxed),stats.callbacks.load(Relaxed),
+            stats.over_budget.load(Relaxed),stats.underruns.load(Relaxed),stats.peak_work_us.load(Relaxed));
+    }
+}
+
+#[cfg(windows)]
+#[test]
 #[ignore = "Starts the default Windows output silently and checks F10 at both sizes"]
 fn windows_output_smoke_copies_active_stats_without_project_details() {
     let mut original = Project::empty();
     original.title = "Private project title".into();
     let mut a = Studio::new(original.clone(), true);
-    let device = a.device.as_ref().expect("Windows audio output is required");
-    for _ in 0..100 {
-        if device.io.stats.callbacks.load(Relaxed) > 0 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(device.io.stats.callbacks.load(Relaxed) > 0);
     for size in [[1050., 690.], [1280., 820.]] {
+        let device = a.device.as_ref().expect("Windows audio output is required");
+        for _ in 0..100 {
+            if device.io.stats.callbacks.load(Relaxed) >= 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(device.io.stats.callbacks.load(Relaxed) >= 2);
         let c = Context::default();
         a.audio.show();
         a.audio.draft.frames = Some(64);
@@ -1723,6 +1832,7 @@ fn windows_output_smoke_copies_active_stats_without_project_details() {
             })
             .expect("F10 should issue a clipboard command");
         assert!(text.contains("Auto →") && text.contains("Over budget"));
+        assert!(text.contains("Longest interval") && text.contains("Prior work"));
         assert!(!text.contains(&original.title));
         assert!(!text.contains(&a.device.as_ref().unwrap().output));
         tap_label(&mut a, &c, size, "Reset counts");
