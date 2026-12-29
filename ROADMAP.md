@@ -27,6 +27,14 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+Windows verification through `bf84701` passed 203 regular tests in debug, release and Nextest, plus all 31 opt-in release checks. Formatting, strict Clippy and the native Windows release build passed. Every PCM comparison matched. All buffer requests delivered 480 frames at 48 kHz. The first device switch test estimated one gap, then zero on repeat. Neither test reported late render blocks. The 808 rack missed 41 and 1 deadlines at 64 and 480 frames respectively, then 10 and 0 in isolation. Keep live listening, physical input and output latency, controller and native dialog verification open.
+
+Next Windows checks
+
+- [ ] Measure microphone and MIDI alignment using a real controller, sustain pedal and physical loopback. Compare the measured offset with the F10 callback period and separately reported plug-in latency.
+- [ ] Check the native Save As and mixer chain dialogs at both window sizes. Test overwrite cancellation, then reopen the project and verify the external modules remain connected.
+- [ ] Repeat the 808 rack timing and output switch checks during sustained editing and compare any audible gaps to the F10 readings.
+
 - [x] Copy built-in effect chains in the Windows mixer and save portable .chain presets. Review dropped files, replace or append in the draft and commit with one undo step. Test all ten slots with full wet-mix automation, invalid files, overflow, bypass, selection, cancel and undo. Formatting, strict Clippy and 203 debug tests passed at this milestone.
 
 - [x] Make Windows ZIP packaging repeatable with `./scripts/package-windows.ps1 -Archive`. Test the package and extracted copy, compare all nine files and both stereo renders, and generate a checksum beside the ZIP.

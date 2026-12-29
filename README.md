@@ -295,6 +295,20 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
+The Windows chain preset build passed formatting, strict Clippy, 203 tests in debug, release and Nextest, and 31 extra release checks. These include 25 plug-in, three device and three timing checks. Both editor sizes passed. The driver returned 480 frames at 48 kHz on all seven buffer requests. The first output switch run flagged one estimated gap. A repeat flagged none. Both runs reported zero late render blocks.
+
+The demo matched its reference samples at every block size. The separate timing sweep missed 12, 47, 0, 0, 0, 0 and 1 deadlines at 64, 128, 256, 480, 512, 1024 and 2048 frames. The 13-channel rack missed 41 at 64 frames and one at 480. An isolated rerun missed 10 and zero respectively. Offline results do not establish physical latency or glitch-free playback.
+
+### Try the Windows changes
+
+1. Save your current work. Start a new 808 project with **Ctrl+Shift+N**. In the Channel Rack, select **808 Hat** and press **Ctrl+D**. Choose **Alternating hats**, listen and apply the rhythm.
+2. Press **F7**, select one hat note and press **Alt+R**. Choose **×3** and listen before applying. Select a few more hats and try **Alt+H**. Apply a variation, then use **Ctrl+Z** to compare it with the original.
+3. Use **F8** to add **Reese Bass** or **Bright Piano**. Draw a note in **F7**. In **F5**, place the pattern in the Playlist. Page Down reaches the next eight lanes. Switch to **SONG** to hear the arrangement.
+4. Search **F8** for **Soft clipper**. In Chain, try **Save chain** and **Apply changes**. Drop the .chain file onto another channel to review the settings. **Cancel** leaves that channel intact.
+5. Press **Ctrl+Shift+S** and save a new .music file. Reopen with **Ctrl+O** and export SONG with **Ctrl+E**. Keep the original file if you still use a build from before project version 12.
+
+### Earlier Windows previews
+
 The 35-sound Windows build passed formatting, strict Clippy and 201 tests in debug, release and Nextest. All 31 additional checks passed, covering 25 plug-in checks, three device checks and three timing checks. Both editor sizes passed. The driver gave 480 frames at 48 kHz on every request and the silent output switches reported no gaps. The demo WAV matched the earlier 29-sound build byte for byte.
 
 The 13-channel rack missed three deadlines at 64 frames and none at 480. Three isolated reruns missed one, zero and one at 64 and none at 480. Every PCM comparison passed. The demo timing sweep had no missed deadlines on this pass. Physical latency, listening and controller checks remain open.
