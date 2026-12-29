@@ -62,7 +62,8 @@ impl Studio {
 
     pub(super) fn playlist(&mut self, s: &Surface, bottom: f32) {
         let x = LEFT + 97.;
-        let top = NAV + 82.;
+        let show_sections = cfg!(windows) && !self.project.sections.is_empty();
+        let top = NAV + 82. + if show_sections { 16. } else { 0. };
         let width = s.w - x - 20.;
         let y = NAV + 10.;
         if s.small(
@@ -104,6 +105,7 @@ impl Studio {
         }
         let curves = rect(x, area.bottom() + 10., width, 118.);
         let ruler = rect(x, top - 30., width, 28.);
+        let section_row = rect(x, top - 54., width, 22.);
         #[cfg(windows)]
         let group_tools = self.group_tools(s, y);
         #[cfg(not(windows))]
@@ -154,13 +156,16 @@ impl Studio {
                 {
                     let meter = self.project.meter_at(self.step);
                     let label = format!(
-                        "{} BPM    ·    {}/{}    ·    Alt+T",
+                        "{} BPM  ·  {}/{}  Alt+T",
                         self.project.tempo_at(self.step),
                         meter.beats,
                         meter.unit
                     );
-                    if s.small(rect(LEFT + 135., y, 239., 29.), &label, false) {
+                    if s.small(rect(LEFT + 130., y, 155., 29.), &label, false) {
                         self.conductor_panel(self.step);
+                    }
+                    if s.small(rect(LEFT + 290., y, 84., 29.), "Sections", false) {
+                        self.section_panel(self.step / STEPS as usize);
                     }
                 }
             } else if !self.project.tempos.is_empty() || !self.project.meters.is_empty() {
@@ -193,6 +198,7 @@ impl Studio {
         }
         let wheel = (s.over(area)
             || s.over(ruler)
+            || show_sections && s.over(section_row)
             || self.automation_open && s.over(curves)
             || self.placing_sample() && (area.contains(s.mouse) || ruler.contains(s.mouse)))
             && s.wheel != 0.
@@ -242,6 +248,10 @@ impl Studio {
         );
         let cw = width / count as f32;
         let px = |b: usize| x + (b as f32 - first as f32) * cw;
+        #[cfg(windows)]
+        if show_sections {
+            self.section_strip(s, section_row);
+        }
         let bar = first + ((s.mouse.x - x) / cw).floor().clamp(0., (count - 1) as f32) as usize;
         let local_row = (((s.mouse.y - top) / h) as usize).min(VISIBLE_LANES - 1);
         let lane = self.first_lane + local_row;
@@ -274,7 +284,10 @@ impl Studio {
         #[cfg(not(windows))]
         let timing = false;
         if s.hover(ruler) {
-            if s.right {
+            if s.right && timing {
+                #[cfg(windows)]
+                self.section_panel(bar);
+            } else if s.right {
                 self.transport.song_loop = None;
                 self.seek(self.step);
             } else if s.pressed && timing {

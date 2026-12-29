@@ -141,6 +141,13 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
     if mode == Mode::Song {
         markers.extend(project.tempos.iter().map(|t| t.step));
         markers.extend(project.meters.iter().map(|m| m.step));
+        markers.extend(
+            project
+                .sections
+                .iter()
+                .filter(|s| s.bar < bars)
+                .map(|s| s.bar * STEPS as usize),
+        );
         markers.sort_unstable();
         markers.dedup();
     }
@@ -168,6 +175,20 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
             variable(time - last, &mut tempo);
             tempo.extend_from_slice(&[0xff, 0x58, 4, meter.beats, meter.unit.ilog2() as u8, 24, 8]);
             last = time;
+        }
+        if mode == Mode::Song && step < bars * STEPS as usize && step.is_multiple_of(STEPS as usize)
+        {
+            if let Ok(i) = project
+                .sections
+                .binary_search_by_key(&(step / STEPS as usize), |s| s.bar)
+            {
+                let name = project.sections[i].name.as_bytes();
+                variable(time - last, &mut tempo);
+                tempo.extend_from_slice(&[0xff, 0x06]);
+                variable(name.len() as u32, &mut tempo);
+                tempo.extend_from_slice(name);
+                last = time;
+            }
         }
     }
     finish(&mut tempo, end - last);
@@ -230,7 +251,7 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
         finish(&mut track, end - last);
         chunk(&mut file, &track);
     }
-    if total + project.tempos.len() + project.meters.len() > MAX_EVENTS {
+    if total + project.tempos.len() + project.meters.len() + project.sections.len() > MAX_EVENTS {
         return Err("Too many MIDI events. Export one pattern at a time.".into());
     }
     atomic_write(path, |out| out.write_all(&file).map_err(err))
@@ -337,6 +358,7 @@ fn collapse_rolls(notes: &[MidiNote]) -> Vec<Option<(MidiNote, u8)>> {
 
 #[derive(Default)]
 struct Score {
+    sections: BTreeMap<usize, String>,
     tempos: BTreeMap<usize, u16>,
     meters: BTreeMap<usize, Meter>,
     controls: usize,
@@ -399,6 +421,20 @@ impl Score {
                             .filter(|c| !c.is_control())
                             .take(36)
                             .collect()
+                    }
+                    Some(0x06)
+                        if clock.is_multiple_of(4 * u64::from(division)) && position < LIMIT =>
+                    {
+                        let label: String = String::from_utf8_lossy(data)
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .skip_while(|c| c.is_whitespace())
+                            .take(SECTION_NAME_LIMIT)
+                            .collect();
+                        if !label.trim_end().is_empty() {
+                            self.sections
+                                .insert(position / STEPS as usize, label.trim_end().to_owned());
+                        }
                     }
                     Some(0x51) => {
                         let &[a, b, c] = data else {
@@ -557,6 +593,11 @@ impl Score {
             .map(|(step, bpm)| Tempo { step, bpm })
             .collect();
         p.meters = self.meters.into_values().collect();
+        p.sections = self
+            .sections
+            .into_iter()
+            .map(|(bar, name)| Section { bar, name })
+            .collect();
         p.tracks = self.tracks;
         p.patterns.clear();
         let bars = self.end.div_ceil(STEPS as usize);

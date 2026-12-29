@@ -816,6 +816,108 @@ fn version_two_migrates_and_malformed_automation_cannot_replace_it() {
     std::fs::remove_file(file).unwrap();
 }
 #[test]
+fn playlist_sections_migrate_validate_and_keep_original_files() {
+    let file = temp("sections.music");
+    let mut p = Project::empty();
+    p.arrangement[31][6] = Some(0);
+    let mut old = serde_json::to_value(&p).unwrap();
+    old["version"] = 12.into();
+    let bytes = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert!(p.edit_section(5, Some("  Hook  ")));
+    assert!(!p.edit_section(5, Some("Hook")));
+    assert!(p.edit_section(1, Some("Verse")));
+    assert!(p.edit_section(127, Some("Later")));
+    assert_eq!(p.section_range(1), Some((1, 5)));
+    assert_eq!(p.section_range(5), Some((5, 7)));
+    assert_eq!(p.section_range(2), None);
+    assert_eq!(p.section_range(127), None);
+    assert!(!p.edit_section(128, Some("Past end")));
+    assert!(!p.edit_section(1, Some(" \t ")));
+    assert!(!p.edit_section(1, Some("A\nB")));
+    assert!(!p.edit_section(1, Some(&"é".repeat(SECTION_NAME_LIMIT + 1))));
+    assert_eq!(p.sections[0].name, "Verse");
+    assert!(p.edit_section(1, Some("Verse 2")));
+    assert!(p.edit_section(5, None));
+    assert_eq!(p.section_range(1), Some((1, 7)));
+    assert_eq!(p.bars(), 7);
+    p.save(&file).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    for kind in [
+        "legacy",
+        "past",
+        "duplicate",
+        "descending",
+        "control",
+        "space",
+        "long",
+    ] {
+        let mut bad = serde_json::to_value(&p).unwrap();
+        match kind {
+            "legacy" => bad["version"] = 12.into(),
+            "past" => bad["sections"][1]["bar"] = BARS.into(),
+            "duplicate" => bad["sections"][1]["bar"] = 1.into(),
+            "descending" => bad["sections"][1]["bar"] = 0.into(),
+            "control" => bad["sections"][1]["name"] = "One\nTwo".into(),
+            "space" => bad["sections"][1]["name"] = "  ".into(),
+            _ => bad["sections"][1]["name"] = "a".repeat(SECTION_NAME_LIMIT + 1).into(),
+        }
+        std::fs::write(&file, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&file).is_err(), "{kind}");
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_sections_survive_midi_and_export_the_exact_selected_audio() {
+    use music_project::midi;
+    let file = temp("sections-export.music");
+    let full = temp("sections-full.wav");
+    let clip = temp("sections-clip.wav");
+    let mid = temp("sections.mid");
+    let mut p = Project::empty();
+    p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    p.arrangement[0][..3].fill(Some(0));
+    p.edit_tempo(16, Some(196));
+    p.edit_meter(16, Some((7, 8)));
+    p.swing = 35;
+    export(&p, Mode::Song, &full).unwrap();
+    p.edit_section(0, Some("Intro"));
+    p.edit_section(1, Some("Refrão"));
+    p.edit_section(2, Some(&"🎹".repeat(SECTION_NAME_LIMIT)));
+    p.edit_section(3, Some("Future"));
+    p.save(&file).unwrap();
+    let saved = Project::load(&file).unwrap();
+    let range = saved.section_range(1).unwrap();
+    export_song_range(&saved, range, &clip, None, None).unwrap();
+    let samples = |path| {
+        hound::WavReader::open(path)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let start = song_boundary(16, RATE, &p) as usize * 2;
+    let end = song_boundary(32, RATE, &p) as usize * 2;
+    let audio = samples(&clip);
+    assert!(audio.iter().any(|&s| s != 0));
+    assert!(audio == samples(&full)[start..end]);
+    midi::export(&saved, Mode::Song, &mid).unwrap();
+    let reopened = midi::import(&mid).unwrap();
+    assert_eq!(reopened.sections, p.sections[..3]);
+    assert_eq!(reopened.tempos, p.tempos);
+    assert_eq!(reopened.meter_at(16), p.meter_at(16));
+    midi::export(&saved, Mode::Pattern(0), &mid).unwrap();
+    assert!(midi::import(&mid).unwrap().sections.is_empty());
+    for path in [file, full, clip, mid] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn playlist_conductor_edits_are_ordered_and_reject_invalid_changes() {
     let mut p = Project::empty();
     assert!(p.edit_tempo(SONG_STEPS - 1, Some(40)));

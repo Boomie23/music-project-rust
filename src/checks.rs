@@ -2413,6 +2413,135 @@ fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_sections_support_edit_jump_loop_and_undo_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        let click = |a: &mut Studio, x, y, button, mods| {
+            let at = pos2(x, y);
+            ui.stroke(a, at, at, button, mods);
+        };
+        let mut p = Project::empty();
+        p.arrangement[0][9] = Some(0);
+        let mut a = Studio::new(p, false);
+        a.goto(View::Playlist);
+        a.seek(32);
+        ui.key(&mut a, egui::Key::M, Modifiers::ALT);
+        tap(&mut a, "Verse");
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.project.sections.is_empty() && a.undo.is_empty() && !a.dirty);
+        tap(&mut a, "Sections");
+        tap(&mut a, "Verse");
+        tap(&mut a, "Save section");
+        assert_eq!(a.project.sections[0].bar, 2);
+        assert_eq!(a.project.sections[0].name, "Verse");
+        a.transport.song_loop = Some((2, 4));
+        a.first_bar = 4;
+        a.visible_bars = 4;
+        let x = |bar: f32| 321. + bar * (size[0] - 341.) / 4.;
+        click(
+            &mut a,
+            x(2.4),
+            208.,
+            PointerButton::Secondary,
+            Modifiers::ALT,
+        );
+        assert!(a.picker.is_some());
+        assert_eq!(a.transport.song_loop, Some((2, 4)));
+        tap(&mut a, "Chorus");
+        tap(&mut a, "Save section");
+        assert_eq!(a.project.sections[1].bar, 6);
+        assert_eq!(a.undo.len(), 2);
+        click(
+            &mut a,
+            x(2.5),
+            185.,
+            PointerButton::Primary,
+            Modifiers::SHIFT,
+        );
+        assert_eq!(a.step, 96);
+        assert_eq!(a.transport.song_loop, Some((6, 10)));
+        click(
+            &mut a,
+            x(0.5),
+            185.,
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        assert_eq!(a.step, 32);
+        assert_eq!(a.first_bar, 2);
+        assert_eq!(a.transport.song_loop, None);
+        click(
+            &mut a,
+            x(0.5),
+            185.,
+            PointerButton::Primary,
+            Modifiers::SHIFT,
+        );
+        assert_eq!(a.transport.song_loop, Some((2, 6)));
+        assert_eq!(a.undo.len(), 2);
+        click(
+            &mut a,
+            x(0.5),
+            185.,
+            PointerButton::Secondary,
+            Modifiers::NONE,
+        );
+        tap(&mut a, "Bridge");
+        tap(&mut a, "Save section");
+        assert_eq!(a.project.sections[0].name, "Bridge");
+        ui.key(&mut a, egui::Key::M, Modifiers::ALT);
+        tap(&mut a, "Remove section");
+        assert_eq!(a.project.sections.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project.sections[0].name, "Bridge");
+        a.travel(false);
+        assert_eq!(a.project.sections[0].name, "Verse");
+        a.travel(true);
+        assert_eq!(a.project.sections[0].name, "Bridge");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_sections_at_capacity_fit_and_do_not_loop_past_last_clip() {
+    let size = [1050., 690.];
+    let ui = RollScreen::new(size);
+    let mut p = Project::empty();
+    p.arrangement[0][1] = Some(0);
+    for bar in 0..BARS {
+        p.edit_section(bar, Some(&"W".repeat(SECTION_NAME_LIMIT)));
+    }
+    let mut a = Studio::new(p, false);
+    a.goto(View::Playlist);
+    a.visible_bars = 32;
+    a.first_bar = 96;
+    a.automation_open = true;
+    a.transport.song_loop = Some((0, 1));
+    let pos = pos2(1021., 185.);
+    ui.stroke(&mut a, pos, pos, PointerButton::Primary, Modifiers::SHIFT);
+    assert_eq!(a.step, 0);
+    assert_eq!(a.transport.song_loop, Some((0, 1)));
+    assert!(a.status.contains("Add clips"));
+    ui.stroke(&mut a, pos, pos, PointerButton::Secondary, Modifiers::NONE);
+    for _ in 0..3 {
+        ui.send(&mut a, vec![], Modifiers::NONE);
+    }
+    let rect = ui
+        .ctx
+        .memory(|m| m.area_rect(egui::Id::new("Playlist sections")))
+        .unwrap();
+    assert!(
+        Rect::from_min_size(Pos2::ZERO, size.into()).contains_rect(rect),
+        "{rect:?}"
+    );
+    tap_label(&mut a, &ui.ctx, size, "Remove section");
+    assert_eq!(a.project.sections.len(), 127);
+    assert_eq!(a.project.sections.last().unwrap().bar, 126);
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_conductor_preserves_loop_and_groups_edits_at_both_sizes() {
     use egui::Key;
     for size in [[1050., 690.], [1280., 820.]] {
@@ -2472,7 +2601,7 @@ fn playlist_conductor_preserves_loop_and_groups_edits_at_both_sizes() {
         assert!(a.picker.is_none() && a.undo.len() == 1);
         assert_eq!(a.project, expected);
         a.transport.song_loop = None;
-        tap(&mut a, "141 BPM    ·    6/8    ·    Alt+T");
+        tap(&mut a, "141 BPM  ·  6/8  Alt+T");
         tap(&mut a, "Remove tempo");
         tap(&mut a, "Remove meter");
         tap(&mut a, "Apply changes");

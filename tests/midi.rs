@@ -11,6 +11,33 @@ fn format0(events: &[u8]) -> Vec<u8> {
     bytes
 }
 #[test]
+fn playlist_sections_import_only_whole_bars_and_clean_marker_names() {
+    let mid = path("sections-raw");
+    let events = [
+        0, 0xff, 6, 8, b' ', b'I', b'n', b't', b'r', b'o', 10, b' ', 0, 0x90, 60, 90, 1, 0xff, 6,
+        1, b'X', // One tick after the bar must not overwrite Intro.
+        119, 0x80, 60, 64, 0x8e, 0x08, 0xff, 6, 1, b'A', // 1,920 ticks, the start of bar 2.
+        0, 0xff, 6, 1, b'B', 0, 0xff, 6, 2, b' ', 0, 0, 0xff, 0x2f, 0,
+    ];
+    fs::write(&mid, format0(&events)).unwrap();
+    let p = midi::import(&mid).unwrap();
+    assert_eq!(
+        p.sections,
+        [
+            Section {
+                bar: 0,
+                name: "Intro".into()
+            },
+            Section {
+                bar: 1,
+                name: "B".into()
+            },
+        ]
+    );
+    fs::remove_file(mid).unwrap();
+}
+
+#[test]
 fn timing_roll_exports_ordered_midi_note_pairs_in_pattern_and_song() {
     let file = path("roll");
     let mut p = Project::empty();

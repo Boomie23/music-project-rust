@@ -2,6 +2,7 @@ use super::*;
 use crate::harmony::{Arp, Direction, Humanize, Scale, Stamp, SCALES};
 mod conductor;
 mod rhythm;
+mod sections;
 mod timing;
 
 const PITCHES: [&str; 12] = [
@@ -10,6 +11,7 @@ const PITCHES: [&str; 12] = [
 
 pub(super) enum Panel {
     Conductor(conductor::Conductor),
+    Sections(sections::Editor),
     Rhythm(rhythm::Rhythm),
     Timing(timing::Timing),
     Humanize(Humanize),
@@ -100,6 +102,7 @@ impl Panel {
         let mut close = false;
         let title = match self {
             Self::Conductor(_) => "Playlist tempo and time signature",
+            Self::Sections(_) => "Playlist sections",
             Self::Rhythm(_) => "Rhythm fill",
             Self::Timing(_) => "Note timing and rolls",
             Self::Humanize(_) => "Humanize notes",
@@ -115,6 +118,7 @@ impl Panel {
                 ui.set_width(508.);
                 close = match self {
                     Self::Conductor(settings) => settings.show(ui, app),
+                    Self::Sections(settings) => settings.show(ui, app),
                     Self::Rhythm(settings) => settings.show(ui, app),
                     Self::Timing(settings) => settings.show(ui, app),
                     Self::Humanize(settings) => settings.show(ui, app),

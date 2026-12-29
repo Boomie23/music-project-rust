@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Name Playlist sections on Windows. Click a name to jump, Shift-click to loop it or right-click to rename it. SONG MIDI files carry section markers. Project version 13 stores the labels and opens earlier projects. Use Save As to keep a copy for older builds.
+
 - Edit tempo and time signatures directly in the Windows Playlist with Alt+T or Alt-click on the ruler. Jump between changes and undo a batch in one step.
 
 - F10 on Windows now pairs the longest interval between audio requests with the time spent rendering at its start. Peak work reports the longest render separately.
@@ -12,7 +14,7 @@
 
 - Add Bright Piano, Harp, Vibraphone, Clarinet, Soft Brass and Reese Bass. The 35 built-in sounds include 23 pitched voices and 12 drums.
 
-- Arrange on 32 Playlist lanes. Use Page Up and Page Down on Windows or scroll over the lane names. New .music files use version 12. Use Save As to keep a copy for older builds.
+- Arrange on 32 Playlist lanes. Use Page Up and Page Down on Windows or scroll over the lane names.
 
 - Work with up to 128 patterns. Use F3 on Windows to find unused ideas, patterns in the Playlist or empty patterns. Page Up and Page Down jump eight results.
 

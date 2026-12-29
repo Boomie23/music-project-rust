@@ -84,6 +84,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. Use Detect hits or drag individual slice boundaries. |
 | Ctrl+R on Windows | Export the Playlist ruler selection to a stereo WAV. Shift-click the ruler for a single bar. |
 | Alt+T or Alt+click the ruler | Windows Playlist · Edit tempo and time signature at the playhead or at a specific step |
+| Alt+M or Alt+right-click the ruler | Windows Playlist · Name a section starting at the current or chosen bar |
 | Ctrl+Alt+R on Windows | Resample the pattern or selected song bars to a new sampler channel. Right-click Export WAV for the same action. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
@@ -246,6 +247,10 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 ## Patterns and arrangement
 
+**Name a section on Windows.** In F5, Alt+right-click a ruler bar, choose a label such as Verse or Chorus or type up to 32 characters, then click **Save section**. **Alt+M** opens the section list at the playhead. Click a colored name above the ruler to jump to its start. Shift-click the name to loop through the bar before the next section, or through the last clip. Press **Ctrl+R** to export that loop. Right-click a name to rename or remove it.
+
+Section labels stay on their bars when clips move. They never extend the song. SONG MIDI export writes section names within the arrangement as marker events. MIDI import reads markers on exact 16-step bar boundaries. At each bar the last nonempty name wins. PAT export leaves out section labels.
+
 **Change tempo on Windows.** In F5, hold Alt over the ruler to see the bar, step, BPM and time signature. Alt-click to edit that step, or use **Alt+T** at the playhead. For a half-time section in a 140 BPM song, set bar 5 to 70 BPM and bar 9 back to 140. Click **Apply changes** once. Esc cancels the draft and Ctrl+Z undoes the batch.
 
 Orange ticks above the ruler mark tempo changes. Green ticks below mark time signatures. Use **Previous change** and **Next change** to revisit them. A change continues until the next marker of its kind. **Add tempo** and **Add meter** pin the current values even if they match the previous section. Removing a marker restores the preceding value. A meter marker restarts the SONG metronome accent. The grid stays at 16 steps per bar. Markers do not extend the song or stretch recorded audio.
@@ -292,7 +297,7 @@ Fit and Reverse commit an independent 48 kHz sample to that placement. They also
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–11 migrate on open. The version 9 insert and its automation move to slot 1. Notes from versions 1–10 start on the grid with one hit. The original eight Playlist lanes retain their names and placements. Saves use version 12, so use Save As to keep a copy for older builds. Up to 16 channels, 128 patterns and 32 Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–12 migrate on open. The version 9 insert and its automation move to slot 1. Notes from versions 1–10 start on the grid with one hit. The original eight Playlist lanes retain their names and placements. Saves use version 13 for Playlist sections. Use Save As to keep a copy for older builds. Up to 16 channels, 128 patterns and 32 Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
 
 The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 
@@ -314,7 +319,7 @@ The demo matched its reference samples at every block size. The separate timing 
 2. Press **F7**, select one hat note and press **Alt+R**. Choose **×3** and listen before applying. Select a few more hats and try **Alt+H**. Apply a variation, then use **Ctrl+Z** to compare it with the original.
 3. Use **F8** to add **Reese Bass** or **Bright Piano**. Draw a note in **F7**. In **F5**, place the pattern in the Playlist. Page Down reaches the next eight lanes. Switch to **SONG** to hear the arrangement.
 4. Search **F8** for **Soft clipper**. In Chain, try **Save chain** and **Apply changes**. Drop the .chain file onto another channel to review the settings. **Cancel** leaves that channel intact.
-5. Press **Ctrl+Shift+S** and save a new .music file. Reopen with **Ctrl+O** and export SONG with **Ctrl+E**. Keep the original file if you still use a build from before project version 12.
+5. Press **Ctrl+Shift+S** and save a new .music file. Reopen with **Ctrl+O** and export SONG with **Ctrl+E**. Keep the original file if you still use a build from before project version 13.
 
 ### Earlier Windows previews
 

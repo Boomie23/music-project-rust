@@ -9,7 +9,8 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 12;
+pub const VERSION: u8 = 13;
+pub const SECTION_NAME_LIMIT: usize = 32;
 /// Timing resolution inside one sixteenth note (96 ticks per quarter).
 pub const TICKS_PER_STEP: u8 = 24;
 pub const HIT_COUNTS: [u8; 6] = [1, 2, 3, 4, 6, 8];
@@ -25,6 +26,22 @@ pub const MAX_CONTROLS: usize = 32768;
 pub struct Tempo {
     pub step: usize,
     pub bpm: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Section {
+    pub bar: usize,
+    pub name: String,
+}
+
+impl Section {
+    fn valid(&self) -> bool {
+        self.bar < BARS
+            && !self.name.is_empty()
+            && self.name == self.name.trim()
+            && !self.name.chars().any(char::is_control)
+            && self.name.chars().count() <= SECTION_NAME_LIMIT
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -1183,6 +1200,8 @@ pub struct Project {
     pub tempos: Vec<Tempo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meters: Vec<Meter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     pub title: String,
     pub tempo: u16,
     pub swing: u8,
@@ -1260,6 +1279,26 @@ impl Project {
     pub fn meter_at(&self, step: usize) -> Meter {
         let n = self.meters.partition_point(|m| m.step <= step);
         self.meters[..n].last().copied().unwrap_or_default()
+    }
+
+    pub fn edit_section(&mut self, bar: usize, name: Option<&str>) -> bool {
+        let value = name.map(|name| Section {
+            bar,
+            name: name.trim().to_owned(),
+        });
+        if value.as_ref().is_some_and(|s| !s.valid()) {
+            return false;
+        }
+        edit_marker(&mut self.sections, bar, |s| s.bar, value)
+    }
+
+    /// Sections are fixed to bars. Markers in empty space stay editable
+    /// without creating silence past the last playable clip.
+    pub fn section_range(&self, bar: usize) -> Option<(usize, usize)> {
+        let index = self.sections.binary_search_by_key(&bar, |s| s.bar).ok()?;
+        let next = self.sections.get(index + 1).map_or(BARS, |s| s.bar);
+        let end = next.min(self.bars());
+        (bar < end).then_some((bar, end))
     }
 
     /// Step zero is the project's base tempo. The end boundary may contain
@@ -1416,6 +1455,7 @@ impl Project {
             midi_layers: [None; 16],
             tempos: vec![],
             meters: vec![],
+            sections: vec![],
             title: "Untitled".into(),
             tempo: 140,
             swing: 0,
@@ -1922,6 +1962,12 @@ impl Project {
         {
             return Err("Invalid project settings".into());
         }
+        if self.sections.len() > BARS
+            || self.sections.windows(2).any(|w| w[0].bar >= w[1].bar)
+            || self.sections.iter().any(|s| !s.valid())
+        {
+            return Err("Invalid Playlist section markers.".into());
+        }
         if self.tempos.len() > SONG_STEPS
             || self.meters.len() > SONG_STEPS + 1
             || self.tempos.windows(2).any(|w| w[0].step >= w[1].step)
@@ -2052,6 +2098,9 @@ impl Project {
         }
         let bytes = std::fs::read(path).map_err(err)?;
         let mut p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        if p.version < 13 && !p.sections.is_empty() {
+            return Err("Playlist section markers require project version 13.".into());
+        }
         if (1..=11).contains(&p.version) {
             const OLD_LANES: usize = 8;
             if p.arrangement.len() != OLD_LANES
@@ -2079,7 +2128,7 @@ impl Project {
         {
             return Err("Note delays and rolls require project version 11.".into());
         }
-        if matches!(p.version, 10 | 11) {
+        if matches!(p.version, 10..=12) {
             p.version = VERSION;
         }
         if p.version == 1 {

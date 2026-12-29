@@ -44,6 +44,8 @@
 
 **Alt+T · Windows Playlist** Edit tempo and time signature at the playhead. Alt-click the ruler to choose a step without moving the playhead or changing the loop.
 
+**Alt+M · Windows Playlist** Name a section at the playhead. Alt+right-click the ruler to pick a different bar. Shift-click a section name to loop it.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -240,6 +242,10 @@
 
 **Length and overlap** Clips cannot overlap on one lane. Use another lane for simultaneous patterns. Leave space after each linked copy before lengthening a pattern.
 
+**Named sections · Windows** In F5, Alt+right-click bar 1, choose Intro and click Save section. Repeat at bar 5 with Verse. Click Intro above the ruler to jump back. Shift-click Intro to loop bars 1–4, then use Ctrl+R to export those bars. A loop stops at the last clip if the song ends earlier. Right-click the name to edit or remove it.
+
+**Section list · Windows** Press Alt+M. Use Jump or Loop beside a name, or click a name to edit it. Each bar can have one label of up to 32 characters. Labels stay put when you move clips. SONG MIDI exports include labels within the song. MIDI import reads labels at the start of a 16-step bar.
+
 **Tempo and meter · Windows** In F5, hold Alt over the ruler to read the timing at any step. Alt-click to change the BPM or choose a signature such as 6/8. Choose another bar and step to change it back. Apply changes saves the whole edit in one undo step. Esc discards it.
 
 **Timing markers · Windows** Orange ticks above the ruler change tempo. Green ticks below restart the metronome accent. Use Previous change and Next change to visit them. Remove tempo or Remove meter restores the previous value. The grid keeps 16 steps per bar. PAT uses the starting BPM and 4/4. Tempo changes do not stretch WAVs.
@@ -342,7 +348,7 @@
 
 ## Files and recovery
 
-**.music** Save the editable project with embedded samples, mix and automation. This build opens versions 1–12 and saves version 12. Use Save As to keep a copy for older builds. External plug-in binaries stay on your computer.
+**.music** Save the editable project with embedded samples, mix and automation. This build opens versions 1–13 and saves version 13. Use Save As to keep a copy for older builds. External plug-in binaries stay on your computer.
 
 **.wav** Export a stereo 48 kHz, 16-bit listening copy. The render ends at the final bar, so allow room in your arrangement for effects to fade.
 
