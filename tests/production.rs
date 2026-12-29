@@ -816,6 +816,88 @@ fn version_two_migrates_and_malformed_automation_cannot_replace_it() {
     std::fs::remove_file(file).unwrap();
 }
 #[test]
+fn playlist_conductor_edits_are_ordered_and_reject_invalid_changes() {
+    let mut p = Project::empty();
+    assert!(p.edit_tempo(SONG_STEPS - 1, Some(40)));
+    assert!(p.edit_tempo(2, Some(240)));
+    assert!(p.edit_tempo(2, Some(186)));
+    assert!(p.edit_meter(15, Some((7, 8))));
+    assert!(p.edit_meter(0, Some((3, 4))));
+    assert!(p.edit_meter(15, Some((9, 16))));
+    assert_eq!(p.tempo_at(1), p.tempo);
+    assert_eq!(p.tempo_at(2), 186);
+    assert_eq!(p.tempo_at(SONG_STEPS - 1), 40);
+    assert_eq!(p.meter_at(14).beats, 3);
+    assert_eq!(p.meter_at(15).unit, 16);
+    assert_eq!(p.bars(), 0);
+    p.validate().unwrap();
+    let before = p.clone();
+    for step in [0, 1, 2, SONG_STEPS - 1] {
+        assert!(!p.edit_tempo(step, Some(39)));
+        assert!(!p.edit_tempo(step, Some(241)));
+        assert!(!p.edit_meter(step, Some((0, 4))));
+        assert!(!p.edit_meter(step, Some((4, 3))));
+    }
+    for step in [SONG_STEPS, SONG_STEPS + 1, usize::MAX] {
+        assert!(!p.edit_tempo(step, Some(100)));
+        assert!(!p.edit_meter(step, Some((2, 2))));
+    }
+    assert!(!p.edit_tempo(0, None));
+    assert!(!p.edit_tempo(2, Some(186)));
+    assert!(!p.edit_meter(15, Some((9, 16))));
+    assert_eq!(p, before);
+    assert!(p.edit_tempo(2, None));
+    assert!(p.edit_meter(0, None));
+    assert_eq!(p.tempo_at(2), p.tempo);
+    assert_eq!(p.meter_at(0), Meter::default());
+    assert_eq!(p.meter_at(15).beats, 9);
+    assert!(!p.edit_meter(0, None));
+    assert!(!p.edit_tempo(2, None));
+    p.validate().unwrap();
+}
+
+#[test]
+fn playlist_conductor_reopens_and_renders_exact_song_pattern_and_midi_lengths() {
+    use music_project::midi;
+    let mut p = Project::empty();
+    p.patterns[0].notes.push(Note::new(0, 0, 36, 1));
+    p.arrangement[0][0] = Some(0);
+    p.edit_tempo(0, Some(120));
+    p.edit_tempo(4, Some(60));
+    p.edit_tempo(12, Some(240));
+    p.edit_meter(0, Some((4, 4)));
+    p.edit_meter(4, Some((6, 8)));
+    p.edit_meter(12, Some((3, 4)));
+    let file = temp("conductor.music");
+    let wav = temp("conductor.wav");
+    let mid = temp("conductor.mid");
+    p.save(&file).unwrap();
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(saved, p);
+    // 4 steps at 120 BPM + 8 at 60 + 4 at 240 = 2.75 seconds.
+    for (mode, frames) in [(Mode::Song, RATE * 11 / 4), (Mode::Pattern(0), RATE * 2)] {
+        export(&saved, mode, &wav).unwrap();
+        let mut reader = hound::WavReader::open(&wav).unwrap();
+        assert_eq!(reader.duration(), frames);
+        assert_eq!(reader.spec().channels, 2);
+        assert!(reader.samples::<i16>().any(|v| v.unwrap() != 0));
+        midi::export(&saved, mode, &mid).unwrap();
+        let imported = midi::import(&mid).unwrap();
+        assert_eq!(imported.tempo, saved.tempo);
+        if mode == Mode::Song {
+            assert_eq!(imported.tempos, saved.tempos);
+            assert_eq!(imported.meters, saved.meters);
+        } else {
+            assert!(imported.tempos.is_empty());
+            assert_eq!(imported.meters, [Meter::default()]);
+        }
+    }
+    for path in [file, wav, mid] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn tempo_map_tracks_song_clock_across_loops_and_wav() {
     let mut p = Project::empty();
     p.tempo = 120;

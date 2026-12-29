@@ -83,6 +83,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+Shift+O | Windows · Open Project history for recent projects and deferred recovery copies |
 | Ctrl+I / Ctrl+E | Import WAV / Export WAV. Open Sound on a WAV channel for the Sampler, including trim, root pitch, reverse, held loops and up to 16 slices mapped to adjacent keys. Use Detect hits or drag individual slice boundaries. |
 | Ctrl+R on Windows | Export the Playlist ruler selection to a stereo WAV. Shift-click the ruler for a single bar. |
+| Alt+T or Alt+click the ruler | Windows Playlist · Edit tempo and time signature at the playhead or at a specific step |
 | Ctrl+Alt+R on Windows | Resample the pattern or selected song bars to a new sampler channel. Right-click Export WAV for the same action. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
@@ -244,6 +245,10 @@ Click **Snap** to cycle between 1/16, 1/8 and 1/4. Ctrl-drag a box around notes 
 Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then paste with Ctrl+V. Ctrl+B duplicates after the end of the selection. Add bars first if there is too little space. Delete removes selected notes. Escape deselects them.
 
 ## Patterns and arrangement
+
+**Change tempo on Windows.** In F5, hold Alt over the ruler to see the bar, step, BPM and time signature. Alt-click to edit that step, or use **Alt+T** at the playhead. For a half-time section in a 140 BPM song, set bar 5 to 70 BPM and bar 9 back to 140. Click **Apply changes** once. Esc cancels the draft and Ctrl+Z undoes the batch.
+
+Orange ticks above the ruler mark tempo changes. Green ticks below mark time signatures. Use **Previous change** and **Next change** to revisit them. A change continues until the next marker of its kind. **Add tempo** and **Add meter** pin the current values even if they match the previous section. Removing a marker restores the preceding value. A meter marker restarts the SONG metronome accent. The grid stays at 16 steps per bar. Markers do not extend the song or stretch recorded audio.
 
 **Navigate the Playlist on Windows.** Eight of 32 lanes are visible. Use the arrows above the lane names or Page Up and Page Down to move eight lanes. Scroll over the names to move one lane. When looping, the arrows give way to Loop WAV and the keyboard and wheel still work. Manual lane navigation clears the clip selection. Moving selected clips with the arrow keys follows them across pages. Ctrl+A selects clips across all 32 lanes. All lanes play and export together.
 

@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Edit tempo and time signatures directly in the Windows Playlist with Alt+T or Alt-click on the ruler. Jump between changes and undo a batch in one step.
+
 - F10 on Windows now pairs the longest interval between audio requests with the time spent rendering at its start. Peak work reports the longest render separately.
 
 - Copy and paste built-in mixer effects on Windows. Save them as .chain files and review the order, bypass and wet automation before replacing or appending to another channel.

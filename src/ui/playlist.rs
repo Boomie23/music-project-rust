@@ -149,6 +149,20 @@ impl Studio {
                     self.transport.song_loop = None;
                     self.seek(self.step);
                 }
+            } else if cfg!(windows) {
+                #[cfg(windows)]
+                {
+                    let meter = self.project.meter_at(self.step);
+                    let label = format!(
+                        "{} BPM    ·    {}/{}    ·    Alt+T",
+                        self.project.tempo_at(self.step),
+                        meter.beats,
+                        meter.unit
+                    );
+                    if s.small(rect(LEFT + 135., y, 239., 29.), &label, false) {
+                        self.conductor_panel(self.step);
+                    }
+                }
             } else if !self.project.tempos.is_empty() || !self.project.meters.is_empty() {
                 let meter = self.project.meter_at(self.step);
                 s.text(
@@ -167,9 +181,7 @@ impl Studio {
                 s.text(
                     LEFT + 135.,
                     y + 14.,
-                    if cfg!(windows) {
-                        "Ctrl-drag empty space to select"
-                    } else if self.project.audio_clips.is_empty() {
+                    if self.project.audio_clips.is_empty() {
                         "Drop WAV   /   Drag ruler to loop"
                     } else {
                         "Shift-click split  ·  Ctrl-drag copy"
@@ -257,10 +269,17 @@ impl Studio {
         };
         #[cfg(not(windows))]
         let double_clip = s.double;
+        #[cfg(windows)]
+        let timing = s.over(ruler) && s.p.ctx().input(|i| i.modifiers.alt);
+        #[cfg(not(windows))]
+        let timing = false;
         if s.hover(ruler) {
             if s.right {
                 self.transport.song_loop = None;
                 self.seek(self.step);
+            } else if s.pressed && timing {
+                #[cfg(windows)]
+                self.conductor_panel(step);
             } else if s.pressed {
                 #[cfg(windows)]
                 self.set_clip_marker(bar);
@@ -381,6 +400,42 @@ impl Studio {
                     } else {
                         DIM
                     },
+                );
+            }
+        }
+        #[cfg(windows)]
+        {
+            let visible = first * 16..end * 16;
+            let tick = |at: usize, y: f32, color| {
+                if visible.contains(&at) {
+                    let left = x + (at - visible.start) as f32 * dx;
+                    s.fill(rect(left, y, dx.clamp(2., 9.), 4.), color, 1.);
+                }
+            };
+            for t in &self.project.tempos {
+                tick(t.step, ruler.top(), ORANGE);
+            }
+            for m in &self.project.meters {
+                tick(m.step, ruler.bottom() - 5., GREEN);
+            }
+            if timing {
+                let left = x + (step - visible.start) as f32 * dx;
+                let m = self.project.meter_at(step);
+                s.line(left, ruler.top(), left, ruler.bottom(), FG, 1.);
+                let detail = rect(left.clamp(x, ruler.right() - 240.), ruler.top(), 240., 26.);
+                s.fill(detail, RAISED, 4.);
+                s.center(
+                    detail,
+                    &format!(
+                        "Bar {}  /  Step {}    ·    {} BPM    ·    {}/{}",
+                        bar + 1,
+                        step % 16 + 1,
+                        self.project.tempo_at(step),
+                        m.beats,
+                        m.unit
+                    ),
+                    13.,
+                    FG,
                 );
             }
         }

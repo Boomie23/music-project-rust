@@ -33,6 +33,29 @@ pub struct Meter {
     pub beats: u8,
     pub unit: u8,
 }
+impl Meter {
+    fn valid(self) -> bool {
+        self.step <= SONG_STEPS && self.beats > 0 && matches!(self.unit, 1 | 2 | 4 | 8 | 16)
+    }
+}
+
+fn edit_marker<T: PartialEq>(
+    markers: &mut Vec<T>,
+    step: usize,
+    key: impl Fn(&T) -> usize,
+    value: Option<T>,
+) -> bool {
+    match (markers.binary_search_by_key(&step, key), value) {
+        (Ok(i), Some(v)) if markers[i] != v => markers[i] = v,
+        (Err(i), Some(v)) => markers.insert(i, v),
+        (Ok(i), None) => {
+            markers.remove(i);
+        }
+        _ => return false,
+    }
+    true
+}
+
 impl Default for Meter {
     fn default() -> Self {
         Self {
@@ -1238,6 +1261,36 @@ impl Project {
         let n = self.meters.partition_point(|m| m.step <= step);
         self.meters[..n].last().copied().unwrap_or_default()
     }
+
+    /// Step zero is the project's base tempo. The end boundary may contain
+    /// imported MIDI events but cannot start a new playable section.
+    pub fn edit_tempo(&mut self, step: usize, bpm: Option<u16>) -> bool {
+        if step > SONG_STEPS || bpm.is_some_and(|v| step == SONG_STEPS || !(40..=240).contains(&v))
+        {
+            return false;
+        }
+        if step == 0 {
+            let Some(v) = bpm.filter(|&v| v != self.tempo) else {
+                return false;
+            };
+            self.tempo = v;
+            return true;
+        }
+        edit_marker(
+            &mut self.tempos,
+            step,
+            |t| t.step,
+            bpm.map(|bpm| Tempo { step, bpm }),
+        )
+    }
+
+    pub fn edit_meter(&mut self, step: usize, signature: Option<(u8, u8)>) -> bool {
+        let meter = signature.map(|(beats, unit)| Meter { step, beats, unit });
+        if step > SONG_STEPS || meter.is_some_and(|m| step == SONG_STEPS || !m.valid()) {
+            return false;
+        }
+        edit_marker(&mut self.meters, step, |m| m.step, meter)
+    }
     pub fn can_record(&self, pattern: usize) -> Result<(), String> {
         let part = self
             .patterns
@@ -1877,9 +1930,7 @@ impl Project {
                 .tempos
                 .iter()
                 .any(|t| !(1..=SONG_STEPS).contains(&t.step) || !(40..=240).contains(&t.bpm))
-            || self.meters.iter().any(|m| {
-                m.step > SONG_STEPS || m.beats == 0 || !matches!(m.unit, 1 | 2 | 4 | 8 | 16)
-            })
+            || self.meters.iter().any(|m| !m.valid())
         {
             return Err("Invalid tempo or meter map".into());
         }

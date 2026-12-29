@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Edit Playlist tempo and time signature at the playhead with Alt+T or at a specific step with Alt-click. Keep the loop and all clips in place. Apply a batch in one undo step. The Windows checks passed at both editor sizes, including loaded MIDI boundary events, draft cancellation, undo and redo. Save, reopen, WAV duration and MIDI round trips passed. Formatting, strict Clippy and 207 offline debug tests passed. The device panel test and opt-in checks were deferred.
+
 Windows verification through `bf84701` passed 203 regular tests in debug, release and Nextest, plus all 31 opt-in release checks. Formatting, strict Clippy and the native Windows release build passed. Every PCM comparison matched. All buffer requests delivered 480 frames at 48 kHz. The first device switch test estimated one gap, then zero on repeat. Neither test reported late render blocks. The 808 rack missed 41 and 1 deadlines at 64 and 480 frames respectively, then 10 and 0 in isolation. Keep live listening, physical input and output latency, controller and native dialog verification open.
 
 Next Windows checks

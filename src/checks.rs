@@ -2413,6 +2413,125 @@ fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_conductor_preserves_loop_and_groups_edits_at_both_sizes() {
+    use egui::Key;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        let mut p = Project::empty();
+        p.arrangement[0][7] = Some(0);
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        a.first_bar = 4;
+        a.visible_bars = 4;
+        a.transport.song_loop = Some((4, 8));
+        a.seek(64);
+        ui.send(&mut a, vec![], Modifiers::NONE);
+        let pos = pos2(321. + 19.5 * (size[0] - 341.) / 64., 194.);
+        ui.stroke(&mut a, pos, pos, PointerButton::Primary, Modifiers::ALT);
+        assert!(a.picker.is_some() && a.drag.is_none());
+        assert_eq!(a.step, 64);
+        assert_eq!(a.transport.song_loop, Some((4, 8)));
+        tap(&mut a, "+1 BPM");
+        tap(&mut a, "6/8");
+        tap(&mut a, "+ Bar");
+        tap(&mut a, "−1 BPM");
+        tap(&mut a, "Previous change");
+        tap(&mut a, "Next change");
+        tap(&mut a, "3/4");
+        let r = ui
+            .ctx
+            .memory(|m| m.area_rect(egui::Id::new("Playlist tempo and time signature")))
+            .unwrap();
+        assert!(
+            Rect::from_min_size(Pos2::ZERO, size.into()).contains_rect(r),
+            "{r:?}"
+        );
+        assert_eq!(a.project, p);
+        assert!(!a.dirty && a.undo.is_empty());
+        tap(&mut a, "Apply changes");
+        let mut expected = p.clone();
+        expected.edit_tempo(83, Some(141));
+        expected.edit_meter(83, Some((6, 8)));
+        expected.edit_tempo(99, Some(140));
+        expected.edit_meter(99, Some((3, 4)));
+        assert_eq!(a.project.tempos, expected.tempos);
+        assert_eq!(a.project.meters, expected.meters);
+        assert_eq!(a.project, expected);
+        assert!(a.dirty && a.picker.is_none() && a.undo.len() == 1);
+        assert_eq!(a.transport.song_loop, Some((4, 8)));
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.travel(true);
+        assert_eq!(a.project, expected);
+        a.seek(83);
+        ui.key(&mut a, Key::T, Modifiers::ALT);
+        tap(&mut a, "Remove tempo");
+        tap(&mut a, "Remove meter");
+        ui.key(&mut a, Key::Escape, Modifiers::NONE);
+        assert!(a.picker.is_none() && a.undo.len() == 1);
+        assert_eq!(a.project, expected);
+        a.transport.song_loop = None;
+        tap(&mut a, "141 BPM    ·    6/8    ·    Alt+T");
+        tap(&mut a, "Remove tempo");
+        tap(&mut a, "Remove meter");
+        tap(&mut a, "Apply changes");
+        assert_eq!(a.project.tempos, expected.tempos[1..]);
+        assert_eq!(a.project.meters, expected.meters[1..]);
+        assert_eq!(a.undo.len(), 2);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn playlist_conductor_edits_base_and_cleans_up_imported_boundary() {
+    let size = [1050., 690.];
+    let ui = RollScreen::new(size);
+    let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+    let mut p = Project::empty();
+    p.tempos.push(Tempo {
+        step: SONG_STEPS,
+        bpm: 200,
+    });
+    p.meters.push(Meter {
+        step: SONG_STEPS,
+        beats: 5,
+        unit: 4,
+    });
+    p.validate().unwrap();
+    let mut a = Studio::new(p.clone(), false);
+    a.goto(View::Playlist);
+    ui.key(&mut a, egui::Key::T, Modifiers::ALT);
+    tap(&mut a, "Apply changes");
+    assert!(a.picker.is_some() && a.undo.is_empty() && !a.dirty);
+    tap(&mut a, "+1 BPM");
+    tap(&mut a, "7/8");
+    tap(&mut a, "Next change");
+    tap(&mut a, "Remove tempo");
+    tap(&mut a, "Remove meter");
+    tap(&mut a, "Previous change");
+    tap(&mut a, "16");
+    tap(&mut a, "Add tempo");
+    tap(&mut a, "Add meter");
+    tap(&mut a, "Apply changes");
+    assert_eq!(a.project.tempo, 141);
+    assert_eq!(a.project.tempos, [Tempo { step: 15, bpm: 141 }]);
+    assert_eq!(
+        a.project.meters,
+        [0, 15].map(|step| Meter {
+            step,
+            beats: 7,
+            unit: 8
+        })
+    );
+    assert_eq!(a.project.bars(), 0);
+    a.project.validate().unwrap();
+    a.travel(false);
+    assert_eq!(a.project, p);
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_scrolls_edits_and_follows_moves_across_pages_at_both_sizes() {
     use egui::Key::*;
     for size in [[1050., 690.], [1280., 820.]] {

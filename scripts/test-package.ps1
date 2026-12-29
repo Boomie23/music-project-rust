@@ -32,6 +32,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
     if (!$html.Contains('Alt+H · Windows Piano Roll') -or !$html.Contains('Humanize')) {
         throw "Missing Humanize shortcut in $file"
     }
+    if (!$html.Contains('Alt+T · Windows Playlist') -or !$html.Contains('Alt-click the ruler')) {
+        throw "Missing tempo and time signature shortcut in $file"
+    }
     if (!$html.Contains('Page Up / Page Down · Windows Playlist') -or !$html.Contains('Page Up / Page Down · Windows pattern list')) {
         throw "Missing lane or pattern navigation in $file"
     }

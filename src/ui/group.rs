@@ -149,6 +149,13 @@ impl Studio {
                 Event::Cut => Some(X),
                 Event::Paste(text) if text == CLIPBOARD => Some(V),
                 Event::Key {
+                    key: T,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: m,
+                    ..
+                } if m.alt && !m.command && !m.shift => Some(T),
+                Event::Key {
                     key,
                     pressed: true,
                     repeat: false,
@@ -188,6 +195,7 @@ impl Studio {
         });
         let Some(key) = action else { return false };
         match key {
+            T => self.conductor_panel(self.step),
             PageUp => self.scroll_lanes(-(VISIBLE_LANES as isize)),
             PageDown => self.scroll_lanes(VISIBLE_LANES as isize),
             A => self.select_block(Block::region(

@@ -42,6 +42,8 @@
 
 **Page Up / Page Down · Windows Playlist** Move up or down eight lanes. Scroll over lane names to move one lane.
 
+**Alt+T · Windows Playlist** Edit tempo and time signature at the playhead. Alt-click the ruler to choose a step without moving the playhead or changing the loop.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -237,6 +239,10 @@
 **Arrange a section · Windows** Select patterns and WAVs together to repeat a verse or chorus. Arrows move by lane or bar. A WAV-only selection moves in sixteenths. All clips must fit. Duplicated patterns stay linked and audio clips share the embedded WAV. Automation, tempo and meter markers stay in place.
 
 **Length and overlap** Clips cannot overlap on one lane. Use another lane for simultaneous patterns. Leave space after each linked copy before lengthening a pattern.
+
+**Tempo and meter · Windows** In F5, hold Alt over the ruler to read the timing at any step. Alt-click to change the BPM or choose a signature such as 6/8. Choose another bar and step to change it back. Apply changes saves the whole edit in one undo step. Esc discards it.
+
+**Timing markers · Windows** Orange ticks above the ruler change tempo. Green ticks below restart the metronome accent. Use Previous change and Next change to visit them. Remove tempo or Remove meter restores the previous value. The grid keeps 16 steps per bar. PAT uses the starting BPM and 4/4. Tempo changes do not stretch WAVs.
 
 **Playlist WAV clips** Choose a mixer channel. Press F5 and drop a WAV onto empty grid space. It snaps to sixteenths. Drag to move or Ctrl-drag to copy. Shift-click inside a clip to split. Right-click removes that placement. Use another lane to overlap sounds. Copies share the original audio.
 
