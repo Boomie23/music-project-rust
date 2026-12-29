@@ -3,9 +3,11 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Folder,
-    [string]$Reference
+    [string]$Reference,
+    [switch]$NoLaunch
 )
 $ErrorActionPreference = 'Stop'
+if ($NoLaunch -and $Reference) { throw 'A reference WAV requires a render. Omit -NoLaunch to compare audio.' }
 $root = (Resolve-Path -LiteralPath $Folder).Path
 $binary = Join-Path $root 'Music-Project.exe'
 $info = Get-Content -LiteralPath (Join-Path $root 'Build.txt')
@@ -16,9 +18,17 @@ $version = $Matches[1]
 $revision = $Matches[2]
 $hash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
 if ($info[1] -ne "SHA256 $hash") { throw 'The packaged executable differs from Build.txt.' }
-$reported = & $binary --version | Out-String
-if ($LASTEXITCODE -ne 0 -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
-    throw 'The packaged executable reported a different version or revision.'
+if ($NoLaunch) {
+    # The Rust BUILD constant includes both fields as a single UTF-8 string.
+    $image = [Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($binary))
+    if (!$image.Contains("Music Project $version · $revision")) {
+        throw 'The embedded version or revision does not match Build.txt.'
+    }
+} else {
+    $reported = & $binary --version | Out-String
+    if ($LASTEXITCODE -ne 0 -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
+        throw 'The packaged executable reported a different version or revision.'
+    }
 }
 $unexpected = Get-ChildItem -LiteralPath $root -Recurse | Where-Object {
     $_.Extension -in '.vst3','.clap','.dll','.music','.sound','.rack','.chain','.flp'
@@ -62,6 +72,11 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
             if (!$html.Contains($topic)) { throw "Missing help for $topic." }
         }
     }
+}
+
+if ($NoLaunch) {
+    Write-Output "Verified embedded build $version ($revision), help and SHA256. No executable launched or audio rendered."
+    return
 }
 
 # Place each smoke render outside the package. Existing projects stay untouched.

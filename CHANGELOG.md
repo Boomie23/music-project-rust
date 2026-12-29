@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Windows package scripts accept `-NoLaunch` for background builds and file checks without starting the DAW.
+
 - Name Playlist sections on Windows. Click a name to jump, Shift-click to loop it or right-click to rename it. SONG MIDI files carry section markers. Project version 13 stores the labels and opens earlier projects. Use Save As to keep a copy for older builds.
 
 - Edit tempo and time signatures directly in the Windows Playlist with Alt+T or Alt-click on the ruler. Jump between changes and undo a batch in one step.

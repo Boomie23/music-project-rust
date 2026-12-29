@@ -359,6 +359,8 @@ F1 shows the application version and Git revision. See the [change log](CHANGELO
 
 Run `./scripts/package-windows.ps1 -Archive` from PowerShell 7 for a portable Windows x64 ZIP. The script renders a reference, tests the folder, extracts the ZIP, compares all nine files and repeats the render from the extracted copy before writing the ZIP checksum. The reference audio and extraction folder stay in `target` outside the ZIP. Existing packages are preserved.
 
+For a background build, run `./scripts/package-windows.ps1 -Archive -NoLaunch`. This checks the embedded build ID, help pages, file list, executable checksum and extracted files without starting the DAW. Use `-NoLaunch` with `test-package.ps1` for the same file checks on a trusted package. Run the normal package checks before distribution to verify startup and rendered audio.
+
 Check a trusted local build with `./scripts/test-package.ps1 -Folder "target/<package folder>" -Reference target/After-Hours.wav` in PowerShell 7. The script checks the version, checksum, routing and rack help, module and project exclusions, and audio from the actual packaged executable. The Windows workflow runs the same check before saving the artifact. Omit the reference argument to check audio without comparing a second WAV.
 
 To switch back, save your song under a new name, close the current app and run Music-Project.exe from an earlier folder. Keep older copies of songs for older app versions. Copy any builds you want to keep outside target before using cargo clean.

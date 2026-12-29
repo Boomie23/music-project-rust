@@ -1,5 +1,5 @@
 # Preserve earlier builds. Each package lives in a separate folder.
-param([switch]$Archive)
+param([switch]$Archive, [switch]$NoLaunch)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
@@ -25,9 +25,11 @@ try {
     cargo build --release --locked
     if ($LASTEXITCODE) {throw 'Release build failed.'}
     $binary = Join-Path $metadata.target_directory 'release/music-project.exe'
-    $reported = & $binary --version | Out-String
-    if ($LASTEXITCODE -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
-        throw 'Executable version and checkout do not match.'
+    if (!$NoLaunch) {
+        $reported = & $binary --version | Out-String
+        if ($LASTEXITCODE -or !$reported.Contains($version) -or !$reported.Contains($revision)) {
+            throw 'Executable version and checkout do not match.'
+        }
     }
     New-Item -ItemType Directory -Path $folder | Out-Null
     $app = Join-Path $folder 'Music-Project.exe'
@@ -36,13 +38,18 @@ try {
     .\scripts\build-guide.ps1 -OutputDirectory $folder
     $hash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
     @($label, "SHA256 $hash") | Set-Content -LiteralPath "$folder/Build.txt" -Encoding utf8
+    if ($NoLaunch) {
+        .\scripts\test-package.ps1 -Folder $folder -NoLaunch
+    }
     if ($Archive) {
-        # Use the unpacked release binary as the audio reference. A second
-        # run from the extracted ZIP also verifies the help and build ID.
-        $reference = "$folder-reference.wav"
-        & $binary --render-demo $reference
-        if ($LASTEXITCODE) {throw 'Could not render the Windows reference.'}
-        .\scripts\test-package.ps1 -Folder $folder -Reference $reference
+        $checks = @{ NoLaunch = $NoLaunch }
+        if (!$NoLaunch) {
+            $reference = "$folder-reference.wav"
+            & $binary --render-demo $reference
+            if ($LASTEXITCODE) {throw 'Could not render the Windows reference.'}
+            $checks.Reference = $reference
+            .\scripts\test-package.ps1 -Folder $folder @checks
+        }
         $expected = 'Build.txt','CHANGELOG.md','GUIDE.md','LICENSE-REVIEW.md','Music-Project.exe','README.md','ROADMAP.md','Shortcuts.html','User-Guide.html'
         if (Compare-Object $expected (Get-ChildItem -LiteralPath $folder -Force).Name) {
             throw 'Unexpected Windows package contents.'
@@ -60,7 +67,7 @@ try {
             $copy = (Get-FileHash -LiteralPath (Join-Path $extracted $file)).Hash
             if ($source -ne $copy) { throw "The ZIP changed $file." }
         }
-        .\scripts\test-package.ps1 -Folder $extracted -Reference $reference
+        .\scripts\test-package.ps1 -Folder $extracted @checks
         $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         "$digest  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
         Write-Output "Verified Windows ZIP and SHA256 in $zip and $zip.sha256"

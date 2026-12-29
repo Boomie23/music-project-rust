@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Support Windows package inspection without starting the DAW. Use `-NoLaunch` to check the embedded build ID, help and SHA256. A local fixture passed and copies with a mismatched revision, incorrect checksum or missing shortcut entries failed. Reference WAV comparisons require normal package testing.
+
 - [x] Add named sections to the Windows Playlist with Alt+M, ruler placement, click to jump and Shift-click to loop. Save project version 13 and migrate older files without modifying the source. Check section labels on MIDI import and export, including Unicode, simultaneous meter and tempo changes and off-grid markers. The selected WAV matched the corresponding full-song samples. Both editor sizes, 128 labels, strict Clippy, formatting and 212 offline debug tests passed. Device and opt-in checks remain separate.
 
 - [x] Edit Playlist tempo and time signature at the playhead with Alt+T or at a specific step with Alt-click. Keep the loop and all clips in place. Apply a batch in one undo step. The Windows checks passed at both editor sizes, including loaded MIDI boundary events, draft cancellation, undo and redo. Save, reopen, WAV duration and MIDI round trips passed. Formatting, strict Clippy and 207 offline debug tests passed. The device panel test and opt-in checks were deferred.
