@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Tap a beat with T in the Windows tempo editor to set the starting BPM or a tempo change. Review the result before applying.
+
 - Jumping beyond the last clip on Windows pauses SONG playback at the chosen bar. This prevents a jump into an unrelated part of the arrangement.
 
 - Jump between Windows Playlist sections with Alt+Left or Alt+Right. Ctrl-click a section to select its complete clips and keep the rests when duplicating or pasting.

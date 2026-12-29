@@ -2634,6 +2634,69 @@ fn playlist_sections_at_capacity_fit_and_do_not_loop_past_last_clip() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_tap_tempo_uses_event_time_and_stays_in_the_draft_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut a = Studio::new(Project::empty(), false);
+        a.goto(View::Playlist);
+        a.seek(16);
+        let tap = |a: &mut Studio, time: f64, hold| {
+            // egui determines repetition from key state, so the repeat
+            // must arrive before the first key-up.
+            let events: &[(f64, bool, bool)] = if hold {
+                &[(0., true, false), (0.25, true, true), (0.26, false, false)]
+            } else {
+                &[(0., true, false), (0.01, false, false)]
+            };
+            for &(offset, pressed, repeat) in events {
+                let _ = ui.ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                        time: Some(time + offset),
+                        events: vec![Event::Key {
+                            key: egui::Key::T,
+                            physical_key: None,
+                            pressed,
+                            repeat,
+                            modifiers: Modifiers::NONE,
+                        }],
+                        ..Default::default()
+                    },
+                    |ctx| a.tick(ctx),
+                );
+            }
+        };
+        ui.key(&mut a, egui::Key::T, Modifiers::ALT);
+        tap(&mut a, 1., true);
+        tap_label(&mut a, &ui.ctx, size, "Apply changes");
+        assert!(a.picker.is_some() && a.undo.is_empty());
+        tap(&mut a, 1.5, false);
+        tap_label(&mut a, &ui.ctx, size, "+ Bar");
+        tap(&mut a, 2., false);
+        tap(&mut a, 2.75, false);
+        tap_label(&mut a, &ui.ctx, size, "Reset taps");
+        tap(&mut a, 3.25, false);
+        assert!(a.project.tempos.is_empty() && !a.dirty && a.undo.is_empty());
+        tap_label(&mut a, &ui.ctx, size, "Apply changes");
+        assert_eq!(
+            a.project.tempos,
+            [Tempo { step: 16, bpm: 120 }, Tempo { step: 32, bpm: 80 }]
+        );
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert!(a.project.tempos.is_empty());
+        a.seek(0);
+        ui.key(&mut a, egui::Key::T, Modifiers::ALT);
+        tap_label(&mut a, &ui.ctx, size, "Tap tempo   T");
+        tap(&mut a, 4., false);
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert_eq!(a.project.tempo, 140);
+        assert!(a.undo.is_empty() && a.device.is_none());
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_conductor_preserves_loop_and_groups_edits_at_both_sizes() {
     use egui::Key;
     for size in [[1050., 690.], [1280., 820.]] {

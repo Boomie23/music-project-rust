@@ -45,6 +45,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
     if (!$html.Contains('Alt+T · Windows Playlist') -or !$html.Contains('Alt-click the ruler')) {
         throw "Missing tempo and time signature shortcut in $file"
     }
+    if (!$html.Contains('T · Windows tempo editor') -or !$html.Contains('Tap tempo')) {
+        throw "Missing tap tempo help in $file"
+    }
     if (!$html.Contains('Alt+M · Windows Playlist') -or !$html.Contains('Alt+right-click the ruler')) {
         throw "Missing Playlist section shortcut in $file"
     }

@@ -27,6 +27,10 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Tap tempo with T or the Tap tempo button in the Windows Playlist timing editor. Average the last eight intervals. Ignore key repeats and accidental rapid taps. Start a fresh count on a new step or after a pause. Test 40–240 BPM bounds, both editor sizes, cancellation, multiple markers and undo. Formatting, strict Clippy and 218 offline debug tests passed.
+
+The Windows build at `7f2c15a` passed 216 offline release tests. The background package check verified the embedded revision, executable checksum, help, all nine extracted files and the ZIP checksum without launching the DAW. Native playback, package launch and physical device checks are separate.
+
 - [x] Pause SONG playback when a ruler or section jump goes past the last clip. Leave the cursor there for editing. The full demo with four section labels reopened and rendered byte-for-byte identically to the original, with 667,826 stereo frames at 48 kHz and a signal on both channels. Formatting, strict Clippy and 216 offline Windows debug tests passed. Hardware tests and native dialog checks remain open.
 
 - [x] Jump between named sections with Alt+Left or Alt+Right. Ctrl-click a name to select whole placements across all lanes, skipping clips that cross the boundaries. Preserve the rests when duplicating and pasting. Repeated copies, selection changes, overlapping clips, undo, reopening, both window sizes and both ends of the Playlist passed. Formatting, strict Clippy and 214 offline debug tests passed.

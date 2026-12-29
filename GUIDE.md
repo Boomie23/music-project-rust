@@ -44,6 +44,8 @@
 
 **Alt+T · Windows Playlist** Edit tempo and time signature at the playhead. Alt-click the ruler to choose a step without moving the playhead or changing the loop.
 
+**T · Windows tempo editor** Tap tempo by pressing T once per beat. Tap at least twice, check the BPM and choose Apply changes.
+
 **Alt+M · Windows Playlist** Name a section at the playhead. Alt+right-click the ruler to pick a different bar. Shift-click a section name to loop it.
 
 **Alt+Left / Right · Windows Playlist** Jump to the previous or next section start. Jumping clears a loop without changing your clip selection.
@@ -255,6 +257,8 @@
 **Repeat a section · Windows** Ctrl-click Verse above the ruler. If Verse spans bars 1–4 and the drums enter on bar 2, Ctrl+B puts that drum clip on bar 6. To place the section elsewhere, press Ctrl+C, click a ruler bar and press Ctrl+V. Check the status bar for skipped clips. Names, tempo and automation stay in place. Changing the clip selection drops the extra rests.
 
 **Tempo and meter · Windows** In F5, hold Alt over the ruler to read the timing at any step. Alt-click to change the BPM or choose a signature such as 6/8. Choose another bar and step to change it back. Apply changes saves the whole edit in one undo step. Esc discards it.
+
+**Tap tempo · Windows** Press Alt+T and click Tap tempo or press T to a steady beat. The editor averages up to eight intervals. Reset taps clears the count and keeps the current BPM. Moving to a different step or pausing for two seconds starts a new count. Tap at bar 1, step 1 to set the starting tempo. At any later step the editor creates a tempo change.
 
 **Timing markers · Windows** Orange ticks above the ruler change tempo. Green ticks below restart the metronome accent. Use Previous change and Next change to visit them. Remove tempo or Remove meter restores the previous value. The grid keeps 16 steps per bar. PAT uses the starting BPM and 4/4. Tempo changes do not stretch WAVs.
 

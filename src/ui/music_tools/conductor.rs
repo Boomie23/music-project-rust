@@ -5,6 +5,41 @@ const BAR: usize = STEPS as usize;
 pub(in crate::ui) struct Conductor {
     draft: Box<Project>,
     step: usize,
+    taps: TapTempo,
+}
+
+/// Keep the last eight intervals. Averaging the elapsed time avoids
+/// over-weighting a single short beat when a tap lands early.
+#[derive(Default)]
+struct TapTempo {
+    times: [f64; 9],
+    count: usize,
+}
+
+impl TapTempo {
+    fn tap(&mut self, now: f64) -> Option<u16> {
+        if self.count > 0 {
+            let gap = now - self.times[self.count - 1];
+            // Allow some jitter around both ends of the 40–240 BPM range.
+            if gap < 0.20 {
+                return None;
+            }
+            if gap > 1.65 {
+                self.count = 0;
+            }
+        }
+        if self.count == self.times.len() {
+            self.times.rotate_left(1);
+            self.count -= 1;
+        }
+        self.times[self.count] = now;
+        self.count += 1;
+        if self.count == 1 {
+            return None;
+        }
+        let bpm = 60. * (self.count - 1) as f64 / (now - self.times[0]);
+        Some(bpm.round().clamp(40., 240.) as u16)
+    }
 }
 
 impl Studio {
@@ -15,6 +50,7 @@ impl Studio {
         self.picker = Some(Picker::music(Panel::Conductor(Conductor {
             draft: Box::new(self.project.clone()),
             step: step.min(SONG_STEPS - 1),
+            taps: TapTempo::default(),
         })));
     }
 }
@@ -127,11 +163,61 @@ impl Conductor {
             });
             if explicit && ui.button("Remove tempo").clicked() {
                 self.draft.edit_tempo(step, None);
+                self.taps.count = 0;
             } else if bpm != self.draft.tempo_at(step)
                 || (!explicit && step > 0 && step < SONG_STEPS && ui.button("Add tempo").clicked())
             {
                 self.draft.edit_tempo(step, Some(bpm));
+                self.taps.count = 0;
             }
+        });
+        if step < SONG_STEPS {
+            self.tap_controls(ui);
+        }
+    }
+
+    fn tap_controls(&mut self, ui: &mut egui::Ui) {
+        let (now, pressed) = ui.input(|i| {
+            (
+                i.time,
+                i.events.iter().any(|e| {
+                    matches!(e,
+                        egui::Event::Key {
+                            key: egui::Key::T,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                            ..
+                        } if *modifiers == egui::Modifiers::NONE
+                    )
+                }),
+            )
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Tap tempo   T").clicked() || (pressed && !ui.ctx().wants_keyboard_input())
+            {
+                if let Some(bpm) = self.taps.tap(now) {
+                    self.draft.edit_tempo(self.step, Some(bpm));
+                }
+            }
+            if ui
+                .add_enabled(self.taps.count > 0, egui::Button::new("Reset taps"))
+                .clicked()
+            {
+                self.taps.count = 0;
+            }
+            match self.taps.count {
+                0 => ui.label("Tap a steady beat at least twice."),
+                1 => ui.label("Tap again on the next beat."),
+                n => ui.colored_label(
+                    ORANGE,
+                    format!(
+                        "{} BPM   /   last {} taps",
+                        self.draft.tempo_at(self.step),
+                        n
+                    ),
+                ),
+            };
         });
     }
 
@@ -182,7 +268,11 @@ impl Conductor {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, app: &mut Studio) -> bool {
         ui.label("Alt-click the ruler to start at a step. Orange numbers mark changes.");
+        let previous = self.step;
         self.position(ui);
+        if self.step != previous {
+            self.taps.count = 0;
+        }
         ui.separator();
         self.tempo(ui);
         ui.separator();
@@ -215,4 +305,22 @@ impl Conductor {
         })
         .inner
     }
+}
+
+#[test]
+fn tap_tempo_rejects_bounce_resets_after_pauses_and_follows_a_new_beat() {
+    let mut taps = TapTempo::default();
+    assert_eq!(taps.tap(1.), None);
+    assert_eq!(taps.tap(1.05), None);
+    assert_eq!(taps.tap(1.5), Some(120));
+    assert_eq!(taps.tap(2.03), Some(117));
+    assert_eq!(taps.tap(2.5), Some(120));
+    for i in 1..=8 {
+        taps.tap(2.5 + 0.75 * i as f64);
+    }
+    assert_eq!(taps.tap(9.25), Some(80));
+    assert_eq!(taps.tap(12.), None);
+    assert_eq!(taps.tap(13.55), Some(40));
+    assert_eq!(taps.tap(16.), None);
+    assert_eq!(taps.tap(16.24), Some(240));
 }
