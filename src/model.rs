@@ -53,7 +53,7 @@ pub enum ControlMessage {
     Cc(u8, u8),
     Bend(u16),
 }
-pub const MAX_PATTERNS: usize = 32;
+pub const MAX_PATTERNS: usize = 128;
 pub const PATTERN_NAME_LIMIT: usize = 48;
 pub const PATTERN_COLORS: usize = 8;
 
@@ -1894,6 +1894,9 @@ impl Project {
         }
         let bytes = std::fs::read(path).map_err(err)?;
         let mut p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        if p.version < 11 && p.patterns.len() > 32 {
+            return Err("More than 32 patterns require project version 11.".into());
+        }
         if p.version < 11
             && p.patterns
                 .iter()

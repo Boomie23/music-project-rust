@@ -181,7 +181,9 @@ pub fn parse(mut input: &[u8]) -> Result<Import, String> {
                     if p.tracks.len() > MAX_TRACKS
                         || (!patterns.contains_key(&selected) && patterns.len() >= MAX_PATTERNS)
                     {
-                        return Err("FLP exceeds 16 note channels or 32 patterns".into());
+                        return Err(format!(
+                            "FLP exceeds {MAX_TRACKS} note channels or {MAX_PATTERNS} patterns"
+                        ));
                     }
                     let part = patterns.entry(selected).or_default();
                     if part.notes.len() >= MAX_NOTES {

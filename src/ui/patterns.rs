@@ -1,9 +1,18 @@
 //! Pattern selector and name/color editor on Windows.
 use super::*;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Filter {
+    All,
+    Placed,
+    Ideas,
+    Empty,
+}
+
 pub(super) enum Panel {
     List {
         search: String,
+        filter: Filter,
         row: usize,
         reveal: bool,
     },
@@ -18,6 +27,7 @@ impl Studio {
     pub(crate) fn open_patterns(&mut self) {
         self.picker = Some(Picker::pattern(Panel::List {
             search: String::new(),
+            filter: Filter::All,
             row: self.pattern,
             reveal: true,
         }));
@@ -25,7 +35,7 @@ impl Studio {
 
     pub(crate) fn name_pattern(&mut self, create: bool) {
         if create && self.project.patterns.len() == MAX_PATTERNS {
-            self.status = "All 32 pattern slots are in use.".into();
+            self.status = format!("All {MAX_PATTERNS} pattern slots are in use.");
             return;
         }
         let current = &self.project.patterns[self.pattern];
@@ -57,9 +67,10 @@ impl Panel {
                 close = match self {
                     Self::List {
                         search,
+                        filter,
                         row,
                         reveal,
-                    } => Self::list(ui, app, search, row, reveal),
+                    } => Self::list(ui, app, search, filter, row, reveal),
                     Self::Label { id, text, shade } => Self::label(ui, app, *id, text, shade),
                 };
             });
@@ -161,6 +172,7 @@ impl Panel {
         ui: &mut egui::Ui,
         app: &mut Studio,
         search: &mut String,
+        filter: &mut Filter,
         row: &mut usize,
         reveal: &mut bool,
     ) -> bool {
@@ -171,7 +183,15 @@ impl Panel {
                 .hint_text("Search patterns by name, number or channel"),
         );
         input.request_focus();
-        if input.changed() {
+        let previous = *filter;
+        ui.horizontal(|ui| {
+            ui.selectable_value(filter, Filter::All, "All patterns");
+            ui.selectable_value(filter, Filter::Placed, "In Playlist");
+            ui.selectable_value(filter, Filter::Ideas, "Unused ideas")
+                .on_hover_text("Patterns with notes and no Playlist clips");
+            ui.selectable_value(filter, Filter::Empty, "Empty");
+        });
+        if input.changed() || *filter != previous {
             *row = 0;
             *reveal = true;
         }
@@ -182,6 +202,15 @@ impl Panel {
         }
         let mut results = Vec::new();
         for (i, pat) in app.project.patterns.iter().enumerate() {
+            let include = match filter {
+                Filter::All => true,
+                Filter::Placed => counts[i] > 0,
+                Filter::Ideas => counts[i] == 0 && !pat.notes.is_empty(),
+                Filter::Empty => pat.notes.is_empty(),
+            };
+            if !include {
+                continue;
+            }
             let mut active = [false; MAX_TRACKS];
             for n in &pat.notes {
                 active[n.track] = true;
@@ -220,12 +249,22 @@ impl Panel {
         }
         let n = results.len();
         *row = (*row).min(n.saturating_sub(1));
-        let (up, down) = ui.input(|i| {
+        let (up, down, prev, next) = ui.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowUp),
                 i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::PageUp),
+                i.key_pressed(egui::Key::PageDown),
             )
         });
+        if n > 0 && (prev || next) {
+            *row = if prev {
+                row.saturating_sub(8)
+            } else {
+                (*row + 8).min(n - 1)
+            };
+            *reveal = true;
+        }
         if n > 0 && (up || down) {
             *row = (*row + if down { 1 } else { n - 1 }) % n;
             *reveal = true;
@@ -271,9 +310,14 @@ impl Panel {
                 .add_enabled(n > 0, egui::Button::new("Piano Roll"))
                 .clicked();
             cancel = ui.button("Cancel   Esc").clicked();
-            ui.small(format!("{} / 32 patterns", app.project.patterns.len()));
+            ui.small(format!(
+                "{n} shown   /   {} of {MAX_PATTERNS} slots",
+                app.project.patterns.len()
+            ));
         });
-        ui.small("F2 edits the current name and color. F4 starts a new pattern.");
+        ui.small(
+            "Page Up / Down jumps 8 rows. F2 renames the current pattern. F4 starts a new one.",
+        );
         if cancel {
             return true;
         }

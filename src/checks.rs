@@ -2118,6 +2118,60 @@ fn rack_graph_rotates_and_fills_only_the_shown_bar_and_preserves_chords() {
 
 #[cfg(windows)]
 #[test]
+fn pattern_picker_finds_the_last_slot_filters_and_pages_at_both_sizes() {
+    use egui::Key::*;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns.resize(MAX_PATTERNS - 1, Pattern::default());
+        p.patterns[63].notes.push(Note::new(0, 0, 36, 1));
+        p.patterns[121].notes.push(Note::new(3, 0, 42, 1));
+        p.arrangement[0][0] = Some(63);
+        let mut a = Studio::new(p.clone(), false);
+        let key = |a: &mut Studio, k| ui.key(a, k, Modifiers::NONE);
+        let tap = |a: &mut Studio, label| tap_label(a, &ui.ctx, size, label);
+        key(&mut a, F4);
+        frame(
+            &mut a,
+            &ui.ctx,
+            vec![Event::Text("Last pattern".into())],
+            size,
+        );
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 127);
+        assert_eq!(a.project.patterns[127].name, "Last pattern");
+        key(&mut a, F4);
+        assert!(a.picker.is_none() && a.status.contains("128"));
+        key(&mut a, F3);
+        key(&mut a, PageUp);
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 119);
+        key(&mut a, F3);
+        tap(&mut a, "In Playlist");
+        tap(&mut a, "Piano Roll");
+        assert_eq!(a.pattern, 63);
+        key(&mut a, F3);
+        tap(&mut a, "Unused ideas");
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 121);
+        key(&mut a, F3);
+        tap(&mut a, "In Playlist");
+        frame(&mut a, &ui.ctx, vec![Event::Text("128".into())], size);
+        key(&mut a, Enter);
+        assert!(a.picker.is_some());
+        tap(&mut a, "Empty");
+        key(&mut a, Enter);
+        assert_eq!(a.pattern, 127);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        assert_eq!(a.pattern, 126);
+        a.project.validate().unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
     use egui::Key::*;
     for size in [[1050., 690.], [1280., 820.]] {

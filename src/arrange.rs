@@ -207,7 +207,9 @@ impl Block {
                 Some(i) => i,
                 None => {
                     if next.patterns.len() == MAX_PATTERNS {
-                        return Err("Not enough free pattern slots. The limit is 32.".into());
+                        return Err(format!(
+                            "Not enough free pattern slots. The limit is {MAX_PATTERNS}."
+                        ));
                     }
                     let mut pattern = p.patterns[*id].clone();
                     let i = next.patterns.len();
@@ -257,7 +259,7 @@ impl Block {
         }
         if p.patterns.len() + tracks.len() > MAX_PATTERNS {
             return Err(format!(
-                "Split needs {} free pattern slots. The limit is 32.",
+                "Split needs {} free pattern slots. The limit is {MAX_PATTERNS}.",
                 tracks.len()
             ));
         }

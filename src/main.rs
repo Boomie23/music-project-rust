@@ -491,7 +491,7 @@ impl Studio {
     }
     fn add_pattern(&mut self, copy: bool) {
         if self.project.patterns.len() >= MAX_PATTERNS {
-            self.status = "32 patterns maximum".into();
+            self.status = format!("{MAX_PATTERNS} patterns maximum");
             return;
         }
         self.before();

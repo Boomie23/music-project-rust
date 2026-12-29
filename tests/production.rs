@@ -2235,6 +2235,46 @@ fn playlist_split_respects_ties_limits_and_unavailable_lanes() {
     assert_eq!(p, before);
 }
 
+#[test]
+fn last_pattern_slot_reopens_and_renders_in_pat_and_song_with_capacity_checks() {
+    let path = temp("pattern-128.music");
+    let pat = temp("pattern-128.wav");
+    let song = temp("pattern-128-song.wav");
+    let mut p = Project::empty();
+    p.patterns.resize(128, Pattern::default());
+    p.patterns[127].notes.push(Note {
+        hits: 3,
+        delay_ticks: 2,
+        ..Note::new(3, 0, 42, 1)
+    });
+    p.arrangement[0][0] = Some(127);
+    p.save(&path).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(p, reopened);
+    export(&reopened, Mode::Pattern(127), &pat).unwrap();
+    export(&reopened, Mode::Song, &song).unwrap();
+    assert_eq!(std::fs::read(&pat).unwrap(), std::fs::read(&song).unwrap());
+    assert!(hound::WavReader::open(&pat)
+        .unwrap()
+        .samples::<i16>()
+        .any(|s| s.unwrap() != 0));
+    p.patterns.push(Pattern::default());
+    assert!(p.save(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    let mut old = Project::empty();
+    old.version = 10;
+    old.patterns.resize(32, Pattern::default());
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(Project::load(&path).unwrap().patterns.len(), 32);
+    old.patterns.push(Pattern::default());
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+    for file in [pat, song, path] {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn pattern_labels_are_optional_in_old_saves_and_reject_invalid_values() {

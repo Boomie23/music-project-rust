@@ -245,7 +245,7 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 **Build a groove.** Fill 1, 2, 4 or 8 adds missing hits at that interval without changing existing notes. The rotation arrows or Ctrl+Left and Ctrl+Right shift the selected channel by one step within the displayed bar. A tied note or a note crossing a bar boundary blocks rotation. Press Esc to return to the channel controls.
 
-**Find and label patterns on Windows.** F3 or a click on the pattern name opens a list with clip counts and channel names. Search by number, name or channel. Double-click or press Enter to select a pattern. F2 or a right-click on the current name edits its label and color. F4 starts a new pattern. Esc cancels. Names and colors are optional fields in version 10. Older builds can play the notes but may discard these labels and colors when saving.
+**Find and label patterns on Windows.** F3 or a click on the pattern name opens a list with clip counts and channel names. Search up to 128 patterns by number, name or channel. Filter by In Playlist, Unused ideas (notes without placements) or Empty (no notes). Page Up and Page Down jump eight results. Double-click or press Enter to select a pattern. F2 or a right-click on the current name edits its label and color. F4 starts a new pattern. Esc cancels.
 
 **Change one repeat.** Select the placement in the Playlist and use **Make unique** (Ctrl+U). The new pattern is selected for editing. When several repeats of the same pattern are selected, they share one new variation. Other placements still use the original.
 
@@ -277,7 +277,7 @@ Fit and Reverse commit an independent 48 kHz sample to that placement. They also
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–10 migrate on open. The version 9 insert and its automation move to slot 1. Older notes start on the grid with one hit. Saves use version 11, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–10 migrate on open. The version 9 insert and its automation move to slot 1. Older notes start on the grid with one hit. Saves use version 11, so use Save As to keep a copy for older builds. Up to 16 channels, 128 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
 
 The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

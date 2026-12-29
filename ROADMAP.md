@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Raise the project limit from 32 to 128 patterns. Search placed, unplaced and empty patterns in F3 and jump eight results with Page Up and Page Down. Both editor sizes passed. The 128th pattern reopened and produced identical PAT and SONG WAVs. An attempted 129th pattern left the save intact. Formatting, strict Clippy and 192 debug tests passed.
+
 - [x] Add Alt+H Humanize. Change velocity and delay independently, with an option to keep chords together and a repeatable preview. Tests cover 128 variations, separately accented hits, ties, selection, cancel, undo, redo and reopen at both editor sizes. Formatting, strict Clippy and 190 debug tests passed.
 
 - [x] Add per-note timing and rolls in the Windows Piano Roll. Alt+R previews up to eight hits per sixteenth with 24 timing positions. Notes use the swung step boundaries in PAT and SONG. Project version 11 imports earlier notes with one attack and no delay. MIDI imports starts at 96 PPQ, recognizes matching rolls and keeps different velocities separate. End times and cross-pattern ties still use the step grid.

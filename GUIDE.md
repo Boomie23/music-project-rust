@@ -38,6 +38,8 @@
 
 **F2 / F3 / F4 · Windows** Rename and color the current pattern / search patterns by name, number or channel / create a new pattern. Enter confirms and Esc cancels.
 
+**Page Up / Page Down · Windows pattern list** Jump eight search results at a time in F3.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -219,6 +221,8 @@
 **Vary a repeat · Windows** Click a clip and choose Unique. Edit the new pattern while other repeats keep their original notes. Selected repeats of the same pattern stay linked to one another.
 
 **Separate a beat · Windows** Click one clip with several channels and choose Split. The individual channel patterns replace that placement. F3 still lists the original. Double-click a new part to open its channel in the Piano Roll. Ctrl+Z reverses the whole split.
+
+**Find unused patterns · Windows** Press F3 and click Unused ideas to find patterns with notes that you have not placed in the Playlist. In Playlist shows patterns used in the song. Empty shows patterns with no notes. Search within any filter by typing a name, number or instrument. Each project holds up to 128 patterns.
 
 **Arrange a section · Windows** Select patterns and WAVs together to repeat a verse or chorus. Arrows move by lane or bar. A WAV-only selection moves in sixteenths. All clips must fit. Duplicated patterns stay linked and audio clips share the embedded WAV. Automation, tempo and meter markers stay in place.
 
