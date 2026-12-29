@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Copy and paste built-in mixer effects on Windows. Save them as .chain files and review the order, bypass and wet automation before replacing or appending to another channel.
+
 - Add Soft clipper, Auto pan and Phaser to the built-in mixer chain. Find them in F8 and automate each wet mix in SONG.
 
 - Add Bright Piano, Harp, Vibraphone, Clarinet, Soft Brass and Reese Bass. The 35 built-in sounds include 23 pitched voices and 12 drums.

@@ -2822,6 +2822,59 @@ fn playlist_audio_bounds_copy_route_fades_and_old_project() {
 }
 
 #[test]
+#[cfg(windows)]
+fn portable_chain_round_trips_all_slots_and_rejects_bad_data_atomically() {
+    let file = temp("builtin.chain");
+    let mut slots: Vec<_> = Processor::ALL.into_iter().map(EffectSlot::new).collect();
+    slots.push(EffectSlot::new(Processor::Drive));
+    slots[1].bypass = true;
+    slots[2].mix = 46;
+    for slot in &mut slots {
+        for step in 0..SONG_STEPS {
+            slot.mix_lane.edit(step, Some((step % 101) as i16));
+        }
+    }
+    let preset = ChainPreset::from_slots(&slots).unwrap();
+    preset.save(&file).unwrap();
+    let loaded = ChainPreset::load(&file).unwrap();
+    assert_eq!(loaded, preset);
+    let mut destination = vec![EffectSlot::new(Processor::Width)];
+    let before = destination.clone();
+    assert!(loaded.install(&mut destination, true).is_err());
+    assert_eq!(destination, before);
+    loaded.install(&mut destination, false).unwrap();
+    assert_eq!(destination, slots);
+    assert!(ChainPreset::from_slots(&[]).is_err());
+    slots.push(EffectSlot::new(Processor::AutoPan));
+    assert!(ChainPreset::from_slots(&slots).is_err());
+    let mut small = EffectSlot::new(Processor::AutoPan);
+    small.mix_lane.edit(3, Some(91));
+    let base = serde_json::to_value(ChainPreset::from_slots(&[small]).unwrap()).unwrap();
+    for field in [
+        "version", "path", "slots", "amount", "mix", "mix_lane", "kind",
+    ] {
+        let mut bad = base.clone();
+        match field {
+            "version" => bad[field] = 2.into(),
+            "path" => bad[field] = "unexpected".into(),
+            "slots" => bad[field] = serde_json::json!([]),
+            "amount" => bad["slots"][0][field] = 0.into(),
+            "mix" => bad["slots"][0][field] = 101.into(),
+            "kind" => bad["slots"][0][field] = "Unknown".into(),
+            _ => {
+                let points = bad["slots"][0][field].as_array_mut().unwrap();
+                points.push(points[0].clone());
+            }
+        }
+        std::fs::write(&file, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(ChainPreset::load(&file).is_err(), "{field}");
+    }
+    std::fs::write(&file, vec![0; 1024 * 1024 + 1]).unwrap();
+    assert!(ChainPreset::load(&file).unwrap_err().contains("1 MB"));
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn expanded_effects_follow_song_automation_save_reopen_and_wav() {
     let path = temp("expanded-chain.music");
     let wave = temp("expanded-chain.wav");

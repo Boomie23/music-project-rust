@@ -181,6 +181,8 @@ struct Studio {
     flp: Option<music_project::flp::Import>,
     plugins: ui::Plugins,
     fx: Option<ui::FxEditor>,
+    #[cfg(windows)]
+    chain_copy: Option<ChainPreset>,
     picker: Option<ui::Picker>,
     #[cfg(windows)]
     rhythm_preview: Option<RhythmPreview>,
@@ -274,6 +276,8 @@ impl Studio {
             flp: None,
             plugins: ui::Plugins::default(),
             fx: None,
+            #[cfg(windows)]
+            chain_copy: None,
             picker: None,
             #[cfg(windows)]
             rhythm_preview: None,
@@ -1330,7 +1334,12 @@ impl Studio {
                         self.pending_drop = Some(path);
                         self.act(Action::Load);
                     }
-                    "wav" | "rack" => channel_drop = Some((path, ext == "rack")),
+                    "wav" | "rack" => channel_drop = Some((path, ext)),
+                    #[cfg(windows)]
+                    "chain" => channel_drop = Some((path, ext)),
+                    #[cfg(windows)]
+                    _ => self.status = "Drop WAV, MIDI, FLP, .chain, .rack or .music files".into(),
+                    #[cfg(not(windows))]
                     _ => self.status = "Drop a WAV, MIDI, FLP, .rack or .music file".into(),
                 }
             }
@@ -1344,7 +1353,7 @@ impl Studio {
         if self.picker.is_none() {
             self.stop_rhythm_preview();
         }
-        if let Some((path, rack)) =
+        if let Some((path, extension)) =
             channel_drop.filter(|_| !self.live.recording() && !self.recorder.open)
         {
             let placement = if self.view != View::Playlist {
@@ -1359,7 +1368,18 @@ impl Studio {
             } else {
                 last_target
             };
-            if rack {
+            if extension == "chain" {
+                #[cfg(windows)]
+                match ChainPreset::load(&path) {
+                    Ok(preset) => {
+                        let destination = target
+                            .filter(|&i| i < self.project.tracks.len())
+                            .unwrap_or(self.track);
+                        self.review_chain(destination, preset);
+                    }
+                    Err(e) => self.status = format!("Could not open effect chain • {e}"),
+                }
+            } else if extension == "rack" {
                 if self.master.busy() {
                     self.status =
                         "Wait for the current plug-in operation before opening a rack.".into();
@@ -1504,6 +1524,7 @@ fn choose_file(name: &str, ext: &str, save: bool, _status: &mut String) -> Optio
         "music" => rfd::FileDialog::new().add_filter("Music Project", &["music"]),
         "sound" => rfd::FileDialog::new().add_filter("Sound preset", &["sound"]),
         "rack" => rfd::FileDialog::new().add_filter("Channel plug-in rack", &["rack"]),
+        "chain" => rfd::FileDialog::new().add_filter("Built-in mixer chain", &["chain"]),
         "mid" if !save => rfd::FileDialog::new().add_filter("MIDI file", &["mid", "midi"]),
         "mid" => rfd::FileDialog::new().add_filter("MIDI file", &["mid"]),
         _ => rfd::FileDialog::new().add_filter("Wave audio", &["wav"]),

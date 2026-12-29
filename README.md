@@ -138,6 +138,8 @@ Each track has post-fader sends to shared stereo Echo, Room and Hall buses. Room
 
 **Soft clipper** increases the input by 0–30 dB and rounds peaks above half scale. At full wet it limits that slot to full scale. Later gain, processing or summing can still overload the mix. **Auto pan** sweeps the stereo balance at 0.1–20 Hz. **Phaser** moves two notches at 0.1–5 Hz. Use Wet mix to control the depth and Automate mix to change it during SONG playback.
 
+**Reuse a built-in chain on Windows.** Open FX → Chain. **Copy chain** keeps an independent copy of the current draft for this session. **Paste chain** reviews it on another channel. **Save chain** writes a portable .chain file with effect order, settings, bypass and SONG wet curves. Use **Open chain** or drop a .chain file onto a channel. **Append effects** keeps existing slots and **Replace chain** swaps them out in the preview. Click **Apply changes** to commit one edit or **Cancel** to discard it. Chains hold up to ten slots. Instruments, EQ, compressor, routing and plug-ins stay with the destination. Use F11 and .rack for external processors.
+
 Right-click a channel fader or the Volume or Pan knob to edit its SONG automation. Choose a bar, click or drag to set points on the sixteenth grid, and right-click to erase. The curve starts at the knob value unless you set a point at the beginning. It interpolates between points and holds the last value. The audio engine ramps stereo gains between step boundaries. Moving clips leaves automation in place. PAT uses the manual controls. Save a .music project to retain automation and inserts.
 
 ## Export stems

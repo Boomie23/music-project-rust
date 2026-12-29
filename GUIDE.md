@@ -278,6 +278,10 @@
 
 **Soft clipper** In F8, type Soft clipper and press Enter. Try it on an 808 or drum group. Increase Input gain until peaks round off, then compare with Bypass. Watch the master level because later effects and other tracks can still raise it.
 
+**Reuse a mixer chain · Windows** Choose FX then Chain. Copy chain captures the settings you see. Open another channel and choose Paste chain. Use Append effects to keep the current slots or Replace chain to start over. Play the draft in context. Apply changes keeps the edit. Esc discards it. Ctrl+Z undoes the entire change.
+
+**Save chain · Windows** Use Save chain for a built-in chain you want to use in another session. Choose Open chain or drop the file on the destination channel to review it. You can have ten effects per channel. When there is no room to append, Back returns to editing.
+
 **Auto pan and Phaser** Use Auto pan for left-to-right movement on hats or a sustained synth. Phaser creates a sweeping tone on a pad or bass. Set Speed in cycles per second and reduce Wet mix for a gentler effect. Use Automate mix to bring an effect in over the course of a verse.
 
 **Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
@@ -339,6 +343,8 @@
 **.mid / .midi** Exchange notes and timing with other software. MIDI cannot carry the actual sound of your samples or effects. Opening MIDI creates a new project. Starts use 96 ticks per beat. Regular rolls can come back as one note. Ends and ties use the sixteenth grid. Keep a .music file for exact swing and editing.
 
 **.rack** A portable preset for a channel’s external instrument and effects. The effects section includes their order, bypass settings and wet curves. The instrument section includes its MIDI output channel. The plug-ins themselves stay on your computer.
+
+**.chain · Windows** A built-in effect chain with slot order, settings, bypass and automation. Automation points stay at their original song positions. Instruments, EQ, compressor, routing and external plug-ins are separate.
 
 **.flp** Review the read-only import before accepting it. Unsupported material may be omitted and missing instruments can appear as muted placeholders. Save the result as a new .music file.
 

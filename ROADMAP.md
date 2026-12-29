@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Copy built-in effect chains in the Windows mixer and save portable .chain presets. Review dropped files, replace or append in the draft and commit with one undo step. Test all ten slots with full wet-mix automation, invalid files, overflow, bypass, selection, cancel and undo. Formatting, strict Clippy and 203 debug tests passed at this milestone.
+
 - [x] Make Windows ZIP packaging repeatable with `./scripts/package-windows.ps1 -Archive`. Test the package and extracted copy, compare all nine files and both stereo renders, and generate a checksum beside the ZIP.
 
 The Windows 35-sound build passed 201 tests in debug, release and Nextest, plus 25 plug-in checks, three device checks and three timing checks. All PCM comparisons passed. Switching between two Windows outputs at 480 frames and 48 kHz reported no gaps. The 13-channel rack missed 3, 1, 0 and 1 deadlines in four 64-frame runs and none at 480. These are elapsed-time measurements. Listening and physical loopback remain open.

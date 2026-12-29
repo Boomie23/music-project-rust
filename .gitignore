@@ -4,5 +4,6 @@
 *.flp
 *.sound
 *.rack
+*.chain
 *.tmp
 /cargo-flamegraph.stacks

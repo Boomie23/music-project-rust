@@ -453,6 +453,70 @@ impl EffectSlot {
     }
 }
 
+/// Internal insert slots only. External processors, channels and routing
+/// never travel with a built-in effect chain.
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChainPreset {
+    version: u8,
+    slots: Vec<EffectSlot>,
+}
+
+#[cfg(windows)]
+impl ChainPreset {
+    pub fn from_slots(slots: &[EffectSlot]) -> Result<Self, String> {
+        let preset = Self {
+            version: 1,
+            slots: slots.to_vec(),
+        };
+        preset.validate()?;
+        Ok(preset)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.version != 1 || !(1..=MAX_EFFECTS).contains(&self.slots.len()) {
+            return Err("Choose a version 1 chain with one to ten effects.".into());
+        }
+        if !self.slots.iter().all(EffectSlot::valid) {
+            return Err("Invalid effect settings or wet mix automation.".into());
+        }
+        Ok(())
+    }
+
+    pub fn slots(&self) -> &[EffectSlot] {
+        &self.slots
+    }
+
+    pub fn install(&self, destination: &mut Vec<EffectSlot>, append: bool) -> Result<(), String> {
+        self.validate()?;
+        if append {
+            if destination.len() + self.slots.len() > MAX_EFFECTS {
+                return Err("The combined chain would exceed ten slots.".into());
+            }
+            destination.extend_from_slice(&self.slots);
+        } else {
+            destination.clone_from(&self.slots);
+        }
+        Ok(())
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        self.validate()?;
+        atomic_write(path, |out| write_portable(out, self))
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let f = std::fs::File::open(path).map_err(err)?;
+        if f.metadata().map_err(err)?.len() > 1024 * 1024 {
+            return Err("Effect chain exceeds 1 MB.".into());
+        }
+        let preset: Self = serde_json::from_reader(std::io::BufReader::new(f)).map_err(err)?;
+        preset.validate()?;
+        Ok(preset)
+    }
+}
+
 /// A plug-in and its automation are one item, even across a reorder.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ExternalInsert {

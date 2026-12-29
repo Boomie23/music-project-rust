@@ -2929,6 +2929,77 @@ fn playlist_automation_is_shared_with_mixer_and_one_undo_per_stroke() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn mixer_chain_drop_preview_copy_and_paste_are_undoable_at_both_sizes() {
+    let path = std::env::temp_dir().join(format!("copy-{}.chain", std::process::id()));
+    let mut effects = vec![
+        EffectSlot::new(Processor::AutoPan),
+        EffectSlot::new(Processor::SoftClip),
+    ];
+    effects[0].mix_lane.edit(4, Some(77));
+    effects[1].bypass = true;
+    ChainPreset::from_slots(&effects)
+        .unwrap()
+        .save(&path)
+        .unwrap();
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let mut p = Project::empty();
+        p.tracks[0].chain.push(EffectSlot::new(Processor::Phaser));
+        let mut a = Studio::new(p.clone(), false);
+        a.select(4);
+        let tap = |a: &mut Studio, name| tap_label(a, &c, size, name);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+            events: vec![Event::PointerMoved(pos2(350., 185.))],
+            dropped_files: vec![egui::DroppedFile {
+                path: Some(path.clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let _ = c.run(input, |ctx| a.tick(ctx));
+        assert_eq!(a.track, 0);
+        assert_eq!(a.playback_project(), &p);
+        tap(&mut a, "Append effects");
+        let mut draft = p.clone();
+        draft.tracks[0].chain.extend_from_slice(&effects);
+        assert_eq!(a.playback_project(), &draft);
+        assert_eq!(a.project, p);
+        tap(&mut a, "Copy chain");
+        tap(&mut a, "Cancel   Esc");
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty() && !a.dirty);
+        a.select(1);
+        a.add_effect(Processor::Drive);
+        tap(&mut a, "Paste chain");
+        tap(&mut a, "Back");
+        assert_eq!(a.playback_project().tracks[1].chain.len(), 1);
+        tap(&mut a, "Paste chain");
+        tap(&mut a, "Replace chain");
+        tap(&mut a, "Apply changes");
+        let mut applied = p.clone();
+        applied.tracks[1].chain = draft.tracks[0].chain.clone();
+        assert_eq!(a.project, applied);
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.review_chain(
+            0,
+            ChainPreset::from_slots(&vec![EffectSlot::new(Processor::Drive); MAX_EFFECTS]).unwrap(),
+        );
+        tap(&mut a, "Append effects");
+        assert_eq!(a.playback_project(), &p);
+        tap(&mut a, "Replace chain");
+        tap(&mut a, "Apply changes");
+        assert_eq!(a.project.tracks[0].chain.len(), MAX_EFFECTS);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
 #[test]
 fn expanded_effects_are_available_in_quick_add_and_chain_at_both_sizes() {
     for size in [[1050., 690.], [1280., 820.]] {

@@ -4,6 +4,10 @@ use super::*;
 pub(super) struct Panel {
     selected: usize,
     lane: bool,
+    #[cfg(windows)]
+    pub(super) review: Option<ChainPreset>,
+    #[cfg(windows)]
+    message: String,
 }
 
 impl Studio {
@@ -16,6 +20,118 @@ impl Studio {
 }
 
 impl Panel {
+    #[cfg(windows)]
+    fn presets(
+        &mut self,
+        ui: &mut egui::Ui,
+        slots: &mut Vec<EffectSlot>,
+        copy: &mut Option<ChainPreset>,
+    ) -> Option<bool> {
+        if let Some(incoming) = &self.review {
+            let n = incoming.slots().len();
+            let fits = slots.len() + n <= MAX_EFFECTS;
+            ui.colored_label(
+                ORANGE,
+                format!(
+                    "Review {n} incoming effects   /   {} current slots",
+                    slots.len()
+                ),
+            );
+            ui.label("Choose how to preview, then click Apply changes to keep the chain.");
+            for (i, slot) in incoming.slots().iter().enumerate() {
+                ui.label(format!(
+                    "{:02}   {}   /   {}% wet   /   {} points{}",
+                    i + 1,
+                    slot.kind.name(),
+                    slot.mix,
+                    slot.mix_lane.0.len(),
+                    if slot.bypass { "   /   bypassed" } else { "" }
+                ));
+            }
+            if !fits {
+                ui.colored_label(ORANGE, "Appending would exceed ten slots.");
+            }
+            let mut action = None;
+            let mut back = false;
+            ui.horizontal(|ui| {
+                if ui.button("Replace chain").clicked() {
+                    action = Some(false);
+                }
+                if ui
+                    .add_enabled(fits, egui::Button::new("Append effects"))
+                    .clicked()
+                {
+                    action = Some(true);
+                }
+                back = ui.button("Back").clicked();
+            });
+            if let Some(append) = action {
+                let first = if append { slots.len() } else { 0 };
+                match incoming.install(slots, append) {
+                    Ok(()) => {
+                        self.selected = first;
+                        self.message = "Previewing the new chain. Apply changes to keep it.".into();
+                        self.review = None;
+                        return Some(true);
+                    }
+                    Err(error) => {
+                        ui.colored_label(ORANGE, error);
+                    }
+                }
+            }
+            if back {
+                self.review = None;
+            }
+            return Some(false);
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!slots.is_empty(), egui::Button::new("Copy chain"))
+                .clicked()
+            {
+                match ChainPreset::from_slots(slots) {
+                    Ok(preset) => {
+                        *copy = Some(preset);
+                        self.message =
+                            format!("Copied {} effects. Paste on another channel.", slots.len());
+                    }
+                    Err(error) => self.message = error,
+                }
+            }
+            if ui
+                .add_enabled(copy.is_some(), egui::Button::new("Paste chain"))
+                .clicked()
+            {
+                self.review.clone_from(copy);
+            }
+            if ui
+                .add_enabled(!slots.is_empty(), egui::Button::new("Save chain"))
+                .clicked()
+            {
+                if let Some(path) = choose_save("Mixer", "chain", &mut self.message) {
+                    self.message = match ChainPreset::from_slots(slots)
+                        .and_then(|preset| preset.save(&path))
+                    {
+                        Ok(()) => "Saved the current effect settings and wet curves.".into(),
+                        Err(error) => error,
+                    };
+                }
+            }
+            if ui.button("Open chain").clicked() {
+                if let Some(path) = choose_file("Mixer", "chain", false, &mut self.message) {
+                    match ChainPreset::load(&path) {
+                        Ok(preset) => self.review = Some(preset),
+                        Err(error) => self.message = error,
+                    }
+                }
+            }
+        });
+        if !self.message.is_empty() {
+            ui.small(short(&self.message, 67));
+        }
+        None
+    }
+
     fn add(&mut self, slots: &mut Vec<EffectSlot>, kind: Processor) -> bool {
         if slots.len() >= MAX_EFFECTS {
             return false;
@@ -30,6 +146,7 @@ impl Panel {
         slots: &mut Vec<EffectSlot>,
         bar: &mut usize,
         playhead: Option<usize>,
+        #[cfg(windows)] copy: &mut Option<ChainPreset>,
     ) -> bool {
         let mut changed = false;
         self.selected = self.selected.min(slots.len().saturating_sub(1));
@@ -49,6 +166,10 @@ impl Panel {
                 );
             });
             return automation(ui, &mut slot.mix_lane, 0, slot.mix as i16, bar, playhead);
+        }
+        #[cfg(windows)]
+        if let Some(changed) = self.presets(ui, slots, copy) {
+            return changed;
         }
         ui.colored_label(
             ORANGE,
@@ -84,7 +205,7 @@ impl Panel {
         ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("channel-effects")
-            .max_height(142.)
+            .max_height(if cfg!(windows) { 108. } else { 142. })
             .show(ui, |ui| {
                 for (i, slot) in slots.iter_mut().enumerate() {
                     ui.push_id(i, |ui| {

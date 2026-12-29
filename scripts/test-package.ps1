@@ -21,7 +21,7 @@ if ($LASTEXITCODE -ne 0 -or !$reported.Contains($version) -or !$reported.Contain
     throw 'The packaged executable reported a different version or revision.'
 }
 $unexpected = Get-ChildItem -LiteralPath $root -Recurse | Where-Object {
-    $_.Extension -in '.vst3','.clap','.dll','.music','.sound','.rack','.flp'
+    $_.Extension -in '.vst3','.clap','.dll','.music','.sound','.rack','.chain','.flp'
 }
 if ($unexpected) { throw 'Unexpected plug-in, library, preset or project inside the portable build.' }
 foreach ($file in 'User-Guide.html','Shortcuts.html') {
@@ -39,6 +39,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
     if ($file -eq 'User-Guide.html') {
+        if (!$html.Contains('Reuse a mixer chain') -or !$html.Contains('Save chain') -or !$html.Contains('.chain')) {
+            throw 'Missing built-in mixer chain help.'
+        }
         foreach ($effect in 'Soft clipper','Auto pan','Phaser') {
             if (!$html.Contains($effect)) { throw "Missing mixer effect help for $effect." }
         }

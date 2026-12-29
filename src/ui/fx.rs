@@ -34,6 +34,12 @@ struct Wave {
 }
 
 impl Studio {
+    #[cfg(windows)]
+    pub(crate) fn review_chain(&mut self, index: usize, preset: ChainPreset) {
+        self.open_fx(index, Page::Chain);
+        self.fx.as_mut().unwrap().chain.review = Some(preset);
+    }
+
     pub(crate) fn open_fx(&mut self, index: usize, page: Page) {
         self.select(index);
         self.fx = Some(FxEditor {
@@ -144,6 +150,10 @@ impl Studio {
             ui.selectable_value(&mut editor.page, Page::Pan, "Pan");
         });
         ui.separator();
+        #[cfg(windows)]
+        if editor.page != Page::Chain {
+            editor.chain.review = None;
+        }
         let track = &mut editor.draft.tracks[index];
         if editor.page == Page::Zones {
             let change = editor.zones.show(ui, track);
@@ -182,9 +192,14 @@ impl Studio {
         } else {
             let playhead = (self.transport.mode == Mode::Song).then_some(self.step);
             if editor.page == Page::Chain {
-                self.revision |= editor
-                    .chain
-                    .show(ui, &mut track.chain, &mut editor.bar, playhead);
+                self.revision |= editor.chain.show(
+                    ui,
+                    &mut track.chain,
+                    &mut editor.bar,
+                    playhead,
+                    #[cfg(windows)]
+                    &mut self.chain_copy,
+                );
             } else {
                 let (lane, min, base) = if editor.page == Page::Level {
                     (&mut track.level_lane, 0, track.level as i16)
@@ -199,6 +214,8 @@ impl Studio {
             ui.colored_label(ORANGE, e);
         }
         let busy = editor.task.is_some();
+        #[cfg(windows)]
+        let busy = busy || editor.chain.review.is_some();
         ui.horizontal(|ui| {
             if ui
                 .button(if self.transport.running {
