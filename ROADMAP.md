@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Add Soft clipper, Auto pan and Phaser for nine built-in slot effects. Verify gain and peak limits, stereo power, phaser state reset, automation, order, bypass, reopening and exact WAV playback. F8 and the chain editor passed at both sizes. Formatting, strict Clippy and 201 debug tests passed.
+
 - [x] Add Bright Piano, Harp, Vibraphone, Clarinet, Soft Brass and Reese Bass. All 35 sounds are available from the Browser and F8. Tests cover two octaves, soft and hard strikes, decay, slides, MIDI programs, save, reopen and sample-exact export. Trimmed the detuned piano string after the first upper-register decay test. Formatting, strict Clippy and 197 debug tests passed.
 
 - [x] Raise Playlist capacity to 32 lanes in project version 12. Older projects retain their eight lanes. Page through eight rows or scroll the names one lane at a time. Tests cover editor moves and WAV drops at both sizes, legacy saves, corrupt rows, synthetic FLP import, simultaneous playback on all lanes, and the same mix on the first and last pages. Formatting, strict Clippy, 196 debug tests and 19 local host checks passed, including frame-accurate delayed rolls sent to both CLAP and VST3 on lane 32.

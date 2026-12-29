@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Add Soft clipper, Auto pan and Phaser to the built-in mixer chain. Find them in F8 and automate each wet mix in SONG.
+
 - Add Bright Piano, Harp, Vibraphone, Clarinet, Soft Brass and Reese Bass. The 35 built-in sounds include 23 pitched voices and 12 drums.
 
 - Arrange on 32 Playlist lanes. Use Page Up and Page Down on Windows or scroll over the lane names. New .music files use version 12. Use Save As to keep a copy for older builds.

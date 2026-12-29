@@ -276,6 +276,10 @@
 
 **Channel effects** Drive adds saturation. High-pass reduces bass, Low-pass reduces treble and Stereo width controls the difference between left and right. Bitcrusher reduces sample precision. Tremolo varies loudness at a speed in Hz. F8 finds these effects by name.
 
+**Soft clipper** In F8, type Soft clipper and press Enter. Try it on an 808 or drum group. Increase Input gain until peaks round off, then compare with Bypass. Watch the master level because later effects and other tracks can still raise it.
+
+**Auto pan and Phaser** Use Auto pan for left-to-right movement on hats or a sustained synth. Phaser creates a sweeping tone on a pad or bass. Set Speed in cycles per second and reduce Wet mix for a gentler effect. Use Automate mix to bring an effect in over the course of a verse.
+
 **Automation** Right-click a fader or the Volume or Pan knob to draw changes across SONG bars. Drag to add points and right-click to erase. Moving clips leaves the points at their original times. PAT uses the manual values.
 
 **Plug-ins · F11** Choose Instrument, Channel effect or Master. Select the destination track, scan a folder and select a trusted x64 CLAP or VST3 for your operating system. Check its path. Load defaults starts a separate process with your account permissions.

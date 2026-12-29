@@ -2930,6 +2930,32 @@ fn playlist_automation_is_shared_with_mixer_and_one_undo_per_stroke() {
 }
 
 #[test]
+fn expanded_effects_are_available_in_quick_add_and_chain_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let c = Context::default();
+        let p = Project::empty();
+        let mut a = Studio::new(p.clone(), false);
+        frame(&mut a, &c, vec![], size);
+        press(&mut a, &c, egui::Key::F8, Modifiers::NONE);
+        frame(&mut a, &c, vec![Event::Text("soft clipper".into())], size);
+        press(&mut a, &c, egui::Key::Enter, Modifiers::NONE);
+        let tap = |a: &mut Studio, name| tap_label(a, &c, size, name);
+        tap(&mut a, "Auto pan");
+        tap(&mut a, "Phaser");
+        tap(&mut a, "Move up");
+        tap(&mut a, "Apply changes");
+        let chain = &a.project.tracks[0].chain;
+        assert_eq!(
+            chain.iter().map(|s| s.kind).collect::<Vec<_>>(),
+            [Processor::SoftClip, Processor::Phaser, Processor::AutoPan]
+        );
+        assert_eq!(a.undo.len(), 1);
+        a.travel(false);
+        assert_eq!(a.project, p);
+    }
+}
+
+#[test]
 fn quick_add_chain_edit_automate_and_reorder_one_undo() {
     for size in [[1050., 690.], [1280., 820.]] {
         let c = Context::default();

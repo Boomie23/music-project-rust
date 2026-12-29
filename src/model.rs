@@ -373,15 +373,21 @@ pub enum Processor {
     Width,
     Crusher,
     Tremolo,
+    SoftClip,
+    AutoPan,
+    Phaser,
 }
 impl Processor {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Drive,
         Self::HighPass,
         Self::LowPass,
         Self::Width,
         Self::Crusher,
         Self::Tremolo,
+        Self::SoftClip,
+        Self::AutoPan,
+        Self::Phaser,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -391,15 +397,19 @@ impl Processor {
             Self::Width => "Stereo width",
             Self::Crusher => "Bitcrusher",
             Self::Tremolo => "Tremolo",
+            Self::SoftClip => "Soft clipper",
+            Self::AutoPan => "Auto pan",
+            Self::Phaser => "Phaser",
         }
     }
     pub fn range(self) -> std::ops::RangeInclusive<u16> {
         match self {
-            Self::Drive => 0..=30,
+            Self::Drive | Self::SoftClip => 0..=30,
             Self::HighPass | Self::LowPass => 20..=20000,
             Self::Width => 0..=200,
             Self::Crusher => 2..=16,
-            Self::Tremolo => 1..=200,
+            Self::Tremolo | Self::AutoPan => 1..=200,
+            Self::Phaser => 1..=50,
         }
     }
 }
@@ -421,12 +431,14 @@ impl Lane {
 impl EffectSlot {
     pub fn new(kind: Processor) -> Self {
         let amount = match kind {
-            Processor::Drive => 6,
+            Processor::Drive | Processor::SoftClip => 6,
             Processor::HighPass => 120,
             Processor::LowPass => 3000,
             Processor::Width => 140,
             Processor::Crusher => 6,
             Processor::Tremolo => 40,
+            Processor::AutoPan => 10,
+            Processor::Phaser => 5,
         };
         Self {
             kind,

@@ -187,6 +187,38 @@ struct Stage {
     slope: f32,
     memory: [f32; 2],
     phase: f32,
+    sweep: [f32; 2],
+    allpass: [[f32; 2]; 4],
+}
+
+impl Stage {
+    fn phaser(&mut self, dry: [f32; 2]) -> [f32; 2] {
+        // Sweep four first-order all-pass sections and blend with the
+        // original signal to form two moving cancellations.
+        let lfo = 0.5 - 0.5 * (self.phase * TAU).cos();
+        self.phase = (self.phase + self.coefficient).fract();
+        let a = self.sweep[0] + (self.sweep[1] - self.sweep[0]) * lfo;
+        let mut wet = dry;
+        for state in &mut self.allpass {
+            for ch in 0..2 {
+                let out = state[ch] - a * wet[ch];
+                state[ch] = settle(wet[ch] + a * out);
+                wet[ch] = out;
+            }
+        }
+        [(dry[0] + wet[0]) * 0.5, (dry[1] + wet[1]) * 0.5]
+    }
+}
+
+fn soft_clip(x: f32) -> f32 {
+    // Unity slope up to the knee, then a parabola whose slope falls
+    // continuously to zero at the ceiling.
+    let over = (x.abs() - 0.5).clamp(0., 1.);
+    if over == 0. {
+        x
+    } else {
+        (0.5 + over * (1. - 0.5 * over)).copysign(x)
+    }
 }
 impl Chain {
     pub fn configure(&mut self, slots: &[EffectSlot], rate: u32) {
@@ -204,13 +236,20 @@ impl Chain {
             stage.slope = 0.;
             let amount = slot.amount as f32;
             stage.coefficient = match slot.kind {
-                Processor::Drive => 10f32.powf(amount / 20.),
+                Processor::Drive | Processor::SoftClip => 10f32.powf(amount / 20.),
                 Processor::HighPass | Processor::LowPass => {
                     1. - (-TAU * (amount / rate as f32).min(0.49)).exp()
                 }
                 Processor::Width => amount * 0.01,
                 Processor::Crusher => 2f32.powi(slot.amount as i32 - 1),
-                Processor::Tremolo => amount * 0.1 / rate as f32,
+                Processor::Tremolo | Processor::AutoPan => amount * 0.1 / rate as f32,
+                Processor::Phaser => {
+                    stage.sweep = [140_f32, 2150.].map(|hz| {
+                        let k = (0.5 * TAU * (hz / rate as f32).min(0.45)).tan();
+                        (1. - k) / (1. + k)
+                    });
+                    amount * 0.1 / rate as f32
+                }
             };
         }
     }
@@ -233,6 +272,13 @@ impl Chain {
             let k = stage.coefficient;
             let wet = match kind {
                 Processor::Drive => dry.map(|v| (v * k).tanh()),
+                Processor::SoftClip => dry.map(|v| soft_clip(v * k)),
+                Processor::AutoPan => {
+                    let right = 0.5 + 0.5 * (stage.phase * TAU).sin();
+                    stage.phase = (stage.phase + k).fract();
+                    [dry[0] * (1. - right).sqrt(), dry[1] * right.sqrt()]
+                }
+                Processor::Phaser => stage.phaser(dry),
                 Processor::HighPass | Processor::LowPass => {
                     for (state, x) in stage.memory.iter_mut().zip(dry) {
                         *state = settle(*state + k * (x - *state));
@@ -264,5 +310,64 @@ impl Chain {
             }
         }
         dry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipper_has_a_linear_low_range_and_an_odd_monotone_ceiling() {
+        let mut previous = 0.;
+        for i in 0..=4096 {
+            let x = i as f32 / 1024.;
+            let y = soft_clip(x);
+            assert_eq!(y, -soft_clip(-x));
+            assert!((previous..=1.).contains(&y));
+            if x <= 0.5 {
+                assert_eq!(x, y);
+            } else if x >= 1.5 {
+                assert_eq!(y, 1.);
+            } else {
+                assert!(y < x);
+            }
+            previous = y;
+        }
+    }
+
+    #[test]
+    fn pan_has_constant_power_and_phaser_keeps_channels_independent_and_resets() {
+        for rate in [44100, 48000, 96000] {
+            let mut chain = Chain::default();
+            chain.configure(&[EffectSlot::new(Processor::AutoPan)], rate);
+            for frame in 0..rate {
+                let [l, r] = chain.process([1., 1.], true);
+                assert!((1. - l * l - r * r).abs() < 0.000001);
+                if frame == rate / 4 {
+                    assert!(l < 0.01 && r > 0.99);
+                }
+                if frame == rate * 3 / 4 {
+                    assert!(r < 0.01 && l > 0.99);
+                }
+            }
+            let mut slot = EffectSlot::new(Processor::Phaser);
+            chain.configure(std::slice::from_ref(&slot), rate);
+            let initial = chain.process([1., 0.], true);
+            assert!(initial[0] > 0. && initial[0] < 1.);
+            for _ in 0..rate {
+                let [l, r] = chain.process([0., 0.], true);
+                assert!(l.is_finite() && l.abs() <= 1.);
+                assert_eq!(r, 0.);
+            }
+            assert_eq!(chain.process([0., 0.], true), [0., 0.]);
+            chain.process([0., 1.], true);
+            slot.bypass = true;
+            chain.configure(std::slice::from_ref(&slot), rate);
+            assert_eq!(chain.process([0.3, -0.6], true), [0.3, -0.6]);
+            slot.bypass = false;
+            chain.configure(&[slot], rate);
+            assert_eq!(chain.process([1., 0.], true), initial);
+        }
     }
 }

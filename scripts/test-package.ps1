@@ -39,6 +39,9 @@ foreach ($file in 'User-Guide.html','Shortcuts.html') {
         if (!$html.Contains($key)) { throw "Shortcut $key missing from $file" }
     }
     if ($file -eq 'User-Guide.html') {
+        foreach ($effect in 'Soft clipper','Auto pan','Phaser') {
+            if (!$html.Contains($effect)) { throw "Missing mixer effect help for $effect." }
+        }
         foreach ($voice in 'Bright Piano','Harp','Vibraphone','Clarinet','Soft Brass','Reese Bass') {
             if (!$html.Contains($voice)) { throw "Missing instrument help for $voice." }
         }

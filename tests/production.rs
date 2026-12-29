@@ -2822,6 +2822,51 @@ fn playlist_audio_bounds_copy_route_fades_and_old_project() {
 }
 
 #[test]
+fn expanded_effects_follow_song_automation_save_reopen_and_wav() {
+    let path = temp("expanded-chain.music");
+    let wave = temp("expanded-chain.wav");
+    let mut p = Project::empty();
+    p.tempo = 240;
+    p.arrangement[31][0] = Some(0);
+    p.tracks[0] = Track::new(Sound::ReeseBass);
+    p.patterns[0].notes.push(Note {
+        delay_ticks: 2,
+        hits: 3,
+        ..Note::new(0, 0, 36, 16)
+    });
+    for kind in [Processor::SoftClip, Processor::Phaser, Processor::AutoPan] {
+        let mut slot = EffectSlot::new(kind);
+        slot.mix_lane.edit(0, Some(0));
+        slot.mix_lane.edit(4, Some(100));
+        p.tracks[0].chain.push(slot);
+        p.tracks[0].chain.last_mut().unwrap().amount = *kind.range().end() + 1;
+        assert!(p.validate().is_err());
+        p.tracks[0].chain.last_mut().unwrap().amount = EffectSlot::new(kind).amount;
+    }
+    p.save(&path).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(p, reopened);
+    export(&reopened, Mode::Song, &wave).unwrap();
+    let mut engine = Engine::new(RATE, &p);
+    let mut samples = hound::WavReader::open(&wave).unwrap().into_samples::<i16>();
+    let mut stereo = false;
+    for _ in 0..RATE {
+        let frame = engine.frame(&p, Mode::Song, true);
+        stereo |= (frame[0] - frame[1]).abs() > 0.01;
+        for channel in frame {
+            assert_eq!(
+                samples.next().unwrap().unwrap(),
+                (channel * 32760.).round() as i16
+            );
+        }
+    }
+    assert!(stereo && samples.next().is_none());
+    drop(samples);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(wave).unwrap();
+}
+
+#[test]
 fn chain_dsp_order_bypass_mute_and_per_slot_automation() {
     let mut p = Project::empty();
     p.tempo = 120;

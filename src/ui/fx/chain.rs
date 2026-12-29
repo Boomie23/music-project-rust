@@ -135,13 +135,24 @@ impl Panel {
                 " Hz",
                 "Modulate the volume. Wet mix controls depth.",
             ),
+            Processor::SoftClip => (
+                "Input gain",
+                " dB",
+                "Round loud peaks. Start low on drums and bass.",
+            ),
+            Processor::AutoPan => (
+                "Speed",
+                " Hz",
+                "Move the balance left and right. Wet mix controls depth.",
+            ),
+            Processor::Phaser => ("Speed", " Hz", "Sweep two notches through sustained notes."),
         };
         let mut slider = egui::Slider::new(&mut slot.amount, slot.kind.range())
             .text(title)
             .suffix(suffix);
         match slot.kind {
             Processor::HighPass | Processor::LowPass => slider = slider.logarithmic(true),
-            Processor::Tremolo => {
+            Processor::Tremolo | Processor::AutoPan | Processor::Phaser => {
                 slider = slider
                     .custom_formatter(|value, _| format!("{:.1}", value / 10.))
                     .custom_parser(|s| s.parse::<f64>().ok().map(|n| n * 10.))
