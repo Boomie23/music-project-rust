@@ -149,7 +149,7 @@ impl Studio {
                 Event::Cut => Some(X),
                 Event::Paste(text) if text == CLIPBOARD => Some(V),
                 Event::Key {
-                    key: key @ (T | M),
+                    key: key @ (T | M | ArrowLeft | ArrowRight),
                     pressed: true,
                     repeat: false,
                     modifiers: m,
@@ -197,6 +197,9 @@ impl Studio {
         match key {
             T => self.conductor_panel(self.step),
             M => self.section_panel(self.step / BAR),
+            ArrowLeft | ArrowRight if press_modifiers(ctx, key).is_some_and(|m| m.alt) => {
+                self.adjacent_section(key == ArrowRight);
+            }
             PageUp => self.scroll_lanes(-(VISIBLE_LANES as isize)),
             PageDown => self.scroll_lanes(VISIBLE_LANES as isize),
             A => self.select_block(Block::region(

@@ -1,4 +1,5 @@
 use super::*;
+use music_project::arrange::Block;
 
 pub(in crate::ui) struct Editor {
     bar: usize,
@@ -20,6 +21,37 @@ impl Studio {
         self.picker = Some(Picker::music(Panel::Sections(Editor { bar, text })));
     }
 
+    pub(in crate::ui) fn adjacent_section(&mut self, forward: bool) {
+        if self.placing_sample() {
+            return;
+        }
+        let sections = &self.project.sections;
+        let at = |s: &Section| s.bar * STEPS as usize;
+        let next = if forward {
+            sections.iter().find(|s| at(s) > self.step)
+        } else {
+            sections.iter().rev().find(|s| at(s) < self.step)
+        };
+        if let Some(s) = next {
+            self.visit_section(s.bar, false);
+        } else {
+            self.status = "No section in that direction. Press Alt+M to add one.".into();
+        }
+    }
+
+    fn select_section(&mut self, bar: usize) {
+        let (group, skipped) = Block::section(&self.project, bar);
+        let n = group.spans().len();
+        self.clips.selected = group;
+        self.status = if skipped > 0 {
+            format!("{n} selected   /   {skipped} skipped across section boundaries")
+        } else if n == 0 {
+            "No clips inside this section.".into()
+        } else {
+            format!("{n} selected   /   Ctrl+B repeats the section’s clips and rests")
+        };
+    }
+
     fn visit_section(&mut self, bar: usize, looped: bool) {
         let range = self.project.section_range(bar);
         if looped && range.is_none() {
@@ -36,7 +68,7 @@ impl Studio {
         self.status = if looped {
             "Section loop   /   Ctrl+R to export WAV   /   Right-click ruler to clear".into()
         } else {
-            "Shift-click a section to loop it. Right-click its name to edit.".into()
+            "Ctrl-click a name to select clips. Shift-click to loop.".into()
         };
     }
 
@@ -75,6 +107,8 @@ impl Studio {
         if let Some(bar) = action {
             if s.right {
                 self.section_panel(bar);
+            } else if s.p.ctx().input(|i| i.modifiers.command) {
+                self.select_section(bar);
             } else {
                 self.visit_section(bar, s.p.ctx().input(|i| i.modifiers.shift));
             }
@@ -136,7 +170,8 @@ impl Editor {
             return true;
         }
         ui.separator();
-        ui.label("Click a name to edit it. A loop ends at the next section or the last clip.");
+        ui.label("Alt+Left / Right jumps between sections. Ctrl-click a label above the ruler");
+        ui.label("to select whole clips. Shift-click to loop up to the next section or song end.");
         let mut visit = None;
         let end = app.project.bars();
         egui::ScrollArea::vertical()

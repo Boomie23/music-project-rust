@@ -46,6 +46,10 @@
 
 **Alt+M · Windows Playlist** Name a section at the playhead. Alt+right-click the ruler to pick a different bar. Shift-click a section name to loop it.
 
+**Alt+Left / Right · Windows Playlist** Jump to the previous or next section start. Jumping clears a loop without changing your clip selection.
+
+**Ctrl+click a section · Windows Playlist** Select whole clips inside the section. Ctrl+B repeats them with the same rests. A clip that crosses a boundary stays put.
+
 **F8 or Ctrl+F** Quick Add. Type a name, use the arrows to preview, then Enter to add or open an effect. Shift+Enter replaces a sound. Esc cancels.
 
 **Shift+F8 · Windows** Browse WAV folders. Click a file or use Up and Down to preview. Enter or double-click adds it. Shift+Enter replaces the current sound. Esc stops the preview and closes the browser.
@@ -245,6 +249,8 @@
 **Named sections · Windows** In F5, Alt+right-click bar 1, choose Intro and click Save section. Repeat at bar 5 with Verse. Click Intro above the ruler to jump back. Shift-click Intro to loop bars 1–4, then use Ctrl+R to export those bars. A loop stops at the last clip if the song ends earlier. Right-click the name to edit or remove it.
 
 **Section list · Windows** Press Alt+M. Use Jump or Loop beside a name, or click a name to edit it. Each bar can have one label of up to 32 characters. Labels stay put when you move clips. SONG MIDI exports include labels within the song. MIDI import reads labels at the start of a 16-step bar.
+
+**Repeat a section · Windows** Ctrl-click Verse above the ruler. If Verse spans bars 1–4 and the drums enter on bar 2, Ctrl+B puts that drum clip on bar 6. To place the section elsewhere, press Ctrl+C, click a ruler bar and press Ctrl+V. Check the status bar for skipped clips. Names, tempo and automation stay in place. Changing the clip selection drops the extra rests.
 
 **Tempo and meter · Windows** In F5, hold Alt over the ruler to read the timing at any step. Alt-click to change the BPM or choose a signature such as 6/8. Choose another bar and step to change it back. Apply changes saves the whole edit in one undo step. Esc discards it.
 

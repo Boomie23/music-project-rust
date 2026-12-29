@@ -34,7 +34,12 @@ struct Item {
 /// Pattern references stay linked. Audio snapshots own an Arc to the original
 /// samples so that cutting the last placement cannot invalidate a paste.
 #[derive(Clone, Default)]
-pub struct Block(Vec<Item>);
+pub struct Block {
+    items: Vec<Item>,
+    // A named section can begin or end with rests. Preserve them through
+    // repeat, copy, paste and nudge until the user edits the selection.
+    section: Option<std::ops::Range<usize>>,
+}
 
 impl Block {
     /// Inclusive corners, intersecting any part of a clip including its tail.
@@ -76,11 +81,33 @@ impl Block {
                 });
             }
         }
-        Self(items)
+        Self {
+            items,
+            section: None,
+        }
+    }
+
+    /// Select only complete placements. A clip shared with an adjacent
+    /// section stays put even when the selection is cut or deleted.
+    pub fn section(p: &Project, bar: usize) -> (Self, usize) {
+        let Some((a, b)) = p.section_range(bar) else {
+            return (Self::default(), 0);
+        };
+        let range = a * BAR..b * BAR;
+        let mut group = Self::region(p, (0, range.start), (LANES - 1, range.end - 1));
+        let total = group.items.len();
+        group
+            .items
+            .retain(|i| i.span.start >= range.start && i.span.end <= range.end);
+        let skipped = total - group.items.len();
+        if !group.items.is_empty() {
+            group.section = Some(range);
+        }
+        (group, skipped)
     }
 
     pub fn spans(&self) -> impl ExactSizeIterator<Item = Span> + '_ {
-        self.0.iter().map(|item| item.span)
+        self.items.iter().map(|item| item.span)
     }
 
     pub fn contains(&self, lane: usize, step: usize) -> bool {
@@ -89,26 +116,33 @@ impl Block {
     }
 
     pub fn toggle(&mut self, hit: Self) {
-        for item in hit.0 {
-            if let Some(i) = self.0.iter().position(|old| old.span == item.span) {
-                self.0.swap_remove(i);
+        for item in hit.items {
+            self.section = None;
+            if let Some(i) = self.items.iter().position(|old| old.span == item.span) {
+                self.items.swap_remove(i);
             } else {
-                self.0.push(item);
+                self.items.push(item);
             }
         }
     }
 
     pub fn has_patterns(&self) -> bool {
-        self.0
+        self.items
             .iter()
             .any(|i| matches!(i.content, Content::Pattern(_)))
     }
 
     pub fn start(&self) -> usize {
+        if let Some(span) = &self.section {
+            return span.start;
+        }
         self.spans().map(|s| s.start).min().unwrap_or(0)
     }
 
     pub fn length(&self) -> usize {
+        if let Some(span) = &self.section {
+            return span.len();
+        }
         let length = self.spans().map(|s| s.end).max().unwrap_or(0) - self.start();
         if self.has_patterns() {
             length.div_ceil(BAR) * BAR
@@ -118,7 +152,7 @@ impl Block {
     }
 
     pub fn pattern_starts(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
-        self.0.iter().filter_map(|item| match item.content {
+        self.items.iter().filter_map(|item| match item.content {
             Content::Pattern(id) => Some((item.span.lane, item.span.start / BAR, id)),
             _ => None,
         })
@@ -127,11 +161,20 @@ impl Block {
     // Only the occupied grid is needed for a drag preview. Avoid duplicating
     // plug-in states and project data on every pointer movement.
     pub fn fits(&self, p: &Project, lanes: isize, steps: isize, copy: bool) -> bool {
-        if self.0.is_empty() || self.has_patterns() && steps % BAR as isize != 0 {
+        if self.items.is_empty() || self.has_patterns() && steps % BAR as isize != 0 {
+            return false;
+        }
+        if self.section.as_ref().is_some_and(|span| {
+            span.start.checked_add_signed(steps).is_none()
+                || span
+                    .end
+                    .checked_add_signed(steps)
+                    .is_none_or(|end| end > SONG_STEPS)
+        }) {
             return false;
         }
         let audio_count = self
-            .0
+            .items
             .iter()
             .filter(|i| matches!(i.content, Content::Audio(..)))
             .count();
@@ -162,10 +205,10 @@ impl Block {
     }
 
     fn check(&self, p: &Project, copy: bool) -> Result<(), String> {
-        if self.0.is_empty() {
+        if self.items.is_empty() {
             return Err("Select clips in the Playlist first.".into());
         }
-        for item in &self.0 {
+        for item in &self.items {
             let s = item.span;
             let valid = match &item.content {
                 Content::Pattern(id) => {
@@ -199,7 +242,7 @@ impl Block {
         let mut next = p.clone();
         let mut selected = self.clone();
         let mut replacements = [None; MAX_PATTERNS];
-        for item in &mut selected.0 {
+        for item in &mut selected.items {
             let Content::Pattern(id) = &mut item.content else {
                 continue;
             };
@@ -236,7 +279,10 @@ impl Block {
     /// A tie continues on its original lane, so two tied parts cannot split.
     pub fn split_channels(&self, p: &Project) -> Result<(Project, Self), String> {
         self.check(p, false)?;
-        let Some((lane, bar, id)) = self.pattern_starts().next().filter(|_| self.0.len() == 1)
+        let Some((lane, bar, id)) = self
+            .pattern_starts()
+            .next()
+            .filter(|_| self.items.len() == 1)
         else {
             return Err("Select one pattern clip to split by channel.".into());
         };
@@ -309,14 +355,20 @@ impl Block {
         }
         next.validate()?;
         next.check_sample_budget()?;
-        Ok((next, Self(placements)))
+        Ok((
+            next,
+            Self {
+                items: placements,
+                section: self.section.clone(),
+            },
+        ))
     }
 
     pub fn removed(&self, p: &Project) -> Result<Project, String> {
         self.check(p, false)?;
         let mut next = p.clone();
         let mut audio = Vec::new();
-        for item in &self.0 {
+        for item in &self.items {
             match item.content {
                 Content::Pattern(_) => {
                     next.arrangement[item.span.lane][item.span.start / BAR] = None
@@ -351,7 +403,17 @@ impl Block {
             }
         }
         let mut placed = self.clone();
-        for item in &mut placed.0 {
+        if let Some(span) = &mut placed.section {
+            span.start = span
+                .start
+                .checked_add_signed(steps)
+                .ok_or("Outside Playlist")?;
+            span.end = span
+                .end
+                .checked_add_signed(steps)
+                .ok_or("Outside Playlist")?;
+        }
+        for item in &mut placed.items {
             let s = item.span.shifted(lanes, steps).ok_or("Outside Playlist")?;
             item.span = s;
             match &mut item.content {

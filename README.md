@@ -85,6 +85,8 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+R on Windows | Export the Playlist ruler selection to a stereo WAV. Shift-click the ruler for a single bar. |
 | Alt+T or Alt+click the ruler | Windows Playlist · Edit tempo and time signature at the playhead or at a specific step |
 | Alt+M or Alt+right-click the ruler | Windows Playlist · Name a section starting at the current or chosen bar |
+| Alt+Left / Right | Windows Playlist · Jump to the previous or next section start |
+| Ctrl+click a section name | Windows Playlist · Select the clips inside that section, with rests preserved for copying |
 | Ctrl+Alt+R on Windows | Resample the pattern or selected song bars to a new sampler channel. Right-click Export WAV for the same action. |
 | Ctrl+Shift+I / Ctrl+Shift+E | Open MIDI / Export MIDI |
 | Ctrl+Alt+E | Export stems and a reference mix for PAT or SONG |
@@ -250,6 +252,8 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 **Name a section on Windows.** In F5, Alt+right-click a ruler bar, choose a label such as Verse or Chorus or type up to 32 characters, then click **Save section**. **Alt+M** opens the section list at the playhead. Click a colored name above the ruler to jump to its start. Shift-click the name to loop through the bar before the next section, or through the last clip. Press **Ctrl+R** to export that loop. Right-click a name to rename or remove it.
 
 Section labels stay on their bars when clips move. They never extend the song. SONG MIDI export writes section names within the arrangement as marker events. MIDI import reads markers on exact 16-step bar boundaries. At each bar the last nonempty name wins. PAT export leaves out section labels.
+
+**Repeat a section.** Ctrl-click its name above the ruler. Press Ctrl+B to repeat the selected clips a full section length later, or Ctrl+C, click a destination bar on the ruler and press Ctrl+V. Leading and trailing rests count toward the spacing. A clip that crosses either boundary stays unselected. The status bar reports how many clips were skipped. Changing which clips are selected returns to ordinary clip spacing. Section names, tempo changes and automation stay in place.
 
 **Change tempo on Windows.** In F5, hold Alt over the ruler to see the bar, step, BPM and time signature. Alt-click to edit that step, or use **Alt+T** at the playhead. For a half-time section in a 140 BPM song, set bar 5 to 70 BPM and bar 9 back to 140. Click **Apply changes** once. Esc cancels the draft and Ctrl+Z undoes the batch.
 

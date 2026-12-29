@@ -2413,6 +2413,69 @@ fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_section_selection_repeats_rests_and_navigates_without_moving_clips() {
+    use egui::Key;
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.arrangement[0][2] = Some(0);
+        p.arrangement[31][3] = Some(0);
+        p.patterns.push(Pattern {
+            bars: 2,
+            ..Pattern::default()
+        });
+        p.arrangement[2][0] = Some(1);
+        p.arrangement[3][4] = Some(1);
+        p.edit_section(1, Some("Verse"));
+        p.edit_section(5, Some("Hook"));
+        p.edit_section(12, Some("Outro"));
+        let mut a = Studio::new(p.clone(), false);
+        a.goto(View::Playlist);
+        a.visible_bars = 4;
+        a.seek(18);
+        a.transport.song_loop = Some((1, 5));
+        ui.send(&mut a, vec![], Modifiers::NONE);
+        let pos = pos2(321. + (size[0] - 341.) * 0.4, 185.);
+        ui.stroke(&mut a, pos, pos, PointerButton::Primary, Modifiers::COMMAND);
+        assert_eq!(a.clips.selected.spans().len(), 2);
+        assert!(a.status.contains("2 skipped"));
+        assert_eq!(a.clips.selected.start(), 16);
+        assert_eq!(a.clips.selected.length(), 64);
+        assert_eq!(a.step, 18);
+        assert_eq!(a.transport.song_loop, Some((1, 5)));
+        ui.key(&mut a, Key::ArrowLeft, Modifiers::ALT);
+        assert_eq!(a.step, 16);
+        assert_eq!(a.transport.song_loop, None);
+        ui.key(&mut a, Key::ArrowRight, Modifiers::ALT);
+        assert_eq!(a.step, 80);
+        assert_eq!(a.first_bar, 5);
+        ui.key(&mut a, Key::ArrowRight, Modifiers::ALT);
+        assert_eq!(a.step, 192);
+        ui.key(&mut a, Key::ArrowRight, Modifiers::ALT);
+        assert_eq!(a.step, 192);
+        assert!(!a.dirty && a.undo.is_empty());
+        assert_eq!(a.project, p);
+        ui.key(&mut a, Key::B, Modifiers::COMMAND);
+        assert_eq!(a.project.arrangement[0][6], Some(0));
+        assert_eq!(a.project.arrangement[31][7], Some(0));
+        assert_eq!(a.project.arrangement[2], p.arrangement[2]);
+        assert_eq!(a.project.arrangement[3], p.arrangement[3]);
+        assert_eq!(a.project.sections, p.sections);
+        assert_eq!(a.clips.selected.start(), 80);
+        assert_eq!(a.clips.selected.length(), 64);
+        ui.key(&mut a, Key::B, Modifiers::COMMAND);
+        assert_eq!(a.project.arrangement[0][10], Some(0));
+        assert_eq!(a.project.arrangement[31][11], Some(0));
+        assert_eq!(a.undo.len(), 2);
+        a.travel(false);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        assert_eq!(a.clips.selected.spans().len(), 0);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_sections_support_edit_jump_loop_and_undo_at_both_sizes() {
     for size in [[1050., 690.], [1280., 820.]] {
         let ui = RollScreen::new(size);

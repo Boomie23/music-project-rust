@@ -872,6 +872,51 @@ fn playlist_sections_migrate_validate_and_keep_original_files() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_section_clipboard_keeps_silent_steps_and_checks_full_span_at_edges() {
+    use music_project::arrange::Block;
+    let mut p = Project::empty();
+    p.edit_section(3, Some("Drum break"));
+    p.edit_section(5, Some("Lead"));
+    p.arrangement[0][6] = Some(0);
+    p.place_audio(zone_sample("Hit", 2000, -1800, 9000), 2, 31, 51, 2)
+        .unwrap();
+    p.place_audio(zone_sample("Tail", 2100, -1500, 8000), 2, 30, 79, 3)
+        .unwrap();
+    let (mut clip, skipped) = Block::section(&p, 3);
+    assert_eq!(skipped, 1);
+    assert_eq!((clip.start(), clip.length()), (48, 32));
+    assert_eq!(clip.spans().len(), 1);
+    assert!(!clip.fits(&p, 0, -49, true));
+    assert!(!clip.fits(&p, 0, isize::MAX, true));
+    assert!(!clip.fits(&p, 0, isize::MIN, true));
+    assert!(!clip.fits(&p, 0, (SONG_STEPS - 79) as isize, true));
+    let (mut paste, placed) = clip.placed(&p, 0, -48, true).unwrap();
+    assert_eq!(placed.start(), 0);
+    assert_eq!(placed.length(), 32);
+    assert!(paste.audio_at(31, 3).is_some());
+    assert_eq!(paste.audio_sources.len(), 2);
+    let (last, end) = placed
+        .placed(&paste, 0, (SONG_STEPS - 32) as isize, true)
+        .unwrap();
+    assert!(last.audio_at(31, SONG_STEPS - 29).is_some());
+    assert_eq!(end.start(), SONG_STEPS - 32);
+    assert!(end.placed(&last, 0, 32, true).is_err());
+    assert_eq!(last.sections, p.sections);
+    let file = temp("section-rests.music");
+    last.save(&file).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), last);
+    std::fs::remove_file(file).unwrap();
+    clip.toggle(Block::region(&p, (31, 51), (31, 51)));
+    assert_eq!((clip.start(), clip.length()), (0, 0));
+    paste.edit_section(0, Some("Start"));
+    let (mut group, _) = Block::section(&paste, 0);
+    group.toggle(Block::region(&paste, (31, 51), (31, 51)));
+    assert_eq!(group.start(), 3);
+    assert_eq!(group.length(), 50);
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_sections_survive_midi_and_export_the_exact_selected_audio() {
     use music_project::midi;
     let file = temp("sections-export.music");
