@@ -293,6 +293,10 @@ On a Debian 12 x86-64 virtual machine, 128 standard release tests and 17 extra p
 
 ## Windows preview verification
 
+The 35-sound Windows build passed formatting, strict Clippy and 201 tests in debug, release and Nextest. All 31 additional checks passed, covering 25 plug-in checks, three device checks and three timing checks. Both editor sizes passed. The driver gave 480 frames at 48 kHz on every request and the silent output switches reported no gaps. The demo WAV matched the earlier 29-sound build byte for byte.
+
+The 13-channel rack missed three deadlines at 64 frames and none at 480. Three isolated reruns missed one, zero and one at 64 and none at 480. Every PCM comparison passed. The demo timing sweep had no missed deadlines on this pass. Physical latency, listening and controller checks remain open.
+
 The Windows Rhythm fill and F10 preview passed formatting, strict Clippy, 182 tests in debug, release and Nextest, plus 30 separate plug-in, output and timing checks. Both editor sizes passed. The driver returned 480 frames at 48 kHz on every request. Two estimated gaps appeared in the first silent checks and none on repeat. The 13-channel rack matched its WAV at 64 and 480 frames with no missed deadlines. The demo stress test still showed intermittent late blocks. Physical latency and listening checks remain open.
 
 Run `cargo test --release --locked --test production -- --ignored --nocapture --test-threads=1` for the offline timing checks on Windows. The 808 rack test covers 13 channels at 64 and 480 frames. Per-block measurements use elapsed time. The full-pass figures include the PCM comparison and show time spent on the rendering thread alongside elapsed time. These totals cannot identify the cause of an individual late block.
@@ -322,6 +326,8 @@ The third 0.3.0 preview passed 124 regular tests in debug, release and Nextest o
 ## Version control and rollback
 
 F1 shows the application version and Git revision. See the [change log](CHANGELOG.md) for milestones. Run `./scripts/package-windows.ps1` from the repository to build a versioned folder in `target`. The script adds a local suffix for uncommitted changes and numbers repeated builds. Build.txt includes the executable checksum. A source tree without Git metadata shows “source” in F1.
+
+Run `./scripts/package-windows.ps1 -Archive` from PowerShell 7 for a portable Windows x64 ZIP. The script renders a reference, tests the folder, extracts the ZIP, compares all nine files and repeats the render from the extracted copy before writing the ZIP checksum. The reference audio and extraction folder stay in `target` outside the ZIP. Existing packages are preserved.
 
 Check a trusted local build with `./scripts/test-package.ps1 -Folder "target/<package folder>" -Reference target/After-Hours.wav` in PowerShell 7. The script checks the version, checksum, routing and rack help, module and project exclusions, and audio from the actual packaged executable. The Windows workflow runs the same check before saving the artifact. Omit the reference argument to check audio without comparing a second WAV.
 

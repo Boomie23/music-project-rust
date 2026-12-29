@@ -27,6 +27,10 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Make Windows ZIP packaging repeatable with `./scripts/package-windows.ps1 -Archive`. Test the package and extracted copy, compare all nine files and both stereo renders, and generate a checksum beside the ZIP.
+
+The Windows 35-sound build passed 201 tests in debug, release and Nextest, plus 25 plug-in checks, three device checks and three timing checks. All PCM comparisons passed. Switching between two Windows outputs at 480 frames and 48 kHz reported no gaps. The 13-channel rack missed 3, 1, 0 and 1 deadlines in four 64-frame runs and none at 480. These are elapsed-time measurements. Listening and physical loopback remain open.
+
 - [x] Add Soft clipper, Auto pan and Phaser for nine built-in slot effects. Verify gain and peak limits, stereo power, phaser state reset, automation, order, bypass, reopening and exact WAV playback. F8 and the chain editor passed at both sizes. Formatting, strict Clippy and 201 debug tests passed.
 
 - [x] Add Bright Piano, Harp, Vibraphone, Clarinet, Soft Brass and Reese Bass. All 35 sounds are available from the Browser and F8. Tests cover two octaves, soft and hard strikes, decay, slides, MIDI programs, save, reopen and sample-exact export. Trimmed the detuned piano string after the first upper-register decay test. Formatting, strict Clippy and 197 debug tests passed.
