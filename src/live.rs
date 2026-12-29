@@ -213,13 +213,8 @@ impl Take {
         for track in targets.into_iter().flatten() {
             let mut add = |step, len| {
                 part.notes.push(Note {
-                    slide: 0,
-                    tie: None,
-                    track,
-                    key,
                     velocity,
-                    step,
-                    len,
+                    ..Note::new(track, step, key, len)
                 })
             };
             add(step as u8, first as u8);

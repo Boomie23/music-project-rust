@@ -325,6 +325,14 @@ impl Studio {
                 if selected {
                     s.p.rect_stroke(r, 3., Stroke::new(1_f32, FG), egui::StrokeKind::Inside);
                 }
+                #[cfg(windows)]
+                if layer && n.timed() && n.step >= first {
+                    let left = position(n.step);
+                    for tick in n.pulses() {
+                        let at = left + cw * f32::from(tick) / f32::from(TICKS_PER_STEP);
+                        s.line(at, r.bottom() - 5., at, r.bottom(), FG, 1.5);
+                    }
+                }
                 if layer && r.width() > 36. {
                     s.text(r.left() + 5., r.center().y, &keyname(n.key), 12., DARK);
                     if !tail {
@@ -352,11 +360,23 @@ impl Studio {
                     continue;
                 }
                 let y = top + rh * (self.top as f32 - n.key as f32 + 0.5);
-                let from = pos2(position(n.step), y);
+                let from = pos2(
+                    position(n.step) + cw * f32::from(n.delay_ticks) / f32::from(TICKS_PER_STEP),
+                    y,
+                );
                 let to = pos2(position(n.step + n.len), y - rh * n.slide as f32);
-                painter.line_segment([from, to], Stroke::new(3.5_f32, DARK));
-                painter.line_segment([from, to], Stroke::new(1.5_f32, FG));
-                painter.circle_filled(to, 3., FG);
+                let stride = cw / f32::from(n.hits);
+                for i in 0..n.hits {
+                    let start = from + vec2(stride * f32::from(i), 0.);
+                    let end = if i + 1 == n.hits {
+                        to
+                    } else {
+                        pos2(start.x + stride, to.y)
+                    };
+                    painter.line_segment([start, end], Stroke::new(3.5_f32, DARK));
+                    painter.line_segment([start, end], Stroke::new(1.5_f32, FG));
+                    painter.circle_filled(end, 3., FG);
+                }
             }
         }
         let cmd = s.p.ctx().input(|i| i.modifiers.command);
@@ -617,7 +637,9 @@ impl Studio {
             if ui.button("Slide to next   Ctrl+Shift+L").clicked() {
                 self.slide_to_next();
             }
-            ui.label("Reach the next pitch in a bass line.");
+            if ui.button("Timing and rolls   Alt+R").clicked() {
+                self.timing_panel();
+            }
         });
         for (tool, name, help) in [
             (

@@ -80,7 +80,7 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
     let mut ties = BTreeMap::new();
     let mut append = |id: usize, bar: usize, lane: usize| -> Result<()> {
         for n in &project.patterns[id].notes {
-            total += 2;
+            total += 2 * usize::from(n.hits);
             if total > MAX_EVENTS {
                 return Err("Too many MIDI events. Export one pattern at a time.".into());
             }
@@ -97,8 +97,17 @@ pub fn export(project: &Project, mode: Mode, path: &Path) -> Result<()> {
                 }
                 ties.insert(id, (stop, events[n.track].len() + 1));
             }
-            events[n.track].push((tick(start), 0x90u8, n.key, n.velocity));
-            events[n.track].push((tick(stop), 0x80, n.key, 0));
+            let origin = tick(start);
+            let span = u64::from(tick(start + 1) - origin);
+            let mut pulses = n
+                .pulses()
+                .map(|sub| origin + Note::tick_offset(span, sub) as u32)
+                .peekable();
+            while let Some(on) = pulses.next() {
+                let off = pulses.peek().copied().unwrap_or_else(|| tick(stop));
+                events[n.track].push((on, 0x90u8, n.key, n.velocity));
+                events[n.track].push((off, 0x80, n.key, 0));
+            }
         }
         Ok(())
     };
@@ -261,6 +270,65 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct MidiNote {
+    step: usize,
+    delay: u8,
+    end: usize,
+    release_ticks: usize,
+    track: usize,
+    key: u8,
+    velocity: u8,
+}
+
+impl MidiNote {
+    fn onset(self) -> usize {
+        self.step * usize::from(TICKS_PER_STEP) + usize::from(self.delay)
+    }
+}
+
+// Keep MIDI note-ons at 96 PPQ, independently of the step-resolution
+// conductor. Only combine runs that can be represented by one roll
+// without losing individual velocities or an intervening release.
+fn collapse_rolls(notes: &[MidiNote]) -> Vec<Option<(MidiNote, u8)>> {
+    let mut groups = BTreeMap::<_, Vec<usize>>::new();
+    for (i, n) in notes.iter().enumerate() {
+        groups.entry((n.track, n.step, n.key)).or_default().push(i);
+    }
+    let mut result = notes.iter().map(|&n| Some((n, 1))).collect::<Vec<_>>();
+    for group in groups.values_mut() {
+        if group.len() < 2 || group.len() > 8 {
+            continue;
+        }
+        let hits = group.len() as u8;
+        if !HIT_COUNTS.contains(&hits) {
+            continue;
+        }
+        group.sort_by_key(|&i| notes[i].delay);
+        let mut first = notes[group[0]];
+        let last = notes[*group.last().unwrap()];
+        let stride = TICKS_PER_STEP / hits;
+        if first.delay >= stride
+            || first.step / PART != (last.end - 1) / PART
+            || last.release_ticks != last.end * usize::from(TICKS_PER_STEP)
+            || !group.iter().enumerate().all(|(ordinal, &i)| {
+                let n = notes[i];
+                n.velocity == first.velocity
+                    && n.delay == first.delay + ordinal as u8 * stride
+                    && (ordinal == 0 || notes[group[ordinal - 1]].release_ticks == n.onset())
+            })
+        {
+            continue;
+        }
+        first.end = last.end;
+        result[group[0]] = Some((first, hits));
+        for &i in &group[1..] {
+            result[i] = None;
+        }
+    }
+    result
+}
+
 #[derive(Default)]
 struct Score {
     tempos: BTreeMap<usize, u16>,
@@ -268,7 +336,7 @@ struct Score {
     controls: usize,
     end: usize,
     tracks: Vec<Track>,
-    notes: Vec<(usize, usize, usize, u8, u8)>,
+    notes: Vec<MidiNote>,
     events: usize,
 }
 fn drum_sound(key: u8) -> Sound {
@@ -393,17 +461,20 @@ impl Score {
                 continue;
             }
             let queue = pending.entry((ch, key)).or_insert_with(VecDeque::new);
+            let ticks = ((clock * 4 * u64::from(TICKS_PER_STEP) + u64::from(division) / 2)
+                / u64::from(division)) as usize;
             if kind == 0x90 && value > 0 {
                 if !(12..=107).contains(&key) {
                     return Err("MIDI note outside C0–B7.".into());
                 }
                 // A program change while the key is held affects only later attacks.
-                queue.push_back((position, value, programs[ch as usize]));
+                queue.push_back((ticks, value, programs[ch as usize]));
                 continue;
             }
-            let Some((start, velocity, program)) = queue.pop_front() else {
+            let Some((onset, velocity, program)) = queue.pop_front() else {
                 continue;
             };
+            let start = onset / usize::from(TICKS_PER_STEP);
             let end = position.max(start + 1);
             if end > LIMIT {
                 return Err("Note exceeds the 128-bar Playlist.".into());
@@ -443,7 +514,15 @@ impl Score {
                 self.tracks.push(t);
                 id
             };
-            self.notes.push((start, end, track, key, velocity));
+            self.notes.push(MidiNote {
+                step: start,
+                delay: (onset % usize::from(TICKS_PER_STEP)) as u8,
+                end,
+                release_ticks: ticks,
+                track,
+                key,
+                velocity,
+            });
         }
         if pending.values().any(|q| !q.is_empty()) {
             return Err("MIDI contains notes without note-offs.".into());
@@ -482,7 +561,20 @@ impl Score {
                 ..Pattern::default()
             });
         }
-        for (i, (mut start, end, track, key, velocity)) in self.notes.into_iter().enumerate() {
+        for (i, (note, hits)) in collapse_rolls(&self.notes)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let MidiNote {
+                step: mut start,
+                end,
+                track,
+                key,
+                velocity,
+                delay,
+                ..
+            } = note;
             let tie = (start / PART != (end - 1) / PART).then_some(i as u32);
             while start < end {
                 let pattern = &mut p.patterns[start / PART];
@@ -491,13 +583,11 @@ impl Score {
                     return Err("MIDI exceeds 4096 notes per pattern.".into());
                 }
                 pattern.notes.push(Note {
-                    slide: 0,
+                    delay_ticks: if tie.is_some() { 0 } else { delay },
+                    hits,
                     tie,
-                    track,
-                    step: (start % PART) as u8,
-                    key,
-                    len: (stop - start) as u8,
                     velocity,
+                    ..Note::new(track, (start % PART) as u8, key, (stop - start) as u8)
                 });
                 start = stop;
             }

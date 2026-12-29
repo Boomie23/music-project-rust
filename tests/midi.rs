@@ -11,6 +11,78 @@ fn format0(events: &[u8]) -> Vec<u8> {
     bytes
 }
 #[test]
+fn timing_roll_exports_ordered_midi_note_pairs_in_pattern_and_song() {
+    let file = path("roll");
+    let mut p = Project::empty();
+    p.patterns[0].notes.push(Note {
+        delay_ticks: 2,
+        hits: 3,
+        ..Note::new(3, 0, 42, 1)
+    });
+    p.arrangement[0][0] = Some(0);
+    for mode in [Mode::Pattern(0), Mode::Song] {
+        midi::export(&p, mode, &file).unwrap();
+        // 480 PPQ, 120 ticks per step. Onsets at 10, 50 and 90. The
+        // previous note ends before the new attack at the same tick.
+        let pairs = [
+            10, 0x99, 42, 100, 40, 0x89, 42, 0, 0, 0x99, 42, 100, 40, 0x89, 42, 0, 0, 0x99, 42,
+            100, 30, 0x89, 42, 0,
+        ];
+        let bytes = fs::read(&file).unwrap();
+        assert!(bytes.windows(pairs.len()).any(|x| x == pairs));
+        let opened = midi::import(&file).unwrap();
+        assert_eq!(
+            opened.patterns[0].notes,
+            [Note {
+                hits: 3,
+                delay_ticks: 2,
+                ..Note::new(0, 0, 42, 1)
+            }]
+        );
+    }
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn timing_roll_round_trips_all_counts_and_preserves_uneven_velocities() {
+    let file = path("roll-variants");
+    let mut p = Project::empty();
+    p.patterns[0].bars = 2;
+    for (step, hits) in HIT_COUNTS.into_iter().enumerate() {
+        p.patterns[0].notes.push(Note {
+            hits,
+            delay_ticks: TICKS_PER_STEP / hits - 1,
+            ..Note::new(0, step as u8 * 2, 36, 2)
+        });
+    }
+    p.patterns[0].notes.push(Note {
+        hits: 8,
+        delay_ticks: 2,
+        ..Note::new(0, 31, 36, 1)
+    });
+    midi::export(&p, Mode::Pattern(0), &file).unwrap();
+    let reopened = midi::import(&file).unwrap();
+    assert_eq!(reopened.patterns[0].notes, p.patterns[0].notes);
+    assert_eq!(reopened.bars(), 2);
+    fs::write(
+        &file,
+        format0(&[
+            0, 0x99, 42, 110, 60, 0x89, 42, 0, 0, 0x99, 42, 60, 60, 0x89, 42, 0, 0, 0xff, 0x2f, 0,
+        ]),
+    )
+    .unwrap();
+    let different = midi::import(&file).unwrap();
+    let notes = &different.patterns[0].notes;
+    assert_eq!(notes.len(), 2);
+    assert_eq!((notes[0].velocity, notes[1].velocity), (110, 60));
+    assert_eq!(
+        (notes[1].step, notes[1].delay_ticks, notes[1].hits),
+        (0, 12, 1)
+    );
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn program_changes_apply_at_note_on_and_round_trip() {
     let file = path("programs");
     fs::write(

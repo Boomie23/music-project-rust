@@ -346,6 +346,95 @@ mod tests {
         }
     }
     #[test]
+    fn roll_events_follow_swung_step_frames_tempo_map_and_resets() {
+        let mut p = Project::empty();
+        p.tempo = 197;
+        p.tempos.push(Tempo { step: 2, bpm: 105 });
+        p.swing = 61;
+        p.tracks[0].instrument = Some(MasterEffect {
+            id: "CLAP/probe".into(),
+            name: "Timing probe".into(),
+            state: Default::default(),
+            parameters: Default::default(),
+            wet: 100,
+            bypass: false,
+        });
+        p.arrangement[0][0] = Some(0);
+        p.patterns[0].notes = vec![
+            Note {
+                delay_ticks: 2,
+                hits: 3,
+                ..Note::new(0, 1, 42, 2)
+            },
+            Note {
+                delay_ticks: 1,
+                hits: 8,
+                ..Note::new(0, 1, 45, 1)
+            },
+            Note::new(0, 1, 49, 1),
+            Note {
+                delay_ticks: 23,
+                ..Note::new(0, 3, 52, 1)
+            },
+        ];
+        p.validate().unwrap();
+        for rate in [44100, RATE, 96000] {
+            for mode in [Mode::Pattern(0), Mode::Song] {
+                let at = |i| {
+                    if mode == Mode::Song {
+                        song_boundary(i, rate, &p)
+                    } else {
+                        boundary(i, rate, &p)
+                    }
+                };
+                let sub = |i, t| at(i) + ((at(i + 1) - at(i)) * t + 12) / 24;
+                let mut e = Engine::new(rate, &p);
+                let mut events = vec![];
+                for frame in 0..=at(4) {
+                    let start = e.events.lists[0].len();
+                    e.raw(&p, mode, true);
+                    for event in &e.events.lists[0][start..] {
+                        assert_eq!(event.offset, frame as u8);
+                        events.push((frame, event.key, event.velocity));
+                    }
+                    e.events.advance();
+                }
+                for (key, ticks, end) in [
+                    (42, &[2, 10, 18][..], 3),
+                    (45, &[1, 4, 7, 10, 13, 16, 19, 22][..], 2),
+                    (49, &[0][..], 2),
+                    (52, &[23][..], 4),
+                ] {
+                    let mut expected = vec![];
+                    for (i, &tick) in ticks.iter().enumerate() {
+                        let step = if key == 52 { 3 } else { 1 };
+                        expected.push((sub(step, tick), key, 100));
+                        expected.push((
+                            ticks.get(i + 1).map_or(at(end), |&t| sub(step, t)),
+                            key,
+                            0,
+                        ));
+                    }
+                    let got = events
+                        .iter()
+                        .copied()
+                        .filter(|v| v.1 == key)
+                        .collect::<Vec<_>>();
+                    assert_eq!(got, expected, "{rate} Hz, key {key}");
+                }
+                e.reset(&p, 1);
+                e.raw(&p, mode, true);
+                assert_ne!(e.pulse_at, u64::MAX);
+                e.reset(&p, 5);
+                for _ in 0..at(1) {
+                    e.raw(&p, mode, true);
+                    assert!(e.events.lists[0].is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn instrument_ties_retrigger_and_mapped_gate_use_sample_offsets() {
         let mut p = Project::empty();
         p.tempo = 193;

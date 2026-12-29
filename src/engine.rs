@@ -612,6 +612,10 @@ pub struct Engine {
     strips: [fx::Strip; MAX_TRACKS],
     returns: [fx::Return; 2],
     step_start: u64,
+    // Only visit extra onsets requested by this step. No per-frame note
+    // scans, allocation or secondary transport clock for delayed hits.
+    pulse_at: u64,
+    pulse_tick: u8,
     song_times: Box<[u64]>,
     controls: [Performance; MAX_TRACKS],
     mixer_controls: [Performance; MAX_TRACKS],
@@ -650,6 +654,8 @@ impl Engine {
             strips: [fx::Strip::default(); MAX_TRACKS],
             returns: [fx::Return::new(rate, false), fx::Return::new(rate, true)],
             step_start: 0,
+            pulse_at: u64::MAX,
+            pulse_tick: 0,
             song_times: vec![0; SONG_STEPS + 1].into_boxed_slice(),
             controls: [Performance::default(); MAX_TRACKS],
             mixer_controls: [Performance::default(); MAX_TRACKS],
@@ -700,6 +706,7 @@ impl Engine {
         self.step = start;
         self.frame = boundary(start, self.rate, p);
         self.next = self.frame;
+        self.pulse_at = u64::MAX;
         self.sync(p)
     }
     pub fn sync(&mut self, p: &Project) {
@@ -1013,22 +1020,66 @@ impl Engine {
             _ => self.clock % len,
         };
         let pos = self.step;
-        if sources {
-            self.sequence_notes(p, mode);
-        }
         self.clock += 1;
         self.next = if mode == Mode::Song && !p.tempos.is_empty() {
             self.frame + (self.song_times[pos + 1] - self.song_times[pos])
         } else {
             boundary(self.clock, self.rate, p)
         };
-        if sources && mode == Mode::Song {
+        if sources {
             self.step_start = self.frame;
+            self.sequence_notes(p, mode, 0);
+        }
+        if sources && mode == Mode::Song {
             self.update_blends(p);
             self.timeline.locate(p, pos, self.rate, &self.song_times);
         }
     }
-    fn sequence_notes(&mut self, p: &Project, mode: Mode) {
+    fn sequence_hit(&mut self, p: &Project, lane: Option<usize>, n: Note, tick: u8) {
+        if !n.timed() {
+            if tick == 0 {
+                if let Some(lane) = lane {
+                    self.song_note(p, lane, self.step, n);
+                } else {
+                    self.trigger(p, n);
+                }
+            }
+            return;
+        }
+        let mut due = false;
+        let mut next = None;
+        for sub in n.pulses() {
+            if sub > tick {
+                let at = self.step_start + Note::tick_offset(self.next - self.step_start, sub);
+                if at < self.pulse_at {
+                    self.pulse_at = at;
+                    self.pulse_tick = sub;
+                }
+                next = Some(at);
+                break;
+            }
+            due |= sub == tick;
+        }
+        if !due {
+            return;
+        }
+        let end = next.unwrap_or_else(|| {
+            if n.len == 1 {
+                self.next
+            } else if lane.is_some() && !p.tempos.is_empty() {
+                self.step_start
+                    + (self.song_times[self.step + n.len as usize] - self.song_times[self.step])
+            } else {
+                boundary(self.clock - 1 + n.len as usize, self.rate, p)
+            }
+        });
+        let gate = end.saturating_sub(self.frame).max(1) as u32;
+        let zone = p.tracks[n.track].zone_index(n.key, n.velocity);
+        self.start_voice(p, n, gate, None, zone);
+    }
+
+    fn sequence_notes(&mut self, p: &Project, mode: Mode, tick: u8) {
+        self.pulse_at = u64::MAX;
         let pos = self.step;
         let bar = pos / STEPS as usize;
         match mode {
@@ -1036,27 +1087,29 @@ impl Engine {
                 if let Some(part) = p.patterns.get(i) {
                     for &n in &part.notes {
                         if n.step as usize == pos {
-                            self.trigger(p, n);
+                            self.sequence_hit(p, None, n, tick);
                         }
                     }
                 }
             }
             Mode::Song => {
-                if self.prior_step != pos.checked_sub(1) || pos == 0 {
-                    self.controls.fill(Performance::default());
-                    for v in &mut self.voices {
-                        v.link = None;
+                if tick == 0 {
+                    if self.prior_step != pos.checked_sub(1) || pos == 0 {
+                        self.controls.fill(Performance::default());
+                        for v in &mut self.voices {
+                            v.link = None;
+                        }
                     }
-                }
-                self.prior_step = Some(pos);
-                for (i, t) in p.tracks.iter().enumerate() {
-                    self.controls[i].advance(pos, &t.controls);
+                    self.prior_step = Some(pos);
+                    for (i, t) in p.tracks.iter().enumerate() {
+                        self.controls[i].advance(pos, &t.controls);
+                    }
                 }
                 for lane in 0..LANES {
                     if let Some((start, i)) = p.clip_at(lane, bar) {
                         for &n in &p.patterns[i].notes {
                             if n.step as usize == pos - start * STEPS as usize {
-                                self.song_note(p, lane, pos, n);
+                                self.sequence_hit(p, Some(lane), n, tick);
                             }
                         }
                     }
@@ -1075,6 +1128,8 @@ impl Engine {
         if running {
             if self.frame >= self.next {
                 self.sequence(p, mode, sources)
+            } else if sources && self.frame >= self.pulse_at {
+                self.sequence_notes(p, mode, self.pulse_tick)
             }
             self.frame += 1;
         }

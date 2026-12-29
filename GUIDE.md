@@ -76,6 +76,8 @@
 
 **Ctrl+Shift+L · Windows** In the Piano Roll, slide a bass or other pitched built-in instrument to the next note.
 
+**Alt+R · Windows Piano Roll** Delay notes or turn a single note into a roll.
+
 **Ctrl+K · Windows Piano Roll** Choose a root and scale. Highlight scale tones or snap new notes. Fit selection or Fit channel changes existing notes in one undo step.
 
 **Alt+G / Alt+click · Windows Piano Roll** Show or hide ghost notes / switch to a ghost note’s channel.
@@ -179,6 +181,10 @@
 **Presets / Stretch** Save preset writes a portable .sound file. Open preset previews it while keeping mixer settings. Stretch sample changes length while approximately preserving pitch. Apply changes keeps the edit. Esc cancels the draft.
 
 ## Notes and clips
+
+**Make a hi-hat roll · Windows** Draw a hat note in F7. Select it and press Alt+R. Choose ×3 for a triplet or ×4 for four quick hits, then click Listen in pattern. Delay moves all the hits a little later. Each sixteenth has 24 ticks. The last hit lasts until the note ends. Apply timing keeps the edit. Esc cancels and Ctrl+Z undoes a batch.
+
+**Reset timing** With no notes selected Alt+R affects the whole current channel in this pattern. On grid resets the delay and returns to a single hit. Ctrl+Q keeps the repeats while snapping the start. Exclude tied notes and reset timing before using Slide to next.
 
 **Tools** Select notes first, or leave the selection empty for the entire channel. Quantize moves starts onto the current snap grid. Legato reaches the next start. Chop divides notes at the snap interval. Reverse time mirrors the phrase and Flip pitch swaps high and low notes. Each edit has one undo step.
 
@@ -302,13 +308,13 @@
 
 ## Files and recovery
 
-**.music** Save the editable project with embedded samples, mix and automation. Keep copies before major changes. External plug-in binaries stay on your computer.
+**.music** Save the editable project with embedded samples, mix and automation. This build opens versions 1–11 and saves version 11. Use Save As to keep a copy for older builds. External plug-in binaries stay on your computer.
 
 **.wav** Export a stereo 48 kHz, 16-bit listening copy. The render ends at the final bar, so allow room in your arrangement for effects to fade.
 
 **Stems** Choose a parent folder. Start all exported channel and shared FX files at the same time. Keep 00 Mix.wav muted when recombining stems. It is a separate listening reference with master processing.
 
-**.mid / .midi** Exchange notes and timing with other software. MIDI cannot carry the actual sound of your samples or effects. Opening MIDI creates a new project.
+**.mid / .midi** Exchange notes and timing with other software. MIDI cannot carry the actual sound of your samples or effects. Opening MIDI creates a new project. Starts use 96 ticks per beat. Regular rolls can come back as one note. Ends and ties use the sixteenth grid. Keep a .music file for exact swing and editing.
 
 **.rack** A portable preset for a channel’s external instrument and effects. The effects section includes their order, bypass settings and wet curves. The instrument section includes its MIDI output channel. The plug-ins themselves stay on your computer.
 

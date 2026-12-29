@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Press Alt+R in the Windows Piano Roll to delay attacks and preview rolls up to eight hits per step. MIDI now imports fine note starts and recognizes matching rolls. New .music files use version 11. Use Save As to keep a copy for older builds.
+
 - In F10 on Windows, compare the active buffer request with the size supplied by the device and copy the callback readings without device or project names.
 
 - Press Ctrl+D in the Windows Channel Rack to space, rotate and accent hits. Preview the rhythm with the rest of the pattern before applying it to one bar or all bars.
@@ -64,7 +66,7 @@
 - Draw volume and pan automation directly below the Playlist, aligned to the visible bars.
 - Arrange embedded WAVs directly on Playlist lanes. Move, copy, split and fade placements, route them through the mixer and export stems.
 - Map up to 15 additional WAVs per sample channel by key and velocity. Projects and sound presets embed the complete map.
-- The Sampler edits playback without changing the source WAV. Projects now save as version 10 and presets as version 3. Open older files and use Save As to keep copies for previous builds.
+- The Sampler edits playback without changing the source WAV. Version 10 projects introduced the new routing options. Presets save as version 3.
 - Four additional synthesized instruments bring the bank to 16 sounds. The Browser scrolls independently of the Rack. The new voices work with MIDI program changes.
 
 - F1 shows the application version and source revision. Windows packages carry the same identifiers and include a checksum for the executable.

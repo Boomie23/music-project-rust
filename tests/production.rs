@@ -64,6 +64,80 @@ fn quiet_tail_filtered_percussion_settles_without_reset() {
 }
 
 #[test]
+fn timing_roll_migrates_v10_rejects_bad_fields_and_exports_exactly() {
+    let file = temp("note-roll.music");
+    let wave = temp("note-roll.wav");
+    let mut p = Project::empty();
+    p.swing = 47;
+    p.tempo = 163;
+    p.patterns[0].notes.push(Note::new(3, 1, 42, 1));
+    p.arrangement[0][0] = Some(0);
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy["version"] = 10.into();
+    let old = legacy["patterns"][0]["notes"][0].as_object_mut().unwrap();
+    old.remove("hits");
+    old.remove("delay_ticks");
+    let previous = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&file, &previous).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), p);
+    assert_eq!(std::fs::read(&file).unwrap(), previous);
+    for (version, hits, delay, tie) in [
+        (10, 2, 0, None),
+        (11, 0, 0, None),
+        (11, 5, 0, None),
+        (11, 8, 3, None),
+        (11, 1, 24, None),
+        (11, 2, 0, Some(1)),
+    ] {
+        let mut bad = legacy.clone();
+        bad["version"] = version.into();
+        let n = &mut bad["patterns"][0]["notes"][0];
+        n["hits"] = hits.into();
+        n["delay_ticks"] = delay.into();
+        n["tie"] = serde_json::json!(tie);
+        std::fs::write(&file, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&file).is_err());
+    }
+    p.patterns[0].notes[0].hits = 4;
+    p.patterns[0].notes[0].delay_ticks = 3;
+    p.save(&file).unwrap();
+    let opened = Project::load(&file).unwrap();
+    assert_eq!(opened, p);
+    for mode in [Mode::Pattern(0), Mode::Song] {
+        export(&opened, mode, &wave).unwrap();
+        let mut wav = hound::WavReader::open(&wave).unwrap();
+        let mut engine = Engine::new(RATE, &p);
+        let start = boundary(1, RATE, &p);
+        let span = boundary(2, RATE, &p) - start;
+        let first = start + (span * 3 + 12) / 24;
+        let mut expected = Engine::new(RATE, &p);
+        let mut samples = wav.samples::<i16>();
+        let mut audible = false;
+        for i in 0..boundary(16, RATE, &p) {
+            if [3, 9, 15, 21]
+                .iter()
+                .any(|tick| i == start + (span * tick + 12) / 24)
+            {
+                expected.trigger(&p, Note::new(3, 1, 42, 1));
+            }
+            let frame = engine.frame(&p, mode, true);
+            assert_eq!(frame, expected.frame(&p, mode, false));
+            if i < first {
+                assert_eq!(frame, [0.; 2]);
+            }
+            for value in frame {
+                let pcm = samples.next().unwrap().unwrap();
+                audible |= pcm != 0;
+                assert_eq!(pcm, (value * 32760.).round() as i16);
+            }
+        }
+        assert!(audible && samples.next().is_none());
+    }
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_file(wave).unwrap();
+}
+
+#[test]
 fn all_sounds_have_energy() {
     let mut p = Project::empty();
     p.tempo = 170;
@@ -2844,7 +2918,7 @@ fn version_nine_insert_migrates_with_its_lane_and_never_uses_ambiguous_chains() 
     loaded.save(&path).unwrap();
     assert_eq!(Project::load(&path).unwrap(), loaded);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(json["version"], 10);
+    assert_eq!(json["version"], VERSION);
     assert!(json["tracks"][2].get("plugin_fx").is_none());
     assert!(json["tracks"][2].get("plugin_mix").is_none());
     let invalid = |value: &serde_json::Value| {

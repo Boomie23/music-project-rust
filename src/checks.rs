@@ -901,6 +901,102 @@ fn sound_editor_and_selected_note_slides_are_undoable() {
 
 #[cfg(windows)]
 #[test]
+fn timing_roll_dialog_respects_selection_undo_and_ties_at_both_sizes() {
+    for size in [[1050., 690.], [1280., 820.]] {
+        let ui = RollScreen::new(size);
+        let mut p = Project::empty();
+        p.patterns[0].notes = vec![
+            Note::new(0, 0, 36, 1),
+            Note {
+                delay_ticks: 2,
+                ..Note::new(3, 1, 42, 1)
+            },
+            Note::new(3, 3, 42, 1),
+            Note {
+                tie: Some(5),
+                ..Note::new(3, 15, 44, 1)
+            },
+        ];
+        let mut a = Studio::new(p.clone(), false);
+        a.select(3);
+        a.goto(View::Piano);
+        a.roll.selected.insert(1);
+        let open = |a: &mut Studio| ui.key(a, egui::Key::R, Modifiers::ALT);
+        let tap = |a: &mut Studio, name| tap_label(a, &ui.ctx, size, name);
+        a.transport.mode = Mode::Song;
+        a.seek(6);
+        open(&mut a);
+        // Supply a preview without requesting the physical audio device.
+        a.preview_pattern_notes(p.patterns[0].notes.clone(), 1);
+        tap(&mut a, "×4");
+        assert_eq!(a.playback_project().patterns[0].notes[1].hits, 4);
+        assert_eq!(a.project, p);
+        tap(&mut a, "Cancel   Esc");
+        assert!(a.rhythm_preview.is_none() && !a.transport.running);
+        assert!(a.transport.mode == Mode::Song && a.step == 6);
+        assert_eq!(a.project, p);
+        assert!(a.undo.is_empty() && !a.dirty);
+        ui.key(&mut a, egui::Key::T, Modifiers::COMMAND);
+        tap(&mut a, "Timing and rolls   Alt+R");
+        tap(&mut a, "×3");
+        tap(&mut a, "Apply timing");
+        let mut rolled = p.clone();
+        rolled.patterns[0].notes[1].hits = 3;
+        assert_eq!(a.project, rolled);
+        assert!(a.roll.selected.contains(&1) && a.undo.len() == 1);
+        open(&mut a);
+        tap(&mut a, "On grid");
+        tap(&mut a, "Apply timing");
+        assert!(!a.project.patterns[0].notes[1].timed());
+        a.travel(false);
+        assert_eq!(a.project, rolled);
+        a.travel(false);
+        assert_eq!(a.project, p);
+        a.roll.selected.clear();
+        open(&mut a);
+        tap(&mut a, "×8");
+        tap(&mut a, "Apply timing");
+        assert_eq!(a.project, p);
+        assert!(a.picker.is_some() && a.undo.is_empty());
+        ui.key(&mut a, egui::Key::Escape, Modifiers::NONE);
+        assert!(a.picker.is_none());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn timing_quantize_rounds_delayed_attacks_and_preserves_rolls_and_end_bounds() {
+    let mut p = Project::empty();
+    p.patterns[0].notes = vec![
+        Note {
+            delay_ticks: 13,
+            ..Note::new(0, 0, 36, 1)
+        },
+        Note {
+            delay_ticks: 3,
+            hits: 6,
+            ..Note::new(0, 4, 36, 1)
+        },
+        Note {
+            delay_ticks: 23,
+            ..Note::new(0, 15, 36, 1)
+        },
+    ];
+    let mut a = Studio::new(p.clone(), false);
+    a.goto(View::Piano);
+    a.roll.snap = 1;
+    RollScreen::new([1050., 690.]).key(&mut a, egui::Key::Q, Modifiers::COMMAND);
+    let notes = &a.project.patterns[0].notes;
+    assert_eq!(notes.iter().map(|n| n.step).collect::<Vec<_>>(), [1, 4, 15]);
+    assert!(notes.iter().all(|n| n.delay_ticks == 0));
+    assert_eq!(notes[1].hits, 6);
+    a.project.validate().unwrap();
+    a.travel(false);
+    assert_eq!(a.project, p);
+}
+
+#[cfg(windows)]
+#[test]
 fn slide_to_next_handles_selection_reopen_and_undo_at_both_sizes() {
     for size in [[1050., 690.], [1280., 820.]] {
         let ui = RollScreen::new(size);

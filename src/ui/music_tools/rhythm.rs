@@ -36,6 +36,10 @@ impl Studio {
     // Audition through the normal pattern engine. The file, recovery store
     // and undo history always see the untouched project until Apply.
     pub(crate) fn preview_rhythm(&mut self, notes: Vec<Note>) {
+        self.preview_pattern_notes(notes, self.rack_bar * STEPS);
+    }
+
+    pub(crate) fn preview_pattern_notes(&mut self, notes: Vec<Note>, at: u8) {
         if let Some(preview) = &mut self.rhythm_preview {
             preview.draft.patterns[self.pattern].notes = notes;
         } else {
@@ -49,7 +53,7 @@ impl Studio {
             });
             self.transport.mode = Mode::Pattern(self.pattern);
             self.transport.running = true;
-            self.seek(usize::from(self.rack_bar * STEPS));
+            self.seek(usize::from(at));
         }
         self.revision = true;
     }

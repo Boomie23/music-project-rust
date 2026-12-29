@@ -1,6 +1,7 @@
 use super::*;
 use crate::harmony::{Arp, Direction, Scale, Stamp, SCALES};
 mod rhythm;
+mod timing;
 
 const PITCHES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -8,6 +9,7 @@ const PITCHES: [&str; 12] = [
 
 pub(super) enum Panel {
     Rhythm(rhythm::Rhythm),
+    Timing(timing::Timing),
     Guide(Scale),
     Arpeggio(Arp),
     Stamp(Stamp),
@@ -38,6 +40,7 @@ impl Studio {
             (egui::Key::L, true, false, true) => self.slide_to_next(),
             (egui::Key::K, true, false, false) => self.scale_panel(),
             (egui::Key::A, false, true, false) => self.arp_panel(),
+            (egui::Key::R, false, true, false) => self.timing_panel(),
             (egui::Key::C, false, true, false) => self.stamp_panel(),
             (egui::Key::Z, false, true, false) => self.focus_notes(),
             (egui::Key::G, false, true, false) => self.roll.guide.ghosts = !self.roll.guide.ghosts,
@@ -93,6 +96,7 @@ impl Panel {
         let mut close = false;
         let title = match self {
             Self::Rhythm(_) => "Rhythm fill",
+            Self::Timing(_) => "Note timing and rolls",
             Self::Guide(_) => "Scale and ghost notes",
             Self::Arpeggio(_) => "Arpeggiator",
             Self::Stamp(_) => "Chord stamp",
@@ -105,6 +109,7 @@ impl Panel {
                 ui.set_width(508.);
                 close = match self {
                     Self::Rhythm(settings) => settings.show(ui, app),
+                    Self::Timing(settings) => settings.show(ui, app),
                     Self::Guide(scale) => Self::guide(ui, app, scale),
                     Self::Arpeggio(settings) => Self::arp(ui, app, settings),
                     Self::Stamp(settings) => Self::stamp(ui, app, settings),

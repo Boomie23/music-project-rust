@@ -9,7 +9,10 @@ pub const BARS: usize = 128;
 pub const STEPS: u8 = 16;
 pub const MAX_BARS: u8 = 8;
 pub const MAX_NOTES: usize = 4096;
-pub const VERSION: u8 = 10;
+pub const VERSION: u8 = 11;
+/// Timing resolution inside one sixteenth note (96 ticks per quarter).
+pub const TICKS_PER_STEP: u8 = 24;
+pub const HIT_COUNTS: [u8; 6] = [1, 2, 3, 4, 6, 8];
 pub const MAX_EXTERNAL: usize = 10;
 pub const MAX_EFFECTS: usize = 10;
 pub const MAX_AUDIO_CLIPS: usize = 512;
@@ -779,6 +782,10 @@ impl Track {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     #[serde(default)]
+    pub delay_ticks: u8,
+    #[serde(default = "one_hit")]
+    pub hits: u8,
+    #[serde(default)]
     pub slide: i8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tie: Option<u32>,
@@ -788,9 +795,36 @@ pub struct Note {
     pub len: u8,
     pub velocity: u8,
 }
+fn one_hit() -> u8 {
+    1
+}
+
 impl Note {
+    pub fn timed(self) -> bool {
+        self.delay_ticks != 0 || self.hits != 1
+    }
+
+    pub fn valid_timing(self) -> bool {
+        HIT_COUNTS.contains(&self.hits)
+            && self.delay_ticks < TICKS_PER_STEP / self.hits
+            && (self.tie.is_none() || !self.timed())
+    }
+
+    /// Hit positions within the first step. The final hit uses the rest
+    /// of the original gate. No hit crosses into the next step.
+    pub fn pulses(self) -> impl Iterator<Item = u8> {
+        let stride = TICKS_PER_STEP / self.hits;
+        (0..self.hits).map(move |i| self.delay_ticks + i * stride)
+    }
+
+    pub fn tick_offset(span: u64, tick: u8) -> u64 {
+        (span * u64::from(tick) + u64::from(TICKS_PER_STEP / 2)) / u64::from(TICKS_PER_STEP)
+    }
+
     pub fn new(track: usize, step: u8, key: u8, len: u8) -> Self {
         Self {
+            delay_ticks: 0,
+            hits: 1,
             slide: 0,
             tie: None,
             track,
@@ -1803,6 +1837,7 @@ impl Project {
                 || a.notes.len() > MAX_NOTES
                 || a.notes.iter().any(|n| {
                     n.track >= self.tracks.len()
+                        || !n.valid_timing()
                         || !(-24..=24).contains(&n.slide)
                         || n.step >= a.steps()
                         || n.len == 0
@@ -1859,6 +1894,17 @@ impl Project {
         }
         let bytes = std::fs::read(path).map_err(err)?;
         let mut p: Self = serde_json::from_slice(&bytes).map_err(err)?;
+        if p.version < 11
+            && p.patterns
+                .iter()
+                .flat_map(|part| &part.notes)
+                .any(|n| n.timed())
+        {
+            return Err("Note delays and rolls require project version 11.".into());
+        }
+        if p.version == 10 {
+            p.version = VERSION;
+        }
         if p.version == 1 {
             if p.patterns.iter().any(|part| part.bars != 1) {
                 return Err("Version 1 supports only one-bar patterns".into());

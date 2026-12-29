@@ -32,6 +32,9 @@ pub(crate) fn slide_to_next(
         if n.tie.is_some() || next.tie.is_some() {
             return Err("Choose notes without ties across pattern boundaries.");
         }
+        if n.timed() || next.timed() {
+            return Err("Use On grid in Timing and rolls before connecting these pitches.");
+        }
         let interval = next.key as i16 - n.key as i16;
         if !(-24..=24).contains(&interval) {
             return Err("A slide can span up to 24 semitones. Move the pitches closer.");

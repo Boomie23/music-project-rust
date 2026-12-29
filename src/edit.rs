@@ -291,6 +291,7 @@ impl Studio {
                     ((1..=MAX_NOTES).contains(&notes.len())
                         && notes.iter().all(|n| {
                             (12..=107).contains(&n.key)
+                                && n.valid_timing()
                                 && (-24..=24).contains(&n.slide)
                                 && (1..=127).contains(&n.velocity)
                                 && n.len > 0
@@ -438,7 +439,11 @@ impl Studio {
                     }
                 }
                 Tool::Quantize => {
-                    let nearest = (n.step + grid / 2) / grid;
+                    let onset =
+                        u16::from(n.step) * u16::from(TICKS_PER_STEP) + u16::from(n.delay_ticks);
+                    let interval = u16::from(grid) * u16::from(TICKS_PER_STEP);
+                    let nearest = ((onset + interval / 2) / interval) as u8;
+                    n.delay_ticks = 0;
                     n.step = nearest.min((part.steps() - n.len) / grid) * grid;
                 }
                 Tool::Legato => {

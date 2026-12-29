@@ -73,6 +73,7 @@ To stretch a sample, set the new length to 50–200% and choose **Stretch sample
 | Ctrl+N / Ctrl+O | New project / Open project |
 | Ctrl+Shift+N | Start with all nine 808 channels on Windows |
 | Ctrl+Shift+L | Windows Piano Roll · Slide to the next pitch |
+| Alt+R | Windows Piano Roll · Delay notes and make rolls |
 | Ctrl+D | Windows Channel Rack · Open Rhythm fill |
 | Ctrl+S / Ctrl+Shift+S | Save / Save a copy |
 | Ctrl+Alt+S | Windows · Save a numbered version and continue editing it |
@@ -185,7 +186,9 @@ The review shows skipped counts and up to 64 plug-in names. All channels use mut
 
 Click **Open MIDI** or drop a .mid or .midi file to start an unsaved project. **Export MIDI** writes the active PAT or SONG as a format 1 file with tempo, names, notes, swing timing and velocities. All parts are included, even muted ones. MIDI carries no samples, mixer processing or instrument audio. Use **Save** for the editable project and **Export WAV** for the mix.
 
-Import accepts format 0 and 1 files up to 8 MB with PPQ timing. Notes and MIDI events are quantized to sixteenths. SONG preserves tempo changes at 40–240 BPM rounded to whole BPM, and meters with denominators 1, 2, 4, 8 or 16. The Playlist reports the current tempo and meter. The metronome follows meter changes while the editor keeps a 16-step grid. The header BPM sets the starting tempo. PAT uses that tempo and 4/4.
+Import accepts format 0 and 1 files up to 8 MB with PPQ timing. Note starts use 96 ticks per quarter. Even, connected hits of the same pitch and velocity within a step can reopen as one editable roll. Other attacks stay separate. Note ends, controllers, tempo, meter and sustained notes tied across pattern boundaries use sixteenths. Swing is written into MIDI event times and the swing knob is not restored on import. Use .music for exact editing.
+
+SONG preserves tempo changes at 40–240 BPM rounded to whole BPM, and meters with denominators 1, 2, 4, 8 or 16. The Playlist reports the current tempo and meter. The metronome follows meter changes while the editor keeps a 16-step grid. The header BPM sets the starting tempo. PAT uses that tempo and 4/4.
 
 Long notes remain editable in pieces of up to eight bars. Contiguous pieces on the same lane stay tied during SONG playback and MIDI export. Each pattern plays independently in PAT. Copied and pasted notes start new attacks.
 
@@ -211,7 +214,9 @@ In **Ctrl+F8**, select an incoming MIDI channel from 1 to 16. Route it to a fixe
 
 ## Piano Roll editing
 
-**Slide to next on Windows.** Draw a single-note bass line on 808 Sub or another pitched built-in instrument. Select the notes you want to bend, or leave the selection empty for the whole channel. Press **Ctrl+Shift+L** or choose **Tools → Slide to next**. Each source note ends at the next start on this channel and bends to that pitch. The target can be unselected and still triggers its own attack. The last note stays unchanged. Use the Slide lane to see and adjust each bend. Ctrl+Z reverses the batch. Chords, cross-pattern ties or jumps over 24 semitones stop the edit. WAV preserves the bends. MIDI export omits them.
+**Timing and rolls on Windows.** Select notes in the Piano Roll or clear the selection for the whole channel. Press **Alt+R**. Choose 1, 2, 3, 4, 6 or 8 hits in the first sixteenth. Delay shifts the attacks within that step in increments of 1/24 of its swung length. The last hit holds to the original end. Use **Listen in pattern** to audition, **Apply timing** to keep one undoable edit or **Esc** to cancel. **On grid** resets both settings. Quantize clears the delay and keeps the roll. Exclude notes tied across patterns.
+
+**Slide to next on Windows.** Draw a single-note bass line on 808 Sub or another pitched built-in instrument. Select the notes you want to bend, or leave the selection empty for the whole channel. Press **Ctrl+Shift+L** or choose **Tools → Slide to next**. Each source note ends at the next start on this channel and bends to that pitch. The target can be unselected and still triggers its own attack. The last note stays unchanged. Use the Slide lane to see and adjust each bend. Ctrl+Z reverses the batch. Chords, delays, rolls, cross-pattern ties or jumps over 24 semitones stop the edit. WAV preserves the bends. MIDI export omits them.
 
 **Windows scale guides.** Click Scale above the piano keys or press Ctrl+K. Choose a root and one of ten scales. The root rows are marked green. Snap affects only newly drawn notes, with ties rounded down. Use Fit selection to scale or Fit channel to scale to change existing notes in one undo step. If two notes would start on the same key, the edit is rejected. Alt+G shows or hides other channels. Alt-click a ghost note to switch channels. These display choices reset when a different project opens.
 
@@ -269,7 +274,7 @@ Fit and Reverse commit an independent 48 kHz sample to that placement. They also
 
 ## Current scope
 
-Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–9 migrate on open. The version 9 insert and its automation move to slot 1. Saves use version 10, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
+Each pattern spans 1–8 bars of 16 sixteenth notes in 4/4. Versions 1–10 migrate on open. The version 9 insert and its automation move to slot 1. Older notes start on the grid with one hit. Saves use version 11, so use Save As to keep a copy for older builds. Up to 16 channels, 32 patterns and eight Playlist lanes across 128 bars. FLP import is a read-only prototype. F11 hosts native Windows and Linux CLAP and VST3 plug-ins. See [the roadmap](ROADMAP.md).
 
 The Windows release targets 64-bit Windows 10 and 11 with OpenGL-capable graphics. Use F10 to reconnect after a device failure. The WAV renderer works without an audio device.
 

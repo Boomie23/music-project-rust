@@ -25,6 +25,12 @@ Windows GNU verification covers 124 regular automated tests including MIDI maps,
 
 The Windows tools restore script checks WinLibs and restores cargo-nextest and cargo-audit alongside Flamegraph. The cached RustSec audit found no reported vulnerabilities in the 373-entry lockfile. Track two unmaintained transitive crates, `paste` via Metal and `ttf-parser` via egui. Neither advisory listed a fixed release.
 
+## Windows development · December 29, 2026
+
+- [x] Add per-note timing and rolls in the Windows Piano Roll. Alt+R previews up to eight hits per sixteenth with 24 timing positions. Notes use the swung step boundaries in PAT and SONG. Project version 11 imports earlier notes with one attack and no delay. MIDI imports starts at 96 PPQ, recognizes matching rolls and keeps different velocities separate. End times and cross-pattern ties still use the step grid.
+
+Formatting, strict Clippy and 188 debug tests passed. The two editor sizes cover selection, preview, cancel, apply and undo. Tests check external instrument event order across rate and tempo changes, MIDI round trips, migration, invalid timing data and sample-exact WAV output.
+
 ## Windows development · December 28, 2026
 
 - [x] Show the applied request, delivered frame count and completed callback total in F10. A local clipboard report includes build and output timing readings and omits device and project names.
