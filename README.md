@@ -253,6 +253,8 @@ Copy or cut with Ctrl+C or Ctrl+X, click the ruler to set the green marker, then
 
 Section labels stay on their bars when clips move. They never extend the song. SONG MIDI export writes section names within the arrangement as marker events. MIDI import reads markers on exact 16-step bar boundaries. At each bar the last nonempty name wins. PAT export leaves out section labels.
 
+On Windows, jumping beyond the last clip pauses SONG playback and leaves the cursor at the chosen bar. Add a clip there or jump back to an earlier bar to play.
+
 **Repeat a section.** Ctrl-click its name above the ruler. Press Ctrl+B to repeat the selected clips a full section length later, or Ctrl+C, click a destination bar on the ruler and press Ctrl+V. Leading and trailing rests count toward the spacing. A clip that crosses either boundary stays unselected. The status bar reports how many clips were skipped. Changing which clips are selected returns to ordinary clip spacing. Section names, tempo changes and automation stay in place.
 
 **Change tempo on Windows.** In F5, hold Alt over the ruler to see the bar, step, BPM and time signature. Alt-click to edit that step, or use **Alt+T** at the playhead. For a half-time section in a 140 BPM song, set bar 5 to 70 BPM and bar 9 back to 140. Click **Apply changes** once. Esc cancels the draft and Ctrl+Z undoes the batch.

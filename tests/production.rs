@@ -200,6 +200,36 @@ fn playlist_loop_and_pattern_length() {
     assert_eq!(e.step, 0)
 }
 #[test]
+fn named_demo_reopens_and_renders_the_same_complete_stereo_mix() {
+    let song = temp("named-demo.music");
+    let before = temp("demo-original.wav");
+    let after = temp("demo-reopened.wav");
+    let mut p = Project::demo();
+    export(&p, Mode::Song, &before).unwrap();
+    for (bar, name) in [(0, "Intro"), (2, "Main"), (5, "Fill"), (6, "Return")] {
+        assert!(p.edit_section(bar, Some(name)));
+    }
+    p.save(&song).unwrap();
+    let reopened = Project::load(&song).unwrap();
+    assert_eq!(p, reopened);
+    export(&reopened, Mode::Song, &after).unwrap();
+    assert!(std::fs::read(&before).unwrap() == std::fs::read(&after).unwrap());
+    let reader = hound::WavReader::open(&after).unwrap();
+    assert_eq!(reader.spec().sample_rate, 48_000);
+    assert_eq!(reader.spec().channels, 2);
+    assert_eq!(reader.spec().bits_per_sample, 16);
+    assert_eq!(reader.duration(), 667_826);
+    let mut peaks = [0; 2];
+    for (i, sample) in reader.into_samples::<i16>().enumerate() {
+        peaks[i % 2] = peaks[i % 2].max(sample.unwrap().unsigned_abs());
+    }
+    assert!(peaks.iter().all(|v| (1..32767).contains(v)), "{peaks:?}");
+    for path in [song, before, after] {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
 fn exported_audio_matches_the_live_engine() {
     let p = Project::demo();
     let path = temp("test.wav");

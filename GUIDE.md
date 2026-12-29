@@ -250,6 +250,8 @@
 
 **Section list · Windows** Press Alt+M. Use Jump or Loop beside a name, or click a name to edit it. Each bar can have one label of up to 32 characters. Labels stay put when you move clips. SONG MIDI exports include labels within the song. MIDI import reads labels at the start of a 16-step bar.
 
+**Empty sections · Windows** Jumping beyond the last clip pauses playback at the chosen bar. Place a clip there to extend the song, or press Alt+Left to return to a previous section.
+
 **Repeat a section · Windows** Ctrl-click Verse above the ruler. If Verse spans bars 1–4 and the drums enter on bar 2, Ctrl+B puts that drum clip on bar 6. To place the section elsewhere, press Ctrl+C, click a ruler bar and press Ctrl+V. Check the status bar for skipped clips. Names, tempo and automation stay in place. Changing the clip selection drops the extra rests.
 
 **Tempo and meter · Windows** In F5, hold Alt over the ruler to read the timing at any step. Alt-click to change the BPM or choose a signature such as 6/8. Choose another bar and step to change it back. Apply changes saves the whole edit in one undo step. Esc discards it.

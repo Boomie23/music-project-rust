@@ -2413,6 +2413,35 @@ fn windows_pattern_picker_variations_and_split_are_undoable_at_both_sizes() {
 
 #[cfg(windows)]
 #[test]
+fn playlist_section_past_song_end_pauses_instead_of_wrapping_playback() {
+    let mut p = Project::empty();
+    p.arrangement[0][2] = Some(0);
+    p.edit_section(1, Some("Verse"));
+    p.edit_section(4, Some("Future"));
+    let mut a = Studio::new(p, false);
+    a.goto(View::Playlist);
+    a.transport.running = true;
+    a.seek(47);
+    assert!(a.transport.running);
+    a.seek(48);
+    assert!(!a.transport.running);
+    assert_eq!(a.step, 48);
+    a.seek(0);
+    a.transport.running = true;
+    let ui = RollScreen::new([1050., 690.]);
+    ui.key(&mut a, egui::Key::ArrowRight, Modifiers::ALT);
+    assert_eq!(a.step, 16);
+    assert!(a.transport.running);
+    ui.key(&mut a, egui::Key::ArrowRight, Modifiers::ALT);
+    assert_eq!(a.step, 64);
+    assert_eq!(a.transport.start, 64);
+    assert!(!a.transport.running);
+    assert!(a.status.contains("Beyond the last clip"));
+    assert!(a.undo.is_empty() && !a.dirty);
+}
+
+#[cfg(windows)]
+#[test]
 fn playlist_section_selection_repeats_rests_and_navigates_without_moving_clips() {
     use egui::Key;
     for size in [[1050., 690.], [1280., 820.]] {

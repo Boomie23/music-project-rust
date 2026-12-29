@@ -2,6 +2,8 @@
 
 ## 0.3.0 · In development
 
+- Jumping beyond the last clip on Windows pauses SONG playback at the chosen bar. This prevents a jump into an unrelated part of the arrangement.
+
 - Jump between Windows Playlist sections with Alt+Left or Alt+Right. Ctrl-click a section to select its complete clips and keep the rests when duplicating or pasting.
 
 - Windows package scripts accept `-NoLaunch` for background builds and file checks without starting the DAW.

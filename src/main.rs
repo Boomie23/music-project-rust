@@ -539,6 +539,16 @@ impl Studio {
             (Mode::Song, Some((a, b))) if !(a..b).contains(&(s / 16)) => a * 16,
             _ => s,
         };
+        // Empty bars are valid edit positions. Sending one as a running
+        // start would wrap it into an unrelated part of the arrangement.
+        #[cfg(windows)]
+        if self.transport.running
+            && self.transport.mode == Mode::Song
+            && s >= self.project.bars() * STEPS as usize
+        {
+            self.transport.running = false;
+            self.status = "Beyond the last clip. Choose an earlier bar or add a clip.".into();
+        }
         self.transport.generation += 1;
         self.transport.start = s;
         self.step = s
@@ -549,11 +559,21 @@ impl Studio {
         self.seek(0)
     }
     fn play(&mut self) {
-        if !self.ensure_audio() {
+        let bars = self.transport.mode.bars(&self.project);
+        if bars == 0 {
+            self.status = "Playlist empty. Click a lane to add the current pattern.".into();
             return;
         }
-        if self.transport.mode.bars(&self.project) == 0 {
-            self.status = "Playlist empty. Click a lane to add the current pattern.".into();
+        #[cfg(windows)]
+        if !self.transport.running
+            && self.transport.mode == Mode::Song
+            && self.transport.song_loop.is_none()
+            && self.step >= bars * STEPS as usize
+        {
+            self.status = "Beyond the last clip. Choose an earlier bar or add a clip.".into();
+            return;
+        }
+        if !self.ensure_audio() {
             return;
         }
         self.transport.running = !self.transport.running;

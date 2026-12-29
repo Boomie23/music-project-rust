@@ -65,7 +65,9 @@ impl Studio {
         if !(self.first_bar..self.first_bar + self.visible_bars).contains(&bar) {
             self.first_bar = bar.min(BARS - self.visible_bars);
         }
-        self.status = if looped {
+        self.status = if range.is_none() {
+            "Beyond the last clip. Choose an earlier section or add a clip.".into()
+        } else if looped {
             "Section loop   /   Ctrl+R to export WAV   /   Right-click ruler to clear".into()
         } else {
             "Ctrl-click a name to select clips. Shift-click to loop.".into()

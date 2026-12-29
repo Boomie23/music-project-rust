@@ -27,6 +27,8 @@ The Windows tools restore script checks WinLibs and restores cargo-nextest and c
 
 ## Windows development · December 29, 2026
 
+- [x] Pause SONG playback when a ruler or section jump goes past the last clip. Leave the cursor there for editing. The full demo with four section labels reopened and rendered byte-for-byte identically to the original, with 667,826 stereo frames at 48 kHz and a signal on both channels. Formatting, strict Clippy and 216 offline Windows debug tests passed. Hardware tests and native dialog checks remain open.
+
 - [x] Jump between named sections with Alt+Left or Alt+Right. Ctrl-click a name to select whole placements across all lanes, skipping clips that cross the boundaries. Preserve the rests when duplicating and pasting. Repeated copies, selection changes, overlapping clips, undo, reopening, both window sizes and both ends of the Playlist passed. Formatting, strict Clippy and 214 offline debug tests passed.
 
 - [x] Support Windows package inspection without starting the DAW. Use `-NoLaunch` to check the embedded build ID, help and SHA256. A local fixture passed and copies with a mismatched revision, incorrect checksum or missing shortcut entries failed. Reference WAV comparisons require normal package testing.
